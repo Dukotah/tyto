@@ -36,11 +36,14 @@ Sized S / M / L. Sequenced so each lands value independently.
   executed actions now anchor too (wired in `engine.commit`). *Deferred:* surfacing
   Covered/UncoveredDirections in the planner prompt (needs a methodology↔coverage
   correlation; the report accessors already exist).
-- **#4 evidence capture — MERGED.** `internal/evidence` (recording RoundTripper +
-  store, secret redaction) + report rendering. *Deferred:* injecting the recording
-  client into the HTTP tools — they each build their own `*http.Client`, so this
-  needs a client-injection seam on the tools/engine before capture is live at
-  runtime. Package + report path are tested and ready.
+- **#4 evidence capture — LIVE.** Every native HTTP tool's traffic is recorded
+  while an action runs (via the `tool.TransportWrapper` seam); the exchanges that
+  prove each new finding are bound to it by `Finding.Key()` and the rest released
+  (`evidence.Bind`). Evidence is attached to state, so the Markdown, JSON and HTML
+  reports, the console and `tyto mcp` all carry it, and it survives a JSON
+  snapshot resume. The benchmark reports and gates on it. *Still open:* shell-out
+  tools (nmap, nuclei, sqlmap, `kali`) are not captured — that needs a recording
+  proxy — and evidence is not yet persisted by the SQLite store.
 - **#6 budgets + governor + injection framing — MERGED & live.** Token/turn budget
   (`--max-tokens`), adaptive noise governor, untrusted-tool-output fence in the
   planner prompt. Defaults preserve prior behavior.

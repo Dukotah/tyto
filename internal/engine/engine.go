@@ -17,6 +17,7 @@ import (
 	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/audit"
 	"github.com/dukotah/tyto/internal/engagement"
+	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/hunt"
 	"github.com/dukotah/tyto/internal/planner"
@@ -380,6 +381,9 @@ type admitted struct {
 	tool tool.Tool
 	res  action.Result // filled by EXECUTE
 	err  error         // execution error (non-cancellation), surfaced in COMMIT
+	// cap collects the HTTP exchanges this action's tool made, when evidence
+	// capture is on; COMMIT binds the relevant ones to the action's findings.
+	cap *evidence.Capture
 }
 
 // runCycle drives one plan/act cycle through three phases:
@@ -423,7 +427,12 @@ func (e *Engine) runCycle(ctx context.Context, actions []action.Action) (bool, e
 					return err // context cancelled / deadline during pacing
 				}
 				defer release()
-				res, err := ad.tool.Execute(gctx, ad.a)
+				actx := gctx
+				if e.state.Evidence() != nil {
+					ad.cap = &evidence.Capture{}
+					actx = evidence.WithCapture(gctx, ad.cap)
+				}
+				res, err := ad.tool.Execute(actx, ad.a)
 				ad.res = res
 				ad.err = err
 				if err != nil && gctx.Err() != nil {
@@ -632,11 +641,18 @@ func (e *Engine) commit(ad *admitted) (bool, error) {
 		fmt.Fprintf(e.out, "  ERROR %-12s %-22s — %v\n", a.Tool, a.Target, ad.err)
 	}
 	newFinding := false
+	var added []state.Finding
 	for _, f := range res.Findings {
 		if e.state.AddFinding(f) {
 			newFinding = true
+			added = append(added, f)
 			e.emit(Event{Kind: "finding", Severity: f.Severity.String(), Title: f.Title, Target: f.Target, Tool: f.Tool})
 		}
+	}
+	// Bind the captured request/response pairs that prove the new findings, and
+	// release everything else this action's tool sent.
+	if ad.cap != nil {
+		e.state.BindEvidence(ad.cap.IDs(), added)
 	}
 	newAsset := false
 	for i := range res.Assets {

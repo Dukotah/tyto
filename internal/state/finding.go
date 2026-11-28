@@ -1,6 +1,9 @@
 package state
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Severity ranks the impact of a finding.
 type Severity int
@@ -59,4 +62,11 @@ type Finding struct {
 	// tyto's "confirm before you report" discipline.
 	Validated bool
 	FoundAt   time.Time
+}
+
+// Key is the finding's identity for deduplication and for binding evidence:
+// one logical issue is one (target, title) pair. Finding.ID is NOT unique — tools
+// derive it from the action id, which repeats every planning cycle.
+func (f Finding) Key() string {
+	return strings.ToLower(f.Target) + "\x00" + strings.ToLower(f.Title)
 }

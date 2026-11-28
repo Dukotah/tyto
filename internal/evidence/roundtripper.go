@@ -59,6 +59,11 @@ type RoundTripper struct {
 	Base http.RoundTripper
 	// Store receives every captured Record. Required.
 	Store Store
+	// OnlyCaptured, when true, records a request only if its context carries a
+	// Capture (see WithCapture). Requests made outside a captured action pass
+	// straight through, untouched and unbuffered. The engine sets this so that
+	// nothing accumulates for traffic nobody will ever bind to a finding.
+	OnlyCaptured bool
 }
 
 // RoundTrip records the request, delegates to the base transport, records the
@@ -66,12 +71,14 @@ type RoundTripper struct {
 // response bodies seen by the caller. A transport error is returned as-is and
 // nothing is recorded (there is no response pair to capture).
 func (rt *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	reqBody, reqTrunc := drainBody(&req.Body, req.GetBody)
-
 	base := rt.Base
 	if base == nil {
 		base = http.DefaultTransport
 	}
+	if rt.OnlyCaptured && CaptureFrom(req.Context()) == nil {
+		return base.RoundTrip(req)
+	}
+	reqBody, reqTrunc := drainBody(&req.Body, req.GetBody)
 	resp, err := base.RoundTrip(req)
 	if err != nil {
 		return resp, err

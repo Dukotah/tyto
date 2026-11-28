@@ -77,6 +77,14 @@ func TestBenchOracleCeiling(t *testing.T) {
 			t.Errorf("%q was found but not tool-validated in the oracle run", it.ID)
 		}
 	}
+	// Every tool-found item must carry the captured request/response that proves
+	// it: a tool whose traffic stops being captured, or whose finding no longer
+	// binds to it, fails here.
+	for _, it := range res.Items {
+		if it.Found && !it.Evidenced {
+			t.Errorf("%q was found but has no captured traffic bound to it", it.ID)
+		}
+	}
 	if res.DecoysHit != 0 {
 		t.Errorf("a built-in tool reported a decoy (false positive): %+v", res.FalsePositives)
 	}

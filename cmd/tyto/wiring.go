@@ -5,7 +5,9 @@ import (
 
 	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/engagement"
+	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
+	"github.com/dukotah/tyto/internal/state"
 	"github.com/dukotah/tyto/internal/tool"
 	"github.com/dukotah/tyto/internal/tool/builtin/accesscontrol"
 	"github.com/dukotah/tyto/internal/tool/builtin/apidocs"
@@ -199,4 +201,19 @@ func applyTrafficMarker(reg *tool.Registry, eng *engagement.Engagement) map[stri
 		return eng.Scope.Contains(r.URL.String())
 	})
 	return map[string]any{"event": "traffic_marker", "header": header, "value": value, "tools": n}
+}
+
+// enableEvidence turns on proof capture: every native HTTP tool's traffic is
+// recorded while an action runs, the exchanges that prove each finding are bound
+// to it, and the store is attached to st so reports and snapshots carry it.
+//
+// Call it BEFORE applyTrafficMarker: the first wrapper installed is the last to
+// see a request, so the captured evidence shows the request exactly as sent,
+// engagement marker included.
+func enableEvidence(reg *tool.Registry, st *state.State) {
+	store := evidence.NewMemStore()
+	st.SetEvidence(store)
+	tool.WrapTransports(reg, func(next http.RoundTripper) http.RoundTripper {
+		return &evidence.RoundTripper{Base: next, Store: store, OnlyCaptured: true}
+	})
 }

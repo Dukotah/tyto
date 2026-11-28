@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/state"
 )
 
@@ -23,6 +24,10 @@ type Snapshot struct {
 	// Defenses are the defensive reactions observed so far, so a resumed run's
 	// report still shows what the earlier session ran into.
 	Defenses []state.DefenseObservation `json:"defenses,omitempty"`
+	// Evidence is the captured proof bound to findings (by Finding.Key), so a
+	// resumed run's report still carries the request/response behind findings
+	// from earlier sessions.
+	Evidence map[string][]evidence.Record `json:"evidence,omitempty"`
 }
 
 // Capture builds a snapshot from live state plus the engine's completed-action
@@ -33,6 +38,7 @@ func Capture(st *state.State, completedActions []string) Snapshot {
 		Findings:         st.Findings(),
 		CompletedActions: completedActions,
 		Defenses:         st.Defenses(),
+		Evidence:         boundEvidence(st),
 	}
 }
 
@@ -47,6 +53,19 @@ func (s Snapshot) Into(st *state.State) {
 	for _, d := range s.Defenses {
 		st.ObserveDefense(d)
 	}
+	if ev := st.Evidence(); ev != nil {
+		for key, recs := range s.Evidence {
+			ev.Restore(key, recs)
+		}
+	}
+}
+
+func boundEvidence(st *state.State) map[string][]evidence.Record {
+	ev := st.Evidence()
+	if ev == nil {
+		return nil
+	}
+	return ev.Bound()
 }
 
 // Save writes the snapshot to path (0600 — it may reference sensitive targets).

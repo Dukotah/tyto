@@ -488,6 +488,7 @@ func (c *console) runEngagement(ctx context.Context, eng *engagement.Engagement,
 		"agreement_ref": eng.Authorization.AgreementRef,
 	})
 
+	enableEvidence(reg, st)
 	_ = alog.Record("info", applyTrafficMarker(reg, eng))
 
 	// Per-run "risk dial": tighten the engagement's RoE DOWN to the chosen depth

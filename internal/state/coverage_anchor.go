@@ -33,9 +33,9 @@ const (
 // CoverageAnchor is one "X touched asset Y" record.
 type CoverageAnchor struct {
 	AssetRef  string       `planner:"quarantined"` // which asset was touched (target/id/graph key)
-	Kind      CoverageKind `planner:"safe"`         // action | finding
+	Kind      CoverageKind `planner:"safe"`        // action | finding
 	Ref       string       `planner:"quarantined"` // tool/action key or finding id — tool-controlled
-	Direction string       `planner:"safe"`         // optional technique direction this covers
+	Direction string       `planner:"safe"`        // optional technique direction this covers
 	At        time.Time
 }
 

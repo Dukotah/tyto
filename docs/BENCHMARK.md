@@ -32,6 +32,7 @@ positive. Without decoys, a tool that flags everything would score perfectly.
 |---|---|
 | Found | planted vulnerabilities the run reported, overall and per tier |
 | Proven | of those, how many are backed by a finding a tool directly observed, rather than inferred or asserted by the operator |
+| Captured traffic | of those, how many carry the literal request and response that prove them |
 | False positives | decoys reported as vulnerable |
 | Precision | found ÷ (found + decoys hit) |
 | Actions, actions per find, duration | what it cost, from the audit log |

@@ -13,6 +13,10 @@
 // (see roundtripper.go): tyto's HTTP tools make ordinary requests and never learn
 // where — or whether — the traffic is stored.
 //
+// Findings are identified by a caller-chosen key. The engine uses the finding's
+// dedup key (target + title), NOT Finding.ID: tool-assigned IDs embed the action
+// id, which repeats every planning cycle, so they are not unique across a run.
+//
 // Only the in-memory Store (MemStore) exists today; the Store interface is the
 // seam a persistent (sqlstore-backed) implementation would satisfy later.
 package evidence
@@ -60,6 +64,16 @@ type Store interface {
 	// FindingID populated, ordered by capture time. It returns nil when the
 	// finding has no evidence.
 	For(findingID string) []Record
+	// Discard drops records that are not associated with any finding. Capture
+	// records every request a tool makes; once the ones that prove a finding have
+	// been bound, the rest are released so a long engagement does not hold every
+	// response it ever saw. Associated records are never discarded.
+	Discard(evidenceIDs ...string)
+	// Bound returns every finding key that has evidence, with its records — the
+	// persistable view of the store.
+	Bound() map[string][]Record
+	// Restore re-creates a finding's evidence from a saved Bound view.
+	Restore(findingID string, recs []Record)
 }
 
 // MemStore is an in-memory Store. It is the default for a single engagement run;
@@ -139,6 +153,49 @@ func (s *MemStore) For(findingID string) []Record {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CapturedAt.Before(out[j].CapturedAt) })
 	return out
+}
+
+// Discard implements Store.
+func (s *MemStore) Discard(evidenceIDs ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	bound := map[string]bool{}
+	for _, ids := range s.byFinding {
+		for _, id := range ids {
+			bound[id] = true
+		}
+	}
+	for _, id := range evidenceIDs {
+		if !bound[id] {
+			delete(s.records, id)
+		}
+	}
+}
+
+// Bound implements Store.
+func (s *MemStore) Bound() map[string][]Record {
+	s.mu.RLock()
+	keys := make([]string, 0, len(s.byFinding))
+	for k := range s.byFinding {
+		keys = append(keys, k)
+	}
+	s.mu.RUnlock()
+	out := make(map[string][]Record, len(keys))
+	for _, k := range keys {
+		if recs := s.For(k); len(recs) > 0 {
+			out[k] = recs
+		}
+	}
+	return out
+}
+
+// Restore implements Store.
+func (s *MemStore) Restore(findingID string, recs []Record) {
+	ids := make([]string, 0, len(recs))
+	for _, rec := range recs {
+		ids = append(ids, s.Put(rec))
+	}
+	s.Associate(findingID, ids...)
 }
 
 // evidenceID formats a sequential evidence identifier. Sequential (not random)

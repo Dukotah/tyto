@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"html/template"
+	"unicode/utf8"
 
 	"github.com/dukotah/tyto/internal/engagement"
 	"github.com/dukotah/tyto/internal/state"
@@ -30,6 +31,18 @@ var htmlTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
 			}
 		}
 		return string(b)
+	},
+	// excerpt shortens a captured body for display; the JSON report has it in full.
+	"excerpt": func(s string) string {
+		const max = 2000
+		if len(s) <= max {
+			return s
+		}
+		cut := max
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		return s[:cut] + "\n[… truncated for display]"
 	},
 }).Parse(htmlTemplateText))
 
@@ -154,6 +167,20 @@ const htmlTemplateText = `<!DOCTYPE html>
       {{if .Impact}}<div class="label">Impact</div><div>{{.Impact}}</div>{{end}}
       {{if .Repro}}<div class="label">Reproduction</div><pre>{{.Repro}}</pre>{{end}}
       {{if .Evidence}}<div class="label">Evidence</div><pre>{{.Evidence}}</pre>{{end}}
+      {{if .Remediation}}<div class="label">Remediation</div><div>{{.Remediation}}</div>{{end}}
+      {{range .EvidenceRecords}}
+      <details class="proof">
+        <summary>Captured proof {{.EvidenceID}}: <span class="mono">{{.Method}} {{.URL}}</span> → {{.Status}}</summary>
+        <pre>{{.Method}} {{.URL}}
+{{range $k, $vs := .RequestHeaders}}{{range $vs}}{{$k}}: {{.}}
+{{end}}{{end}}{{if .RequestBody}}
+{{excerpt .RequestBody}}{{end}}
+--- {{.Status}} ---
+{{range $k, $vs := .ResponseHeaders}}{{range $vs}}{{$k}}: {{.}}
+{{end}}{{end}}{{if .ResponseBody}}
+{{excerpt .ResponseBody}}{{end}}</pre>
+      </details>
+      {{end}}
     </article>
     {{end}}
   {{else}}

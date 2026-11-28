@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/state"
 )
 
@@ -38,4 +39,34 @@ func TestLoadMissingFileErrors(t *testing.T) {
 	if _, err := Load(filepath.Join(t.TempDir(), "nope.json")); err == nil {
 		t.Fatal("loading a missing snapshot should error")
 	}
+}
+
+// Evidence must survive a save/resume, or a resumed engagement's report would
+// show findings from the earlier session with their proof missing.
+func TestSnapshotCarriesEvidence(t *testing.T) {
+	st := state.New()
+	ev := evidence.NewMemStore()
+	st.SetEvidence(ev)
+	f := state.Finding{ID: "F-act-1", Title: "Exposed .env", Target: "http://h/.env", Severity: state.SeverityHigh}
+	st.AddFinding(f)
+	ev.Associate(f.Key(), ev.Put(evidence.Record{Method: "GET", URL: "http://h/.env", Status: 200, ResponseBody: "DB_PASSWORD=x"}))
+
+	path := filepath.Join(t.TempDir(), "s.json")
+	if err := Save(path, Capture(st, nil)); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumed := state.New()
+	resumed.SetEvidence(evidence.NewMemStore())
+	snap.Into(resumed)
+	recs := resumed.Evidence().For(f.Key())
+	if len(recs) != 1 || recs[0].ResponseBody != "DB_PASSWORD=x" {
+		t.Fatalf("evidence lost across save/resume: %+v", recs)
+	}
+
+	// A state with capture off must load the same snapshot without panicking.
+	snap.Into(state.New())
 }

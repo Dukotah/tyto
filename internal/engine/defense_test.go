@@ -2,13 +2,16 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/audit"
 	"github.com/dukotah/tyto/internal/engagement"
+	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/state"
 	"github.com/dukotah/tyto/internal/tool"
 )
@@ -77,3 +80,62 @@ func TestCommitRecordsDefensiveReaction(t *testing.T) {
 		t.Fatalf("audit entry should carry after_actions=2:\n%s", buf.String())
 	}
 }
+
+// TestCommitBindsEvidenceByFindingKey: tool-assigned finding IDs repeat across
+// cycles ("act-1" every cycle), so evidence must be bound by the finding's
+// (target, title) key — otherwise proof from one cycle attaches to a different
+// finding in another. Info findings get no evidence, and traffic that proves
+// nothing is released.
+func TestCommitBindsEvidenceByFindingKey(t *testing.T) {
+	eng := &engagement.Engagement{ID: "e1", Client: "c", RoE: engagement.RoE{MaxRisk: "medium"}}
+	st := state.New()
+	store := evidence.NewMemStore()
+	st.SetEvidence(store)
+	e := New(eng, nil, nil, tool.NewRegistry(), st, audit.NewLog(io.Discard), io.Discard, Options{})
+
+	commit := func(url, title string, sev state.Severity) {
+		t.Helper()
+		capt := &evidence.Capture{}
+		// Simulate the tool's request being recorded under this action's capture.
+		rt := &evidence.RoundTripper{Store: store, OnlyCaptured: true, Base: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("body of " + url)), Request: r}, nil
+		})}
+		req, _ := http.NewRequestWithContext(evidence.WithCapture(context.Background(), capt), http.MethodGet, url, nil)
+		resp, err := rt.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		ad := &admitted{cap: capt, a: action.Action{ID: "act-1", Tool: "webcheck", Target: url}, res: action.Result{Success: true, Findings: []state.Finding{
+			{ID: "F-act-1", Title: title, Severity: sev, Target: url, Tool: "webcheck"},
+		}}}
+		if _, err := e.commit(ad); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit("http://a.test/x", "Issue A", state.SeverityHigh)
+	commit("http://b.test/y", "Issue B", state.SeverityHigh) // same finding ID, different finding
+	commit("http://c.test/z", "Checked, nothing found", state.SeverityInfo)
+
+	bound := store.Bound()
+	if len(bound) != 2 {
+		t.Fatalf("want evidence for the 2 real findings only, got %d keys", len(bound))
+	}
+	for _, f := range st.Findings() {
+		recs := store.For(f.Key())
+		switch f.Severity {
+		case state.SeverityInfo:
+			if len(recs) != 0 {
+				t.Errorf("info finding %q must carry no evidence", f.Title)
+			}
+		default:
+			if len(recs) != 1 || recs[0].URL != f.Target || !strings.Contains(recs[0].ResponseBody, f.Target) {
+				t.Errorf("finding %q has the wrong evidence: %+v", f.Title, recs)
+			}
+		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

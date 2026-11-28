@@ -186,6 +186,10 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 
 	st := state.New()
 	reg := defaultRegistry()
+	// Capture the request/response behind each finding. Done before a resume (so
+	// a snapshot's saved evidence has a store to load into) and before the marker
+	// is layered on (so the evidence shows the request as actually sent).
+	enableEvidence(reg, st)
 
 	// Resume: replay a prior snapshot so the run continues where it left off.
 	statePath := o.statePath

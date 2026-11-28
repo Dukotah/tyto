@@ -40,6 +40,7 @@ import (
 	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/audit"
 	"github.com/dukotah/tyto/internal/engagement"
+	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/report"
 	"github.com/dukotah/tyto/internal/state"
@@ -132,6 +133,7 @@ func (o *mcpOptions) run(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("write audit head: %w", err)
 	}
 
+	enableEvidence(reg, st)
 	if err := alog.Record("info", applyTrafficMarker(reg, eng)); err != nil {
 		return fmt.Errorf("write audit head: %w", err)
 	}
@@ -444,19 +446,25 @@ func (s *mcpServer) execAction(ctx context.Context, toolName, target string, par
 
 	cctx, cancel := context.WithTimeout(ctx, perCallTimeout)
 	defer cancel()
+	capture := &evidence.Capture{}
+	cctx = evidence.WithCapture(cctx, capture)
 	res, err := t.Execute(cctx, a)
 	if err != nil {
+		s.state.BindEvidence(capture.IDs(), nil) // nothing to prove: release what was captured
 		_ = s.audit.Record("result", map[string]any{"action": id, "success": false, "error": err.Error(), "source": "mcp"})
 		return fmt.Sprintf("tool %q errored: %v", toolName, err), true
 	}
 
 	// 4. Fold results into shared state (the agent's persistent memory).
 	var newFindings, newAssets, newCreds int
+	var added []state.Finding
 	for _, f := range res.Findings {
 		if s.state.AddFinding(f) {
 			newFindings++
+			added = append(added, f)
 		}
 	}
+	s.state.BindEvidence(capture.IDs(), added)
 	for i := range res.Assets {
 		asset := res.Assets[i]
 		if s.state.AddAsset(&asset) {

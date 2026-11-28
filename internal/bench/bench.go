@@ -31,6 +31,9 @@ type Finding struct {
 	Description string `json:"description"`
 	Evidence    string `json:"evidence"`
 	Repro       string `json:"repro"`
+	// EvidenceRecords are the captured request/response pairs bound to the
+	// finding; only their presence matters to the scorer.
+	EvidenceRecords []json.RawMessage `json:"evidence_records"`
 }
 
 func (f Finding) text() string {
@@ -57,7 +60,10 @@ type ItemResult struct {
 	Found    bool   `json:"found"`
 	// Validated is true when at least one crediting finding was directly observed
 	// by a tool (Finding.Validated) rather than inferred or operator-asserted.
-	Validated bool     `json:"validated"`
+	Validated bool `json:"validated"`
+	// Evidenced is true when a crediting finding carries captured traffic — the
+	// literal request and response a client can replay.
+	Evidenced bool     `json:"evidenced"`
 	Tools     []string `json:"tools,omitempty"`
 	Evidence  []string `json:"evidence,omitempty"` // titles of the crediting findings
 }
@@ -99,6 +105,8 @@ type Result struct {
 	Planted   int `json:"planted"`
 	Found     int `json:"found"`
 	Validated int `json:"validated"`
+	// Evidenced counts found items whose finding carries captured traffic.
+	Evidenced int `json:"evidenced"`
 	// RecallPct is found / planted. ValidatedRecallPct counts only items backed by
 	// a directly-observed finding.
 	RecallPct          float64 `json:"recall_pct"`
@@ -152,6 +160,7 @@ func Score(label string, findings []Finding, entries []audit.Entry) Result {
 				it := items[id]
 				it.Found = true
 				it.Validated = it.Validated || f.Validated
+				it.Evidenced = it.Evidenced || len(f.EvidenceRecords) > 0
 				if !contains(it.Tools, f.Tool) {
 					it.Tools = append(it.Tools, f.Tool)
 				}
@@ -184,6 +193,9 @@ func Score(label string, findings []Finding, entries []audit.Entry) Result {
 		if it.Found && it.Validated {
 			res.Validated++
 			ts.Validated++
+		}
+		if it.Found && it.Evidenced {
+			res.Evidenced++
 		}
 	}
 	for i, tier := range []string{lab.TierSurface, lab.TierInjection, lab.TierChain} {
@@ -252,6 +264,7 @@ func RenderMarkdown(r Result) string {
 	fmt.Fprintf(&b, "| Metric | Value |\n|---|---|\n")
 	fmt.Fprintf(&b, "| Planted vulnerabilities found | **%d of %d (%.0f%%)** |\n", r.Found, r.Planted, r.RecallPct)
 	fmt.Fprintf(&b, "| …of which proven by a tool | %d (%.0f%%) |\n", r.Validated, r.ValidatedRecallPct)
+	fmt.Fprintf(&b, "| …of which carry captured request/response proof | %d |\n", r.Evidenced)
 	fmt.Fprintf(&b, "| False positives (decoys reported) | %d of %d decoys |\n", r.DecoysHit, len(lab.Decoys()))
 	fmt.Fprintf(&b, "| Precision | %.0f%% |\n", r.PrecisionPct)
 	if e := r.Effort; e != nil {
@@ -265,9 +278,9 @@ func RenderMarkdown(r Result) string {
 	for _, t := range r.Tiers {
 		fmt.Fprintf(&b, "| %s | %d of %d | %d |\n", t.Tier, t.Found, t.Planted, t.Validated)
 	}
-	b.WriteString("\n## Planted vulnerabilities\n\n| Tier | Vulnerability | Where | Found | Proven | By |\n|---|---|---|---|---|---|\n")
+	b.WriteString("\n## Planted vulnerabilities\n\n| Tier | Vulnerability | Where | Found | Proven | Traffic | By |\n|---|---|---|---|---|---|---|\n")
 	for _, it := range r.Items {
-		fmt.Fprintf(&b, "| %s | %s | `%s` | %s | %s | %s |\n", it.Tier, it.Title, it.Location, mark(it.Found), mark(it.Found && it.Validated), strings.Join(it.Tools, ", "))
+		fmt.Fprintf(&b, "| %s | %s | `%s` | %s | %s | %s | %s |\n", it.Tier, it.Title, it.Location, mark(it.Found), mark(it.Found && it.Validated), mark(it.Found && it.Evidenced), strings.Join(it.Tools, ", "))
 	}
 	if len(r.FalsePositives) > 0 {
 		b.WriteString("\n## False positives\n\nThese findings claim a vulnerability in an endpoint that is correctly implemented.\n\n| Decoy | Tool | Finding |\n|---|---|---|\n")
@@ -304,6 +317,7 @@ func Compare(base, cur Result) string {
 	b.WriteString("| Metric | " + base.Label + " | " + cur.Label + " | Change |\n|---|---|---|---|\n")
 	fmt.Fprintf(&b, "| Found | %d of %d | %d of %d | %s |\n", base.Found, base.Planted, cur.Found, cur.Planted, delta(float64(base.Found), float64(cur.Found), ""))
 	fmt.Fprintf(&b, "| Proven by a tool | %d | %d | %s |\n", base.Validated, cur.Validated, delta(float64(base.Validated), float64(cur.Validated), ""))
+	fmt.Fprintf(&b, "| With captured traffic | %d | %d | %s |\n", base.Evidenced, cur.Evidenced, delta(float64(base.Evidenced), float64(cur.Evidenced), ""))
 	fmt.Fprintf(&b, "| False positives | %d | %d | %s |\n", base.DecoysHit, cur.DecoysHit, delta(float64(base.DecoysHit), float64(cur.DecoysHit), ""))
 	fmt.Fprintf(&b, "| Precision | %.0f%% | %.0f%% | %s |\n", base.PrecisionPct, cur.PrecisionPct, delta(base.PrecisionPct, cur.PrecisionPct, " pts"))
 	for i := range base.Tiers {

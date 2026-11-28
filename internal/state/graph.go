@@ -88,8 +88,8 @@ type Observation struct {
 // and Value are planner-safe; Attrs is quarantined free text.
 type GraphNode struct {
 	Key       string            `planner:"quarantined"` // computed dedup key; identity only
-	Kind      AssetKind         `planner:"safe"`         // hierarchy level
-	Value     string            `planner:"safe"`         // normalized natural identifier
+	Kind      AssetKind         `planner:"safe"`        // hierarchy level
+	Value     string            `planner:"safe"`        // normalized natural identifier
 	ParentKey string            `planner:"quarantined"` // computed parent key ("" = graph root)
 	Attrs     map[string]string // quarantined: not a string field; never enters Summary
 	FirstSeen time.Time

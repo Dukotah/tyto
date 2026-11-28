@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dukotah/tyto/internal/evidence"
 )
 
 // Asset is something discovered during the engagement (a host, service, URL...).
@@ -43,6 +45,11 @@ type State struct {
 	// defenses are the defensive reactions observed from targets (see defense.go),
 	// keyed by (target, kind).
 	defenses map[string]*DefenseObservation
+
+	// evidence, when set, holds the captured HTTP exchanges that prove findings
+	// (keyed by Finding.Key). It is operator-facing only and never summarized
+	// into the planner prompt.
+	evidence evidence.Store
 }
 
 // New returns an empty State.
@@ -94,7 +101,7 @@ func (s *State) AddFinding(f Finding) bool {
 	if s.findingKeys == nil {
 		s.findingKeys = make(map[string]bool)
 	}
-	key := strings.ToLower(f.Target) + "\x00" + strings.ToLower(f.Title)
+	key := f.Key()
 	if s.findingKeys[key] {
 		return false
 	}
@@ -137,4 +144,44 @@ func (s *State) Summary() string {
 		fmt.Fprintf(&b, "  - finding [%s] %s (%s)\n", v.Severity, v.Title, v.Target)
 	}
 	return b.String()
+}
+
+// SetEvidence attaches the store that holds captured proof for findings. Reports
+// and snapshots read it from here, so every output path sees the same evidence.
+func (s *State) SetEvidence(ev evidence.Store) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.evidence = ev
+}
+
+// Evidence returns the attached evidence store, or nil when capture is off.
+func (s *State) Evidence() evidence.Store {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.evidence
+}
+
+// BindEvidence binds the HTTP exchanges an action captured to the findings that
+// action newly raised, and releases the rest. captured are the evidence ids the
+// action recorded; added are the findings that were new (a finding seen before
+// keeps the proof it already has). Informational findings are not given
+// evidence — they record that something was checked, not a claim needing proof.
+// It is a no-op (beyond releasing the captured records) when nothing qualifies,
+// and does nothing at all when capture is off.
+func (s *State) BindEvidence(captured []string, added []Finding) {
+	ev := s.Evidence()
+	if ev == nil || len(captured) == 0 {
+		return
+	}
+	var claims []evidence.Claim
+	for _, f := range added {
+		if f.Severity == SeverityInfo {
+			continue
+		}
+		claims = append(claims, evidence.Claim{
+			Key: f.Key(), Target: f.Target,
+			Text: strings.Join([]string{f.Title, f.Description, f.Evidence, f.Repro}, "\n"),
+		})
+	}
+	evidence.Bind(ev, captured, claims, evidence.DefaultPerFinding)
 }

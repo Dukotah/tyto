@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/dukotah/tyto/internal/cvss"
 	"github.com/dukotah/tyto/internal/engagement"
@@ -129,8 +130,20 @@ func writeEvidenceHeaders(b *strings.Builder, h map[string][]string) {
 	}
 }
 
+// mdBodyExcerpt is how much of a captured body the Markdown report shows. The
+// full capture (up to 64 KiB) is in the JSON report; a readable report needs the
+// part that proves the point, not the whole page.
+const mdBodyExcerpt = 1200
+
 func writeEvidenceBody(b *strings.Builder, body string, truncated bool) {
 	b.WriteString("    \n")
+	if len(body) > mdBodyExcerpt {
+		cut := mdBodyExcerpt
+		for cut > 0 && !utf8.RuneStart(body[cut]) {
+			cut--
+		}
+		body, truncated = body[:cut], true
+	}
 	for _, line := range strings.Split(body, "\n") {
 		fmt.Fprintf(b, "    %s\n", strings.TrimRight(line, "\r"))
 	}
@@ -178,12 +191,22 @@ func Build(eng *engagement.Engagement, st *state.State) Report {
 	return BuildWithEvidence(eng, st, nil)
 }
 
+// stateEvidence resolves which evidence store a report draws on: an explicit one
+// wins; otherwise the store attached to the state (set when capture is on).
+func stateEvidence(st *state.State, ev evidence.Store) evidence.Store {
+	if ev != nil {
+		return ev
+	}
+	return st.Evidence()
+}
+
 // BuildWithEvidence assembles the Report and, when ev is non-nil, attaches each
 // finding's captured HTTP request/response evidence (looked up by the finding's
 // ID). A nil ev yields exactly the same Report as Build — no evidence is attached.
 func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.Store) Report {
 	findings := st.Findings()
 	sort.SliceStable(findings, func(i, j int) bool { return findings[i].Severity > findings[j].Severity })
+	ev = stateEvidence(st, ev)
 
 	r := Report{
 		EngagementID: eng.ID,
@@ -210,7 +233,11 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 			}
 		}
 		if ev != nil {
-			fv.EvidenceRecords = ev.For(f.ID)
+			// Evidence is keyed by the finding's dedup key; f.ID is also tried so a
+			// caller-supplied store keyed by ID still attaches.
+			if fv.EvidenceRecords = ev.For(f.Key()); len(fv.EvidenceRecords) == 0 {
+				fv.EvidenceRecords = ev.For(f.ID)
+			}
 		}
 		r.Findings = append(r.Findings, fv)
 	}

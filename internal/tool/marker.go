@@ -53,3 +53,18 @@ func (m *markingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	marked.Header.Set(m.header, m.value)
 	return next.RoundTrip(marked)
 }
+
+// WrapTransports layers wrap under the HTTP client of every tool that exposes
+// the transport seam, and returns how many tools were wired. Later wraps sit
+// OUTSIDE earlier ones, so a wrapper installed first sees the request last —
+// i.e. exactly as it goes on the wire.
+func WrapTransports(reg *Registry, wrap func(http.RoundTripper) http.RoundTripper) int {
+	n := 0
+	for _, t := range reg.All() {
+		if w, ok := t.(TransportWrapper); ok {
+			w.WrapTransport(wrap)
+			n++
+		}
+	}
+	return n
+}
