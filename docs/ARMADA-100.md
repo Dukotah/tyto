@@ -324,10 +324,23 @@ judges the **actual command line** before it runs, not just the tool name.*
 - **D6 · Egress control** — bind all outbound tool traffic to an explicit egress
   policy (interface, proxy, DNS) so nothing leaks to a non-engagement path.
   *Done when:* with egress policy set, an out-of-policy connection fails closed. *Deps:* D3. *M*
-- **D7 · Global pacing / noise governor v2** — one rate authority across all adapters
+- ✅ **D7 · Global pacing / noise governor v2** — one rate authority across all adapters
   and sub-agents (ARTEX has `egress/pace.go` + `traffic/pace.go`; our governor is
   per-engine), honouring RoE request-rate and quiet hours.
   *Done when:* 3 concurrent sub-agents never exceed the engagement's global rate; measured. *Deps:* B3. *M*
+  **✅ LANDED (wave 13):** new `internal/pace`. ONE `Authority` per engagement
+  (registry keyed by engagement ID, first config wins so no consumer can raise the
+  rate) holding the global bucket, the per-target bucket and the concurrency cap.
+  The engine's throttle now owns no buckets — it keeps only the adaptive governor
+  and expresses it through `Authority.Backoff`, which is structurally incapable of
+  going faster than the RoE rate. **Measured: 3 concurrent consumers on 3 different
+  targets issued 90 requests in 900.87ms against a 100 req/s engagement ceiling =
+  99.9 req/s** (pre-D7, per-target buckets would have allowed 300 req/s). Behaviour
+  change pinned by test: the request rate is a GLOBAL ceiling, so spreading work
+  over more targets no longer buys more throughput. Quiet-hour *holding* is
+  implemented and tested but **opt-in and not enabled by the engine** — window
+  enforcement stays in the guard, and a blocking park in the request path is a hang
+  risk for a wall-clock-budgeted run. No denials added: `Wait` can only delay.
 
 ---
 

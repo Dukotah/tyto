@@ -57,7 +57,7 @@ func TestGovernedLimit(t *testing.T) {
 }
 
 func TestGovernorBacksOffOnTrouble(t *testing.T) {
-	th := newThrottle(engagement.RoE{}) // unlimited by default
+	th := testThrottle(engagement.RoE{}) // unlimited by default
 	// A trouble signal raises pressure and clamps the target to 1 rps, burst 1.
 	th.observe("h", "HTTP/1.1 429 Too Many Requests", "")
 
@@ -77,7 +77,7 @@ func TestGovernorBacksOffOnTrouble(t *testing.T) {
 }
 
 func TestGovernorRelaxesWhenClear(t *testing.T) {
-	th := newThrottle(engagement.RoE{}) // unlimited base
+	th := testThrottle(engagement.RoE{}) // unlimited base
 	th.observe("h", "503 Service Unavailable", "")
 	// One clean result decays the single pressure step back to calm, restoring the
 	// unlimited base rate so acquires no longer block.
@@ -92,7 +92,7 @@ func TestGovernorRelaxesWhenClear(t *testing.T) {
 }
 
 func TestGovernorIdleWhenNoTrouble(t *testing.T) {
-	th := newThrottle(engagement.RoE{}) // unlimited base
+	th := testThrottle(engagement.RoE{}) // unlimited base
 	// Only clean results: pressure must stay at 0 and the limiter at the base rate,
 	// so behaviour is identical to the pre-governor throttle.
 	for i := 0; i < 10; i++ {

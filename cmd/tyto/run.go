@@ -18,6 +18,7 @@ import (
 	"github.com/dukotah/tyto/internal/engine"
 	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
+	"github.com/dukotah/tyto/internal/pace"
 	"github.com/dukotah/tyto/internal/planner"
 	"github.com/dukotah/tyto/internal/planner/llm"
 	"github.com/dukotah/tyto/internal/report"
@@ -267,7 +268,11 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 		alog,
 		out,
 		engine.Options{DryRun: o.dryRun, MaxCycles: o.cycles, MaxTokens: o.maxTokens, PriorActionKeys: priorActions,
-			HuntMode: o.hunt, HuntMaxHosts: o.huntMaxHosts, Evidence: archiveStore(archive)},
+			HuntMode: o.hunt, HuntMaxHosts: o.huntMaxHosts, Evidence: archiveStore(archive),
+			// One rate authority for the whole engagement (D7): resolved here, by
+			// ID, so every in-process consumer that paces against this client
+			// draws from the same ceiling instead of enforcing a private copy.
+			Pace: pace.For(eng.ID, pace.FromRoE(eng.RoE))},
 	)
 
 	baseCtx := cmd.Context()

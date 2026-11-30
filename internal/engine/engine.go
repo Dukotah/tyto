@@ -20,6 +20,7 @@ import (
 	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/hunt"
+	"github.com/dukotah/tyto/internal/pace"
 	"github.com/dukotah/tyto/internal/planner"
 	"github.com/dukotah/tyto/internal/state"
 	"github.com/dukotah/tyto/internal/tool"
@@ -100,6 +101,14 @@ type Options struct {
 	//
 	// nil means no archiving and no tagging — the run behaves exactly as before.
 	Evidence evidence.Store
+	// Pace is the SHARED rate authority this run paces against (item D7). When
+	// several consumers in one process touch the same client — the engine, a
+	// retest pass, later a fan-out of sub-runs — they must all draw from ONE
+	// ceiling, so the caller resolves it once (pace.For(engagement.ID, …)) and
+	// hands the same instance to each. nil means the engine builds a private
+	// authority from the engagement's RoE, which is exactly today's behaviour
+	// for a single-consumer run.
+	Pace *pace.Authority
 }
 
 // Engine coordinates one engagement.
@@ -136,11 +145,21 @@ func New(
 	out io.Writer,
 	opts Options,
 ) *Engine {
-	e := &Engine{eng: eng, guard: g, planner: p, tools: tools, state: st, audit: a, out: out, opts: opts, seen: make(map[string]bool), throttle: newThrottle(eng.RoE), sessions: make(map[string]string), scratch: planner.NewScratchpad()}
+	e := &Engine{eng: eng, guard: g, planner: p, tools: tools, state: st, audit: a, out: out, opts: opts, seen: make(map[string]bool), throttle: paceThrottle(eng, opts), sessions: make(map[string]string), scratch: planner.NewScratchpad()}
 	for _, k := range opts.PriorActionKeys {
 		e.seen[k] = true
 	}
 	return e
+}
+
+// paceThrottle wires the run's throttle onto the rate authority: the caller's
+// shared one when it supplied it, otherwise a private authority built from this
+// engagement's RoE.
+func paceThrottle(eng *engagement.Engagement, opts Options) *throttle {
+	if opts.Pace != nil {
+		return newThrottleWith(opts.Pace)
+	}
+	return newThrottleWith(pace.New(pace.FromRoE(eng.RoE)))
 }
 
 // CompletedActionKeys returns the canonical keys of every action handled this
