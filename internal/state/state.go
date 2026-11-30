@@ -124,6 +124,17 @@ func (s *State) AddFinding(f Finding) bool {
 	if f.Fingerprint == "" {
 		f.Fingerprint = f.ComputeFingerprint()
 	}
+	// Attribute the finding (item C6): an explicit Prov wins, then the action
+	// currently executing, then the finding's own tool — a tool that reported a
+	// condition is a real origin even when no action context was set. The
+	// resolver stamps ProvUnattributed when there is nothing at all.
+	if !f.Prov.Attributed() && !s.discovery.Attributed() && f.Tool != "" {
+		f.Prov.Action, f.Prov.Tool = f.Tool, f.Tool
+		if f.Prov.Target == "" {
+			f.Prov.Target = f.Target
+		}
+	}
+	f.Prov = s.resolveProvLocked(f.Prov, f.FoundAt)
 	legacy := legacyFindingKey(f)
 	idx, known := s.findingIndex[f.Fingerprint]
 	if !known {
@@ -164,6 +175,10 @@ func (s *State) mergeFindingLocked(idx int, f Finding) {
 	}
 	if f.Severity > cur.Severity {
 		cur.Severity = f.Severity
+	}
+	// A later sighting that can name its origin beats one that could not.
+	if !cur.Prov.Attributed() && f.Prov.Attributed() {
+		cur.Prov = f.Prov
 	}
 	for _, fill := range []struct {
 		dst *string

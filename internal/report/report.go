@@ -36,6 +36,9 @@ type Report struct {
 	// on what asset, with what tool, when — and what was never tested. Nil when
 	// the run recorded no coverage at all, so an older/empty run is unchanged.
 	Coverage *CoverageView `json:"coverage,omitempty"`
+	// ObservedOnly marks a report FilterObserved produced, so a reader can tell
+	// a filtered deliverable from a complete one (item C6).
+	ObservedOnly bool `json:"observed_only,omitempty"`
 }
 
 // CredentialView is the report-facing projection of a recovered credential.
@@ -81,6 +84,13 @@ type Totals struct {
 	MeanQuality int `json:"mean_quality,omitempty"`
 	// ByGrade counts findings per letter grade, over the whole scored set.
 	ByGrade map[string]int `json:"by_grade,omitempty"`
+
+	// ── fact confidence (C6) ────────────────────────────────────────────────
+	// How the findings in THIS report split by provenance-derived confidence.
+	// Observed + Inferred + Unattributed == Findings.
+	Observed     int `json:"observed,omitempty"`
+	Inferred     int `json:"inferred,omitempty"`
+	Unattributed int `json:"unattributed,omitempty"`
 }
 
 // FindingView is the report-facing projection of a finding.
@@ -137,11 +147,21 @@ type FindingView struct {
 	// Param the input it is about. Occurrences/FirstSeen/LastSeen say how often
 	// and over what span it was observed — the difference between "found once"
 	// and "still there on every run", which a client and a retest both need.
-	Fingerprint string    `json:"fingerprint,omitempty"`
-	Param       string    `json:"param,omitempty"`
-	Occurrences int       `json:"occurrences,omitempty"`
-	FirstSeen   time.Time `json:"first_seen,omitempty"`
-	LastSeen    time.Time `json:"last_seen,omitempty"`
+	// Origin names the action that produced the finding, the tool it ran and
+	// when (item C6), and Confidence is the grade DERIVED from that provenance:
+	// observed (a tool saw it), inferred (a candidate, or an implied fact), or
+	// unattributed. It is a label, never a gate — an inferred finding stays in
+	// the report, said to be inferred.
+	Origin          string    `json:"origin,omitempty"`
+	OriginTool      string    `json:"origin_tool,omitempty"`
+	OriginAt        time.Time `json:"origin_at,omitempty"`
+	Confidence      string    `json:"confidence,omitempty"`
+	ConfidenceScore int       `json:"confidence_score,omitempty"`
+	Fingerprint     string    `json:"fingerprint,omitempty"`
+	Param           string    `json:"param,omitempty"`
+	Occurrences     int       `json:"occurrences,omitempty"`
+	FirstSeen       time.Time `json:"first_seen,omitempty"`
+	LastSeen        time.Time `json:"last_seen,omitempty"`
 }
 
 // ArtifactHashes returns the content hashes of every artefact this finding
@@ -399,6 +419,16 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 			Repro: f.Repro, Impact: f.Impact, Remediation: remediationFor(f.Tool),
 			Fingerprint: f.Fingerprint, Param: f.Param, Occurrences: f.Occurrences,
 			FirstSeen: f.FoundAt, LastSeen: f.LastSeen,
+			Origin: f.Prov.Action, OriginTool: f.Prov.Tool, OriginAt: f.Prov.At,
+			Confidence: string(f.Confidence()), ConfidenceScore: f.Confidence().Score(),
+		}
+		switch f.Confidence() {
+		case state.ConfObserved:
+			r.Totals.Observed++
+		case state.ConfInferred:
+			r.Totals.Inferred++
+		default:
+			r.Totals.Unattributed++
 		}
 		if f.CVSS != "" {
 			if score, err := cvss.BaseScore(f.CVSS); err == nil {
@@ -499,6 +529,7 @@ func RenderReport(r Report) string {
 		fmt.Fprintf(&b, "- Evidence artefacts (distinct, content-addressed): %d (%d bytes)\n",
 			r.Totals.Artifacts, r.Totals.ArtifactBytes)
 	}
+	writeConfidence(&b, r)
 	if r.Totals.QualityThreshold != 0 {
 		fmt.Fprintf(&b, "- Finding quality: mean %d/100, bar %d/100",
 			r.Totals.MeanQuality, r.Totals.QualityThreshold)

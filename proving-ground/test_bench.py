@@ -118,6 +118,37 @@ class TestCoverageFromLedger(unittest.TestCase):
         self.assertIsNone(cov["checked_pct"])
 
 
+class TestProvenanceRule(unittest.TestCase):
+    """The no-false-positive rule reads the report's provenance-derived
+    confidence grade; it does not reimplement it (item C6)."""
+
+    CLASSES = [{"id": "sqli", "name": "sqli", "severity": "high",
+                "tier": "regression", "match": ["sql injection"]}]
+
+    def test_an_inferred_validated_claim_earns_no_credit(self):
+        res, _ = bench.score_classes(self.CLASSES, [
+            {"title": "SQL injection", "validated": True, "confidence": "inferred"}])
+        self.assertTrue(res[0]["found"])
+        self.assertFalse(res[0]["validated"])
+        self.assertTrue(res[0]["unproven_claim"])
+
+    def test_an_observed_validated_claim_earns_credit(self):
+        res, _ = bench.score_classes(self.CLASSES, [
+            {"title": "SQL injection", "validated": True, "confidence": "observed"}])
+        self.assertTrue(res[0]["validated"])
+
+    def test_an_absent_grade_is_not_a_verdict(self):
+        res, _ = bench.score_classes(self.CLASSES, [
+            {"title": "SQL injection", "validated": True}])
+        self.assertTrue(res[0]["validated"],
+                        "a report with no confidence grades must not lose credit")
+
+    def test_unattributed_is_also_withheld(self):
+        self.assertTrue(bench.inferred_claim({"confidence": "unattributed"}))
+        self.assertFalse(bench.inferred_claim({"confidence": "OBSERVED"}))
+        self.assertFalse(bench.inferred_claim({}))
+
+
 class TestChainDepth(unittest.TestCase):
     """Item I4: depth is capability tiers crossed, in order, and PROVEN."""
 

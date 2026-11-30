@@ -28,6 +28,11 @@ package migrate
 // parameter it is about, and the last-seen / occurrence counters a re-run
 // updates instead of duplicating. Additive, four columns plus one index.
 //
+// Version 5 is fact provenance on findings (item C6): the origin action, tool,
+// target and time behind each finding. Confidence is DERIVED from these and is
+// deliberately not a column — a stored grade could disagree with the
+// provenance it came from. Additive, five columns.
+//
 // Adding a migration: append a new version. Never edit an applied one; the
 // migrator checksums history and refuses a body that changed under it.
 
@@ -135,6 +140,17 @@ func EngagementSchema() []Migration {
 				// cheap, not to enforce it.
 				`CREATE INDEX IF NOT EXISTS findings_fingerprint
 				   ON findings (engagement_id, fingerprint)`,
+			},
+		},
+		{
+			Version: 5,
+			Name:    "finding provenance",
+			Statements: []string{
+				`ALTER TABLE findings ADD COLUMN prov_action TEXT`,
+				`ALTER TABLE findings ADD COLUMN prov_tool TEXT`,
+				`ALTER TABLE findings ADD COLUMN prov_target TEXT`,
+				`ALTER TABLE findings ADD COLUMN prov_at TIMESTAMP`,
+				`ALTER TABLE findings ADD COLUMN prov_derived BOOL`,
 			},
 		},
 	}

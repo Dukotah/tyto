@@ -502,20 +502,43 @@ func writeQuality(b *strings.Builder, q *Quality) {
 // writeWithheld renders the withheld-findings section: what was kept out of the
 // client report, and precisely why. Blocking without this section would be
 // hiding, which is the failure mode this feature has to avoid.
+// withheldReason names why a finding is in the withheld section, whichever
+// mechanism put it there.
+func withheldReason(f FindingView) string {
+	if f.Quality != nil {
+		return f.Quality.Reason()
+	}
+	if f.ProofNote != "" {
+		return f.ProofNote
+	}
+	if f.Confidence != "" {
+		return "confidence " + f.Confidence
+	}
+	return "withheld"
+}
+
 func writeWithheld(b *strings.Builder, r Report) {
 	if len(r.Withheld) == 0 {
 		return
 	}
 	fmt.Fprintf(b, "## Withheld from the client report (%d)\n\n", len(r.Withheld))
-	b.WriteString("These findings did not reach the quality bar of ")
-	fmt.Fprintf(b, "%d/100 and are listed here for the operator, not the client. ", r.Totals.QualityThreshold)
+	if r.Totals.QualityThreshold != 0 {
+		b.WriteString("These findings did not reach the quality bar of ")
+		fmt.Fprintf(b, "%d/100 and are listed here for the operator, not the client. ", r.Totals.QualityThreshold)
+	} else {
+		b.WriteString("These findings are listed here for the operator, not the client. ")
+	}
 	b.WriteString("Each is withheld because it cannot be acted on or verified as written — not because it is believed false. ")
 	b.WriteString("Supply the missing dimension and it ships.\n\n")
 
 	byReason := map[string][]FindingView{}
 	var order []string
 	for _, f := range r.Withheld {
-		key := f.Quality.Reason()
+		// A finding may be withheld by the quality gate (H2), which scores it,
+		// or by the observed-only filter (C6), which does not. Group by
+		// whichever reason the finding actually carries rather than assuming a
+		// score is present.
+		key := withheldReason(f)
 		if _, ok := byReason[key]; !ok {
 			order = append(order, key)
 		}

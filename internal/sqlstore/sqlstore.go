@@ -200,10 +200,12 @@ func (s *Store) SaveState(engagementID string, st *state.State, completedActions
 			if _, err := tx.Exec(s.q(
 				`UPDATE findings SET
 				   last_seen=?, occurrences=?, severity=?, validated=?, title=?,
-				   target=?, description=?, evidence=?, tool=?, cvss=?, param=?, found_at=?
+				   target=?, description=?, evidence=?, tool=?, cvss=?, param=?, found_at=?,
+				   prov_action=?, prov_tool=?, prov_target=?, prov_at=?, prov_derived=?
 				 WHERE engagement_id=? AND fingerprint=?`),
 				f.LastSeen, occ, int(f.Severity), f.Validated, f.Title,
 				f.Target, f.Description, f.Evidence, f.Tool, f.CVSS, f.Param, foundAt,
+				f.Prov.Action, f.Prov.Tool, f.Prov.Target, provAt(f.Prov.At), f.Prov.Derived,
 				engagementID, fp,
 			); err != nil {
 				return fmt.Errorf("update finding %s: %w", fp, err)
@@ -231,11 +233,13 @@ func (s *Store) SaveState(engagementID string, st *state.State, completedActions
 		if _, err := tx.Exec(s.q(
 			`INSERT INTO findings
 			 (engagement_id, id, title, severity, target, description, evidence, tool, cvss,
-			  validated, found_at, fingerprint, param, last_seen, occurrences)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+			  validated, found_at, fingerprint, param, last_seen, occurrences,
+			  prov_action, prov_tool, prov_target, prov_at, prov_derived)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 			engagementID, f.ID, f.Title, int(f.Severity), f.Target,
 			f.Description, f.Evidence, f.Tool, f.CVSS, f.Validated, f.FoundAt,
 			fp, f.Param, f.LastSeen, f.Occurrences,
+			f.Prov.Action, f.Prov.Tool, f.Prov.Target, provAt(f.Prov.At), f.Prov.Derived,
 		); err != nil {
 			return fmt.Errorf("save finding %s: %w", f.ID, err)
 		}
@@ -387,7 +391,8 @@ func (s *Store) loadFindings(engagementID string) ([]state.Finding, error) {
 	// not a portable concept, and this ordering is deterministic on both backends.
 	rows, err := s.db.Query(s.q(
 		`SELECT id, title, severity, target, description, evidence, tool, cvss, validated, found_at,
-		        fingerprint, param, last_seen, occurrences
+		        fingerprint, param, last_seen, occurrences,
+		        prov_action, prov_tool, prov_target, prov_at, prov_derived
 		 FROM findings WHERE engagement_id=? ORDER BY found_at, id`), engagementID)
 	if err != nil {
 		return nil, err
@@ -404,12 +409,16 @@ func (s *Store) loadFindings(engagementID string) ([]state.Finding, error) {
 			param sql.NullString
 			last  sql.NullTime
 			occ   sql.NullInt64
+			// NULL on a row written before migration 5 (item C6).
+			prov provColumns
 		)
 		if err := rows.Scan(&f.ID, &f.Title, &sev, &f.Target, &f.Description,
 			&f.Evidence, &f.Tool, &f.CVSS, &f.Validated, &f.FoundAt,
-			&fp, &param, &last, &occ); err != nil {
+			&fp, &param, &last, &occ,
+			&prov.action, &prov.tool, &prov.target, &prov.at, &prov.derived); err != nil {
 			return nil, err
 		}
+		f.Prov = prov.provenance()
 		f.Severity = state.Severity(sev)
 		f.Param = param.String
 		f.LastSeen = last.Time

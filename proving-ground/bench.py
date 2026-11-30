@@ -299,6 +299,17 @@ def finding_text(f):
 # ---------------------------------------------------------------- pure scoring
 # Everything below is pure: no subprocess, no files. test_bench.py exercises it.
 
+def inferred_claim(f):
+    """True when the report itself grades this finding as not directly observed.
+
+    Provenance is the source of truth (item C6): internal/state derives the
+    grade from the origin action recorded on the fact, internal/report prints
+    it, and the benchmark reads it. An absent grade is not a verdict.
+    """
+    conf = str(f.get("confidence") or "").strip().lower()
+    return conf in ("inferred", "unattributed")
+
+
 def class_tier(c):
     """A class with no explicit tier is frozen. Fail safe, not open."""
     t = (c.get("tier") or "regression").strip().lower()
@@ -324,11 +335,22 @@ def score_classes(classes, findings):
     there rather than failing every class — which is why exchanges_archived is
     reported alongside the score: a 15/15 with 0 exchanges is not the same
     claim as a 15/15 with 500.
+
+    NO-FALSE-POSITIVE, FROM PROVENANCE (C6): a finding now carries the
+    confidence grade DERIVED from its recorded origin — observed (a tool saw
+    it), inferred (a candidate, or a fact implied rather than seen), or
+    unattributed. A finding the report itself grades `inferred` has not earned
+    validated credit however loudly it claims it, so the benchmark refuses to
+    pay for one. The rule is read from the report, not reimplemented here.
+
+    A finding with NO grade (an older tyto) is treated as making no claim
+    either way, exactly as `unproven` is on a --no-archive run: skipping an
+    instrument must not read as a capability loss.
     """
     texts = []
     for f in findings:
         claimed = bool(f.get("validated"))
-        proven = claimed and not bool(f.get("unproven"))
+        proven = claimed and not bool(f.get("unproven")) and not inferred_claim(f)
         texts.append((finding_text(f), claimed, proven))
     results, matched = [], set()
     for c in classes:
@@ -708,6 +730,11 @@ def print_report(sc):
         total_claims = pf["proven_findings"] + pf["unproven_findings"]
         print(f"  exchanges   : {pf['exchanges_archived']} archived; "
               f"{pf['proven_findings']} of {total_claims} validated findings cite one")
+        print(f"  confidence  : {pf.get('observed_findings', 0)} observed, "
+              f"{pf.get('inferred_findings', 0)} inferred, "
+              f"{pf.get('unattributed_findings', 0)} unattributed"
+              + (f"  — {pf['inferred_claims']} validated claim(s) graded inferred, credit withheld"
+                 if pf.get("inferred_claims") else ""))
         print(f"  artefacts   : {pf['artifacts']} content-addressed "
               f"({pf['artifact_bytes']} bytes); {pf['manifests_checked']} manifest(s) "
               f"{'VERIFIED' if pf['manifests_checked'] and not pf['manifests_failed'] else 'checked'}")
@@ -933,6 +960,15 @@ def main():
         # withheld for citing no exchange.
         "proof": {
             "exchanges_archived": archived,
+            # Confidence split, read from the report's provenance-derived
+            # grades (C6). Reported next to the proof numbers because
+            # "validated" and "observed" are two different claims and a
+            # reader is entitled to both.
+            "observed_findings": int(data.get("totals", {}).get("observed", 0)),
+            "inferred_findings": int(data.get("totals", {}).get("inferred", 0)),
+            "unattributed_findings": int(data.get("totals", {}).get("unattributed", 0)),
+            "inferred_claims": sum(1 for f in findings
+                                   if f.get("validated") and inferred_claim(f)),
             "proven_findings": int(data.get("totals", {}).get("proven", 0)),
             "unproven_findings": int(data.get("totals", {}).get("unproven", 0)),
             "unproven_classes": [r["id"] for r in all_results if r["unproven_claim"]],

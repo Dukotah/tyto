@@ -74,6 +74,14 @@ type Finding struct {
 	// issue, still there" distinguishable from "a second issue".
 	LastSeen    time.Time
 	Occurrences int
+	// Prov names the action that produced this finding, the tool it ran, the
+	// target it was pointed at, and when (item C6). AddFinding fills it from
+	// the engagement's current discovery context, falling back to the finding's
+	// own tool, so every finding can say where it came from; an unattributable
+	// finding carries ProvUnattributed rather than an empty string pretending
+	// to be an attribution. Confidence() is derived from this — see
+	// confidence.go — and is never stored.
+	Prov Provenance
 }
 
 // Age reports how long the finding has been observed (first to most recent

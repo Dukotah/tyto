@@ -58,6 +58,10 @@ type UntestedAssetView struct {
 	Kind    string `json:"kind"`
 	Value   string `json:"value"`
 	FoundBy string `json:"found_by,omitempty"`
+	// Confidence is the grade of the fact that this asset EXISTS (item C6): an
+	// inferred asset that was never tested is a weaker gap than an observed
+	// one, and a reader deciding what to chase needs the difference.
+	Confidence string `json:"confidence,omitempty"`
 }
 
 // BuildCoverage projects the ledger for one engagement's state.
@@ -77,6 +81,7 @@ func BuildCoverage(st *state.State) CoverageView {
 	for _, n := range st.UntestedAssets() {
 		cv.NeverTested = append(cv.NeverTested, UntestedAssetView{
 			Kind: string(n.Kind), Value: n.Value, FoundBy: n.Prov.Action,
+			Confidence: string(n.Prov.Confidence()),
 		})
 	}
 	return cv
