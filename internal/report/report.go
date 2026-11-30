@@ -49,8 +49,15 @@ type Totals struct {
 	// Unproven counts validated findings citing no exchange. Proven + Unproven
 	// == Validated whenever an archive was supplied.
 	Unproven   int            `json:"unproven,omitempty"`
-	Exchanges  int            `json:"exchanges,omitempty"`
-	BySeverity map[string]int `json:"by_severity"`
+	Exchanges int `json:"exchanges,omitempty"`
+	// Artifacts counts the DISTINCT content hashes cited across every finding's
+	// manifest. Distinct, not summed: one screenshot proving three findings is
+	// one artefact, and a count that said three would overstate the evidence.
+	Artifacts int `json:"artifacts,omitempty"`
+	// ArtifactBytes is the total stored size of those distinct artefacts — what
+	// shipping the full evidence set to the client costs.
+	ArtifactBytes int64          `json:"artifact_bytes,omitempty"`
+	BySeverity    map[string]int `json:"by_severity"`
 }
 
 // FindingView is the report-facing projection of a finding.
@@ -82,6 +89,30 @@ type FindingView struct {
 	// ProofNote explains an Unproven flag in one line, so the gap is actionable
 	// instead of merely marked.
 	ProofNote string `json:"proof_note,omitempty"`
+	// Manifest is the finding's verifiable artefact manifest (evidence v2, H1):
+	// every proof this finding rests on, addressed by the SHA-256 of its own
+	// content, with a hash over the set. It is what lets a client recompute our
+	// evidence instead of trusting it, and it is nil when the report was built
+	// without an artefact store — so a report built the old way is byte-identical.
+	//
+	// EvidenceRecords above and Manifest below are the same proof at two levels:
+	// the records are the readable transcript, the manifest is the attestation.
+	// A renderer shows the first; a verifier checks the second.
+	Manifest *evidence.Manifest `json:"evidence_manifest,omitempty"`
+}
+
+// ArtifactHashes returns the content hashes of every artefact this finding
+// rests on, in manifest order. It is the "references artefacts by hash" surface
+// a consumer (a gate, a test, an export) reads instead of walking the manifest.
+func (f FindingView) ArtifactHashes() []string {
+	if f.Manifest == nil {
+		return nil
+	}
+	out := make([]string, 0, len(f.Manifest.Entries))
+	for _, e := range f.Manifest.Entries {
+		out = append(out, e.Hash)
+	}
+	return out
 }
 
 // remediationByTool maps a finding's producing tool to concrete remediation
@@ -148,6 +179,72 @@ func ProofGaps(r Report) []FindingView {
 		}
 	}
 	return out
+}
+
+// artifactTotals counts the distinct artefact hashes cited across findings and
+// their total stored size. Deduplicating by hash is the whole point of a
+// content-addressed store: the same bytes cited by five findings are one
+// artefact, and a header that claimed five would inflate the evidence count.
+func artifactTotals(fs []FindingView) (int, int64) {
+	seen := map[string]int64{}
+	for _, f := range fs {
+		if f.Manifest == nil {
+			continue
+		}
+		for _, e := range f.Manifest.Entries {
+			seen[e.Hash] = e.Size
+		}
+	}
+	var bytes int64
+	for _, sz := range seen {
+		bytes += sz
+	}
+	return len(seen), bytes
+}
+
+// VerifyManifests re-verifies every manifest in a built report against the store
+// that produced it, returning one error per finding whose proof does not check
+// out. An empty result means every hash in the report is backed by bytes that
+// hash to it — the property a client is actually being offered.
+//
+// It is exported because it is the honest form of the claim: the report says
+// "manifest verifies", and this is the function that makes that falsifiable.
+func VerifyManifests(r Report, store evidence.ArtifactStore) []error {
+	if store == nil {
+		return []error{fmt.Errorf("report: no artefact store supplied; manifests cannot be verified")}
+	}
+	var errs []error
+	for _, f := range r.Findings {
+		if f.Manifest == nil {
+			continue
+		}
+		if err := store.VerifyManifest(*f.Manifest); err != nil {
+			errs = append(errs, fmt.Errorf("finding %q: %w", f.Title, err))
+		}
+	}
+	return errs
+}
+
+// writeManifest renders a finding's artefact manifest as a hash list under the
+// finding. This is the line a client checks against the artefact bundle, so it
+// shows the kind, the short hash and the size of every piece of proof, plus the
+// manifest hash that covers the set.
+func writeManifest(b *strings.Builder, m *evidence.Manifest) {
+	if m == nil || m.Empty() {
+		return
+	}
+	fmt.Fprintf(b, "  - evidence manifest `%s` (%d artefact(s), %d bytes)\n",
+		evidence.ShortHash(m.Hash), len(m.Entries), m.TotalBytes)
+	for _, e := range m.Entries {
+		fmt.Fprintf(b, "    - %s `%s` %d bytes", e.Kind, evidence.ShortHash(e.Hash), e.Size)
+		if e.Name != "" {
+			fmt.Fprintf(b, " — %s", e.Name)
+		}
+		if e.Truncated {
+			b.WriteString(" [truncated at capture]")
+		}
+		b.WriteByte('\n')
+	}
 }
 
 // writeEvidenceRecords renders a finding's captured request/response pairs as a
@@ -274,12 +371,19 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 					r.Totals.Proven++
 				}
 			}
+			if as, ok := ev.(evidence.ArtifactStore); ok && as != nil {
+				m := as.Manifest(f.ID)
+				if !m.Empty() {
+					fv.Manifest = &m
+				}
+			}
 		}
 		r.Findings = append(r.Findings, fv)
 	}
 	if a, ok := ev.(evidence.Archive); ok && a != nil {
 		r.Totals.Exchanges = a.Len()
 	}
+	r.Totals.Artifacts, r.Totals.ArtifactBytes = artifactTotals(r.Findings)
 	for _, c := range st.Credentials() {
 		r.Credentials = append(r.Credentials, CredentialView{
 			Kind: string(c.Kind), Username: c.Username, Target: c.Target, Source: c.Source, Secret: c.Secret,
@@ -335,6 +439,10 @@ func RenderWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence
 			fmt.Fprintf(&b, "- **%d validated finding(s) cite no exchange and are flagged UNPROVEN below.**\n",
 				r.Totals.Unproven)
 		}
+	}
+	if r.Totals.Artifacts > 0 {
+		fmt.Fprintf(&b, "- Evidence artefacts (distinct, content-addressed): %d (%d bytes)\n",
+			r.Totals.Artifacts, r.Totals.ArtifactBytes)
 	}
 	for _, sev := range []string{"critical", "high", "medium", "low", "info"} {
 		if n := r.Totals.BySeverity[sev]; n > 0 {
@@ -399,6 +507,7 @@ func RenderWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence
 				if f.Remediation != "" {
 					fmt.Fprintf(&b, "  - remediation: %s\n", f.Remediation)
 				}
+				writeManifest(&b, f.Manifest)
 				writeEvidenceRecords(&b, f.EvidenceRecords)
 			}
 		}

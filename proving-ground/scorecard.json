@@ -1,5 +1,5 @@
 {
-  "generated": "2026-11-30T21:17:57Z",
+  "generated": "2026-11-30T21:32:54Z",
   "planner": "scripted",
   "runner": "native",
   "target": "lab-vulnapp (Northwind), 127.0.0.1:8080",
@@ -14,7 +14,11 @@
     "exchanges_archived": 501,
     "proven_findings": 40,
     "unproven_findings": 30,
-    "unproven_classes": 0
+    "unproven_classes": 0,
+    "artifacts": 433,
+    "artifact_bytes": 157991,
+    "manifests_checked": 40,
+    "manifests_failed": 0
   },
   "chain_depth": 3,
   "classes": [

@@ -23,9 +23,11 @@ Usage:
   python bench.py                      # auto runner (WSL on Windows), scripted planner
   python bench.py --runner native      # force native exe (non-SAC machines)
   python bench.py --planner ollama --model llama3.1
-Exit codes: 0 = ran and scored; 2 = infrastructure failure (build/lab/run).
+Exit codes: 0 = ran and scored; 2 = infrastructure failure (build/lab/run);
+            3 = an evidence manifest failed verification (H1).
 """
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -131,6 +133,49 @@ def stop_lab(runner, proc):
                        capture_output=True)
 
 
+def verify_manifests(findings):
+    """Re-verify every evidence manifest in the report (H1), independently.
+
+    This is the client's check, done from the deliverable alone: recompute the
+    manifest hash from the entry list exactly as internal/evidence does
+    (finding_id, then kind/hash/size per entry, tab-separated, newline
+    terminated) and confirm it matches the hash the report printed, and that
+    total_bytes is the sum of the entry sizes.
+
+    Verifying the manifest HASH is a different and stronger check than trusting
+    the Go code that wrote it: a reimplementation in another language agreeing
+    on the digest is what makes the attestation portable. Verifying each
+    artefact's CONTENT hash needs the artefact bytes, which the JSON report does
+    not carry by design (a screenshot is not inlined into a report) — that half
+    is covered by the Go tests against the store.
+
+    Returns (checked, failures) where failures lists human-readable reasons.
+    """
+    checked, failures = 0, []
+    for f in findings:
+        m = f.get("evidence_manifest")
+        if not m:
+            continue
+        checked += 1
+        entries = m.get("entries") or []
+        buf = (m.get("finding_id", "") + "\n").encode()
+        total = 0
+        for e in entries:
+            size = int(e.get("size", 0))
+            total += size
+            buf += f"{e.get('kind','')}\t{e.get('hash','')}\t{size}\n".encode()
+        want = "sha256:" + hashlib.sha256(buf).hexdigest()
+        title = f.get("title", "?")
+        if want != m.get("hash"):
+            failures.append(f"{title}: manifest hash {m.get('hash')} != recomputed {want}")
+        if total != int(m.get("total_bytes", -1)):
+            failures.append(f"{title}: total_bytes {m.get('total_bytes')} != entry sum {total}")
+        for e in entries:
+            if not str(e.get("hash", "")).startswith("sha256:"):
+                failures.append(f"{title}: artefact {e.get('hash')!r} is not a labelled content hash")
+    return checked, failures
+
+
 def finding_text(f):
     # Match on the finding's SEMANTIC content, never the tool name — otherwise a
     # class is credited just because a tool ran (e.g. "sqli" matching the tool
@@ -186,6 +231,13 @@ def main():
     # reported alongside the score: a 15/15 with 0 exchanges is not the same
     # claim as a 15/15 with 500.
     archived = int(data.get("totals", {}).get("exchanges", 0))
+    # EVIDENCE PLANE (H1): content-addressed artefacts, and whether the per-
+    # finding manifests actually verify. A manifest that does not verify is a
+    # hard failure, not a lower score: it means the report cites evidence it
+    # cannot stand behind, which is worse than citing none.
+    artifacts = int(data.get("totals", {}).get("artifacts", 0))
+    artifact_bytes = int(data.get("totals", {}).get("artifact_bytes", 0))
+    manifests_checked, manifest_failures = verify_manifests(findings)
     texts = []
     for f in findings:
         claimed = bool(f.get("validated"))
@@ -241,6 +293,11 @@ def main():
             "proven_findings": int(data.get("totals", {}).get("proven", 0)),
             "unproven_findings": int(data.get("totals", {}).get("unproven", 0)),
             "unproven_classes": claimed_only,
+            # Evidence plane (H1).
+            "artifacts": artifacts,
+            "artifact_bytes": artifact_bytes,
+            "manifests_checked": manifests_checked,
+            "manifests_failed": len(manifest_failures),
         },
         "chain_depth": depth,
         "classes": results,
@@ -254,6 +311,13 @@ def main():
     print(f"exchanges  : {archived} archived; "
           f"{t['proven_findings']} of {t['proven_findings'] + t['unproven_findings']} "
           f"validated findings cite one")
+    print(f"artefacts  : {artifacts} content-addressed ({artifact_bytes} bytes); "
+          f"{manifests_checked} manifest(s) "
+          f"{'VERIFIED' if manifests_checked and not manifest_failures else 'checked'}")
+    if manifest_failures:
+        print("MANIFEST   : FAILED verification —")
+        for reason in manifest_failures[:10]:
+            print(f"             {reason}")
     if claimed_only:
         names = ", ".join(r["id"] for r in results if r["unproven_claim"])
         print(f"UNPROVEN   : {claimed_only} class(es) claimed validated with NO "
@@ -265,7 +329,7 @@ def main():
     misses = [r["id"] for r in results if not r["found"]]
     print("misses     : " + (", ".join(misses) if misses else "none"))
     print(f"\nscorecard -> {ROOT / 'scorecard.json'}")
-    sys.exit(0)
+    sys.exit(3 if manifest_failures else 0)
 
 
 if __name__ == "__main__":
