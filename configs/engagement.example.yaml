@@ -72,3 +72,40 @@ rules_of_engagement:
   # Global pacing.
   max_requests_per_second: 10
   max_concurrent_actions: 4
+
+  # ── Policy lists (optional) ────────────────────────────────────────────────
+  # always_allow removes the APPROVAL PROMPT for routine, provably-safe action
+  # shapes you have already signed off — so day-to-day work stops asking every
+  # time. It removes NO enforcement: an always-allowed action is still scope-,
+  # risk-, category-, authorization- and time-window-checked exactly as before,
+  # and an entry is ignored the moment the guard would deny the action.
+  # Every entry must record who allowed it, when, and why; that provenance is
+  # written to the audit log in place of the operator's click.
+  # An entry covers risk up to its own max_risk, which DEFAULTS TO medium — so
+  # pre-authorising anything intrusive has to be stated explicitly.
+  # always_allow:
+  #   - tool: httpprobe
+  #     by: you@example.com
+  #     at: 2026-11-30T09:00:00Z
+  #     reason: "read-only banner grab, run hundreds of times per engagement"
+  #   - tool: kali
+  #     targets:
+  #       - type: cidr
+  #         value: 203.0.113.0/24
+  #     param_contains:
+  #       command: "nmap -sV"
+  #     max_risk: medium
+  #     by: you@example.com
+  #     at: 2026-11-30T09:00:00Z
+  #     reason: "standard service sweep; agreed with the client in the kickoff"
+  #
+  # hard_deny is the floor. A matching action is denied by the Scope Guard
+  # itself, which happens BEFORE any approval gate exists to be cleared — so no
+  # `approve: true` from the console, the CLI or an MCP client can run it.
+  # hard_deny:
+  #   - tool: kali
+  #     param_contains:
+  #       command: "shutdown"
+  #     by: you@example.com
+  #     at: 2026-11-30T09:00:00Z
+  #     reason: "client forbade any availability impact, in writing"
