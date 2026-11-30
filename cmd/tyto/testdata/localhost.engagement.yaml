@@ -1,0 +1,49 @@
+# Test fixture — the loopback engagement the cmd/tyto tests load.
+#
+# This exists because configs/localhost.engagement.yaml matches the
+# *.engagement.yaml gitignore rule (we never want a real client engagement
+# committed), so it is absent in every fresh clone and every fresh worktree.
+# Without a committed fixture, `go test ./cmd/tyto/` starts red from a cold
+# clone with ~13 failures that have nothing to do with the change under test.
+#
+# Rules for this file:
+#   - loopback only (127.0.0.1), so nothing here can authorize a real target;
+#   - self-attested authorization, because the operator owns loopback;
+#   - recon/scan only, max_risk medium — it must stay the *weakest* engagement
+#     that still satisfies engagement.Load, never a convenient wide one.
+# It is a fixture, not a usable engagement: run real work from configs/.
+
+id: ENG-LOCALHOST
+client: Self (localhost)
+description: Test fixture for the recon -> scan -> web-check -> report pipeline.
+
+objectives:
+  - Enumerate locally exposed services.
+  - Check exposed HTTP services for basic hardening issues.
+
+authorization:
+  authorized_by: Operator (self-authorized; localhost is owned by the operator)
+  authorized_on: 2026-06-09
+  agreement_ref: self-owned-localhost
+
+scope:
+  in_scope:
+    - type: ip
+      value: 127.0.0.1
+    - type: url
+      value: http://127.0.0.1:8080/
+  out_of_scope: []
+
+rules_of_engagement:
+  max_risk: medium
+  allowed_categories:
+    - recon
+    - scan
+  forbidden_categories:
+    - exploit
+    - post-exploit
+    - identity
+    - dos
+  time_windows: []
+  max_requests_per_second: 20
+  max_concurrent_actions: 4

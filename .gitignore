@@ -19,6 +19,8 @@ coverage.*
 !configs/*.example.yaml
 # self-owned CTF fixture, no real client data:
 !proving-ground/*.engagement.yaml
+# committed test fixture, loopback-only, no real client data:
+!cmd/tyto/testdata/*.engagement.yaml
 
 # Audit logs (may contain sensitive target data)
 *.audit.jsonl

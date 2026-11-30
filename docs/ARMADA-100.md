@@ -51,10 +51,11 @@ waves: a hardcoded count in a totality test is not a totality test.**
    findings (`webinject`/`ssti`/`sqliexploit`/`redircheck` INFO lines). The gate papers
    over this correctly; the clean fix is upstream, at the adapters. Worth a lane C or G
    item.
-3. **`configs/localhost.engagement.yaml` is untracked and gitignored** but required by
-   `cmd/tyto/serve_test.go`. The integrated tree is green because the file exists in the
-   primary checkout; every fresh worktree fails 10–13 tests on it. Four separate lanes
-   each lost time diagnosing this. It needs a committed `testdata` fixture.
+3. ~~**`configs/localhost.engagement.yaml` is untracked and gitignored** but required by
+   `cmd/tyto/serve_test.go`.~~ **FIXED (wave 13, lane J2):** `cmd/tyto/serve_test.go` now
+   loads the committed `cmd/tyto/testdata/localhost.engagement.yaml` fixture (loopback
+   only, recon/scan only, with `TestEngagementFixtureIsLoopbackOnly` keeping it that
+   way). A cold clone goes from **13 failing `cmd/tyto` tests to 0**.
 
 ---
 
