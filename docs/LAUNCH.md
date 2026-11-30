@@ -22,6 +22,15 @@ Checked 2026-11-30:
 So: there was no launch plan, only the raw materials for one, and the front door
 was never opened. Nothing here is a crisis. Everything below is cheap.
 
+**A dependency to know about before step 1.** The polish to `site/index.html`
+(the range section, the new mark, the corrected tool counts) and to
+`server.json` (the same counts, the missing `tyto_result`, the Pages
+`websiteUrl`) is **held on a separate branch, `polish/site-and-manifest`**.
+Those two files are exactly what ARMADA-100 item **J1** is still deciding, and
+settling that unilaterally from here would moot a decision somebody else is
+writing up. Steps 1.3 and 2.1 below depend on that branch landing. Everything
+else in this plan does not.
+
 **Do not start promoting before step 1 is done.** A repo that gets one wave of
 attention and shows a red CI badge, no release, and a README that does not say
 what to do in the first ten seconds spends that wave and does not get another.
@@ -65,7 +74,8 @@ right size (1280×640). GitHub has no API for this one, so:
 Settings → General → Social preview → Upload. Every link posted anywhere else
 renders as that card, so this is the highest-leverage two minutes on the list.
 
-**1.3 Serve the landing page.** `site/index.html` already exists and is good.
+**1.3 Serve the landing page.** *(needs `polish/site-and-manifest`, see above.)*
+`site/index.html` already exists and is good.
 Settings → Pages → Deploy from a branch → `main` → `/site`. That gives
 `https://dukotah.github.io/tyto/`, which is what `--homepage` above points at
 and what `server.json` declares.
@@ -93,8 +103,9 @@ larger, much more active group, and tyto is unusually well positioned for it:
 an MCP server with a real arsenal behind it and a safety story that survives
 scrutiny.
 
-**2.1 MCP registries and lists.** This is the highest-signal, lowest-effort
-channel, and `server.json` is already written for it.
+**2.1 MCP registries and lists.** *(needs `polish/site-and-manifest`, see
+above.)* This is the highest-signal, lowest-effort channel, and `server.json` is
+already written for it.
 
 - The official MCP registry — submit `server.json`.
 - `punkpeye/awesome-mcp-servers`, `wong2/awesome-mcp-servers` — PR a one-line
