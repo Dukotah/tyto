@@ -1,4 +1,4 @@
-# `tyto proxy` — scoped interception
+# `tyto proxy` — scoped interception and request rewriting
 
 A scanner tests the surface it can guess at. A human — or a headless browser —
 driving the real application walks the surface that *exists*: the XHR endpoints
@@ -8,8 +8,8 @@ it learns that surface, archives the traffic as evidence, and can carry a real
 authenticated session into the scan that follows.
 
 Interception archives in-scope exchanges and learns endpoints + parameters
-(item E4). Request rewriting (E5) and named sessions (E6) are documented below
-as they land.
+(item E4); request rewriting is the declarative `match -> mutate` engine below
+(item E5). Named sessions (E6) are documented here as they land.
 
 ---
 
@@ -75,3 +75,51 @@ tyto proxy -e eng.yaml --ca-out tyto-ca.pem
 
 Trust `tyto-ca.pem` in the browser you will drive (and only there). Use
 `--no-tls-intercept` to tunnel every CONNECT blind.
+
+---
+
+## 2. Request-rewrite rules (`--rewrite rules.yaml`)
+
+A small declarative engine: each rule has a `match` and a set of mutations.
+Rules are applied in file order to in-scope requests only, and every firing is
+traced.
+
+```yaml
+rules:
+  - name: inject-bearer
+    match:
+      hosts: ["127.0.0.1:8080"]
+      path_prefix: /api
+    set_headers:
+      Authorization: "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig"
+
+  - name: switch-tenant
+    match:
+      has_query: tenant
+    set_query:
+      tenant: "2"
+
+  - name: pin-session
+    match: {}
+    set_headers:
+      Cookie: "session=1a2b3c4d"
+```
+
+Match keys: `hosts`, `methods`, `path_prefix`, `path_regex`, `has_query`,
+`has_header`, `header_equals`, `body_contains`. An empty `match` matches every
+in-scope request. Mutations: `set_headers`, `remove_headers`, `set_query`,
+`remove_query`, `set_form`, `remove_form`, `body_replace` (`from`/`to` pairs).
+
+The trace names the rule and the fields it changed, never the values — a rule
+that injects a bearer token must not print the token:
+
+```
+  rewrite rules fired       3
+    GET http://127.0.0.1:8080/api/user -> inject-bearer
+```
+
+Validate a rule file without running anything:
+
+```bash
+tyto proxy --check-rewrite rules.yaml
+```

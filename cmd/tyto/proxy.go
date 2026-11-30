@@ -13,6 +13,7 @@ import (
 	"github.com/dukotah/tyto/internal/engagement"
 	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/proxy"
+	"github.com/dukotah/tyto/internal/rewrite"
 	"github.com/dukotah/tyto/internal/state"
 	"github.com/dukotah/tyto/internal/store"
 	"github.com/dukotah/tyto/pkg/version"
@@ -37,6 +38,8 @@ func newProxyCmd() *cobra.Command {
 		statePath string
 		noArchive bool
 		noTLS     bool
+		rulesPath string
+		checkOnly string
 		quiet     bool
 	)
 	cmd := &cobra.Command{
@@ -53,6 +56,24 @@ func newProxyCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			out := cmd.OutOrStdout()
+
+			// --check-rewrite validates a rule file and exits. It needs no
+			// engagement because it touches nothing.
+			if checkOnly != "" {
+				rules, err := rewrite.Load(checkOnly)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(out, "%s: %d rule(s) OK\n", checkOnly, rules.Count())
+				for i, name := range rules.Names() {
+					fmt.Fprintf(out, "  %d. %s\n", i+1, name)
+				}
+				return nil
+			}
+
+			if engPath == "" {
+				return fmt.Errorf("--engagement is required (or --check-rewrite to validate a rule file)")
+			}
 			eng, err := engagement.Load(engPath)
 			if err != nil {
 				return err
@@ -92,6 +113,16 @@ func newProxyCmd() *cobra.Command {
 				}
 			}
 
+			var rules *rewrite.Engine
+			if rulesPath != "" {
+				rules, err = rewrite.Load(rulesPath)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(out, "loaded %d rewrite rule(s) from %s: %s\n",
+					rules.Count(), rulesPath, joinComma(rules.Names()))
+			}
+
 			opts := proxy.Options{
 				Addr:  addr,
 				Scope: eng.Scope,
@@ -100,6 +131,11 @@ func newProxyCmd() *cobra.Command {
 			}
 			if archive != nil {
 				opts.Store = archive
+			}
+			if rules != nil {
+				// Rewriting applies to IN-SCOPE requests only; the proxy enforces
+				// that, so a rule with an empty match cannot reach a third party.
+				opts.Rewrite = rules
 			}
 			if !quiet {
 				opts.Out = out
@@ -166,9 +202,11 @@ func newProxyCmd() *cobra.Command {
 	f.StringVar(&harOut, "har-out", "", "on exit, export the archived exchanges as HAR 1.2")
 	f.StringVar(&statePath, "state", "", "load and save the asset-graph snapshot here, so a later run resumes from the browsed surface")
 	f.BoolVar(&noArchive, "no-archive", false, "learn the surface but do not archive exchange bodies")
+	f.StringVar(&rulesPath, "rewrite", "", "request-rewrite rules applied to in-scope requests (see docs/PROXY.md)")
+	f.StringVar(&checkOnly, "check-rewrite", "", "validate a rewrite-rule file and exit (no engagement, no listener)")
 	f.BoolVar(&noTLS, "no-tls-intercept", false, "never intercept HTTPS; tunnel every CONNECT blind")
 	f.BoolVar(&quiet, "quiet", false, "do not print a line per exchange")
-	_ = cmd.MarkFlagRequired("engagement")
+	cmd.MarkFlagsMutuallyExclusive("check-rewrite", "engagement")
 	return cmd
 }
 
