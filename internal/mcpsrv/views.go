@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/tool"
 )
 
@@ -35,23 +36,69 @@ func (s *Server) scopeText() string {
 	return b.String()
 }
 
-func (s *Server) listToolsText() string {
+// listToolsText is the arsenal INDEX (item A2). It used to print one line per
+// armed tool — name, category, risk ceiling — which is five hundred tokens of
+// inventory the driver pays for on every session whether it needs a tool or not.
+// The index now names the categories and their sizes; the names inside one
+// category come back from tyto_list_tools{category}, and the right tool for a
+// task comes back from tyto_find_tools{intent}. Nothing is hidden and nothing is
+// gated differently: this is purely what the driver READS first.
+func (s *Server) listToolsText(category string) string {
 	names := s.reg.Names()
 	sort.Strings(names)
-	var b strings.Builder
-	fmt.Fprintf(&b, "%d tools armed (name — category — risk ceiling):\n\n", len(names))
+
+	type bucket struct {
+		names []string
+		risk  action.RiskLevel
+	}
+	buckets := map[string]*bucket{}
+	var gated []string
 	for _, n := range names {
 		t, ok := s.reg.Get(n)
 		if !ok {
 			continue
 		}
-		gate := ""
-		if ag, ok := t.(tool.ApprovalGater); ok && ag.NeedsApproval(map[string]string{"command": "x"}) {
-			gate = "  [approval-gated for mutating use]"
+		c := t.Category().String()
+		b := buckets[c]
+		if b == nil {
+			b = &bucket{}
+			buckets[c] = b
 		}
-		fmt.Fprintf(&b, "  %-14s %-10s %s%s\n", n, t.Category(), t.MaxRisk(), gate)
+		b.names = append(b.names, n)
+		if t.MaxRisk() > b.risk {
+			b.risk = t.MaxRisk()
+		}
+		if ag, ok := t.(tool.ApprovalGater); ok && ag.NeedsApproval(map[string]string{"command": "x"}) {
+			gated = append(gated, n)
+		}
 	}
-	b.WriteString("\nRun one with tyto_execute {tool, target, params}. For anything not listed, use tyto_kali to run an arbitrary Kali command.\n")
+	cats := make([]string, 0, len(buckets))
+	for c := range buckets {
+		cats = append(cats, c)
+	}
+	sort.Strings(cats)
+
+	var b strings.Builder
+	if want := strings.ToLower(strings.TrimSpace(category)); want != "" {
+		bk := buckets[want]
+		if bk == nil {
+			fmt.Fprintf(&b, "No armed tool is in category %q. Categories: %s\n", want, strings.Join(cats, ", "))
+			return b.String()
+		}
+		fmt.Fprintf(&b, "%s (%d, risk <= %s): %s\n", want, len(bk.names), bk.risk, strings.Join(bk.names, ", "))
+		fmt.Fprintf(&b, "Detail for one: tyto_find_tools{intent:\"<name>\"}. Run: tyto_execute{tool,target,params}.\n")
+		return b.String()
+	}
+
+	fmt.Fprintf(&b, "%d tools armed, by guard category:\n", len(names))
+	for _, c := range cats {
+		fmt.Fprintf(&b, "  %s: %d (risk <= %s)\n", c, len(buckets[c].names), buckets[c].risk)
+	}
+	if len(gated) > 0 {
+		fmt.Fprintf(&b, "Approval-gated when mutating: %s\n", strings.Join(gated, ", "))
+	}
+	b.WriteString("Pick a tool: tyto_find_tools{intent:\"what you want to do\"}.\n")
+	b.WriteString("Names in one category: tyto_list_tools{category}. Anything unlisted: tyto_kali.\n")
 	return b.String()
 }
 

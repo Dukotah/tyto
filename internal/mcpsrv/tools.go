@@ -12,8 +12,26 @@ func ToolManifest() []map[string]any {
 		},
 		{
 			"name":        "tyto_list_tools",
-			"description": "List every tool in the arsenal with its category and risk ceiling, and whether it forces human approval. Use this to pick the right tool for tyto_execute.",
-			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+			"description": "The arsenal INDEX: how many tools are armed in each guard category and the risk ceiling of each category. Call with {category} to get the tool names inside one category. To pick a tool for a task, prefer tyto_find_tools{intent} — it searches the whole arsenal and returns the few that fit.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{},
+				"properties": map[string]any{
+					"category": map[string]any{"type": "string", "description": "optional guard category (e.g. recon, scan, exploit, identity) — returns the tool names in it. Omit for the index."},
+				},
+			},
+		},
+		{
+			"name":        "tyto_find_tools",
+			"description": "Find the right arsenal tools for what you are trying to do, instead of reading the whole inventory. Describe the intent in your own words (\"test for sql injection in a login form\", \"enumerate smb shares\", \"check tls cipher strength\") and get back the best-matching tools, each with its guard category, risk ceiling, methodology phase and why it exists. Deterministic in-process search over tool names, categories and tyto's methodology catalog — no network call. An empty result means the arsenal does not cover it: use tyto_kali.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"intent"},
+				"properties": map[string]any{
+					"intent": map[string]any{"type": "string", "description": "what you want to accomplish, in plain words"},
+					"limit":  map[string]any{"type": "integer", "description": "how many tools to return (default 8, max 20)"},
+				},
+			},
 		},
 		{
 			"name":        "tyto_execute",

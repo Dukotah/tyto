@@ -311,8 +311,11 @@ func (s *Server) Handlers() map[string]ToolHandler {
 		"tyto_scope": func(context.Context, map[string]any) (string, bool) {
 			return s.scopeText(), false
 		},
-		"tyto_list_tools": func(context.Context, map[string]any) (string, bool) {
-			return s.listToolsText(), false
+		"tyto_list_tools": func(_ context.Context, args map[string]any) (string, bool) {
+			return s.listToolsText(argStr(args, "category")), false
+		},
+		"tyto_find_tools": func(_ context.Context, args map[string]any) (string, bool) {
+			return s.findToolsText(argStr(args, "intent"), argInt(args, "limit"))
 		},
 		"tyto_findings": func(context.Context, map[string]any) (string, bool) {
 			return s.findingsText(), false
