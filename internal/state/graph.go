@@ -100,12 +100,37 @@ func (k AssetKind) rank() int {
 	}
 }
 
+// KeySep separates the parts of a program-computed graph key. It keeps kinds
+// that share a value (e.g. a root_domain that is also observed as a subdomain)
+// from colliding.
+//
+// It is ASCII US (unit separator), not NUL: a graph key is PERSISTED, and
+// Postgres TEXT cannot hold a NUL byte — a live-server round trip fails with
+// "invalid byte sequence for encoding UTF8: 0x00". US is as unlikely in a
+// hostname or URL as NUL and is storable on both backends.
+const KeySep = "\x1f"
+
+// legacyKeySep is the NUL separator keys were built with before the Postgres
+// backend existed. SQLite accepted it, so an engagement database written by an
+// earlier tyto still holds keys spelled that way; CanonicalKey upgrades them on
+// read so the recomputed and the replayed key are the same string and the node
+// does not fork in two.
+const legacyKeySep = "\x00"
+
 // Key returns the program-computed dedup key for a (kind, normalized value) pair.
-// The NUL separator keeps kinds that share a value (e.g. a root_domain that is
-// also observed as a subdomain) from colliding. Callers that already hold a
-// normalized value (e.g. the report, cross-referencing a GraphNode) can use this
-// to reconstruct a node's key.
-func (k AssetKind) Key(value string) string { return string(k) + "\x00" + value }
+// Callers that already hold a normalized value (e.g. the report,
+// cross-referencing a GraphNode) can use this to reconstruct a node's key.
+func (k AssetKind) Key(value string) string { return string(k) + KeySep + value }
+
+// CanonicalKey rewrites a persisted graph or edge key into the current
+// separator. It is the read-side upgrade for a database written before KeySep
+// changed; a key that is already canonical passes through untouched.
+func CanonicalKey(key string) string {
+	if !strings.Contains(key, legacyKeySep) {
+		return key
+	}
+	return strings.ReplaceAll(key, legacyKeySep, KeySep)
+}
 
 // ProvUnattributed is the Provenance.Action placed on a node whose finder could
 // not be determined. It is deliberately a visible sentinel rather than an empty

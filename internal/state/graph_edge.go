@@ -58,7 +58,7 @@ type GraphEdge struct {
 // edgeKey is the dedup identity of an edge: the same relationship observed twice
 // is one edge.
 func edgeKey(from string, kind EdgeKind, to string) string {
-	return from + "\x00" + string(kind) + "\x00" + to
+	return from + KeySep + string(kind) + KeySep + to
 }
 
 // AddEdge records a typed edge between two existing-or-future node keys,
