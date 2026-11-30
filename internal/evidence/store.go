@@ -120,6 +120,14 @@ type MemStore struct {
 	byHost    map[string][]string
 	byReqHash map[string][]string
 	byTool    map[string][]string
+	// ── artefact store, evidence v2 (H1; see artifact.go) ────────────────────
+	// artifacts and blobs are keyed by the content hash, which is what makes
+	// storing the same proof twice a no-op. byFindingArt cites artefacts per
+	// finding; exchange artefacts are NOT listed here — they are reached
+	// through byFinding, so the two citation paths cannot disagree.
+	artifacts    map[string]Artifact
+	blobs        map[string][]byte
+	byFindingArt map[string][]string
 }
 
 // NewMemStore returns an empty in-memory Store (and Archive).
@@ -130,6 +138,10 @@ func NewMemStore() *MemStore {
 		byHost:    map[string][]string{},
 		byReqHash: map[string][]string{},
 		byTool:    map[string][]string{},
+
+		artifacts:    map[string]Artifact{},
+		blobs:        map[string][]byte{},
+		byFindingArt: map[string][]string{},
 	}
 }
 

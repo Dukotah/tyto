@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -43,9 +44,15 @@ type runOptions struct {
 	noReport     bool
 	reportFormat string
 	reportOut    string
-	resume       bool
-	statePath    string
-	db           string
+	// qualityGate scores every finding and holds the sub-threshold ones out of
+	// the md/json report, into a withheld section. Off by default: a gate that
+	// silently changed what an existing caller receives would be the wrong
+	// default for a tool whose output a client signs off on.
+	qualityGate      bool
+	qualityThreshold int
+	resume           bool
+	statePath        string
+	db               string
 	// hunt runs the deterministic NO-LLM breadth-first payable-class sweep
 	// (engine HuntMode) instead of the model planner — the overnight bounty engine.
 	hunt         bool
@@ -82,6 +89,8 @@ func newRunCmd() *cobra.Command {
 	f.BoolVar(&o.noReport, "no-report", false, "skip printing the report at the end")
 	f.StringVar(&o.reportFormat, "report-format", "md", "report format: md|submission|json|sarif|html")
 	f.StringVar(&o.reportOut, "report-out", "", "write the report to this file (default: stdout)")
+	f.BoolVar(&o.qualityGate, "quality-gate", false, "score every finding (evidence, repro, impact, CVSS) and hold sub-threshold findings out of the md/json report, listing them in a withheld section")
+	f.IntVar(&o.qualityThreshold, "quality-threshold", report.DefaultThreshold, "quality score (0-100) a finding must reach to appear in a --quality-gate report")
 	f.BoolVar(&o.resume, "resume", false, "resume from a saved state snapshot (skips completed actions)")
 	f.StringVar(&o.statePath, "state", "", "state snapshot path (default: <engagement-id>.state.json)")
 	f.StringVar(&o.db, "db", "", "persist/resume via a SQLite engagement DB at this path (instead of the JSON snapshot)")
@@ -325,8 +334,22 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 // submission report's adversarial re-proof so it re-fetches authenticated.
 func emitReport(o *runOptions, eng *engagement.Engagement, st *state.State, sessions map[string]string, ev evidence.Store, out io.Writer) error {
 	var data []byte
+	// The quality gate (H2) operates on the built Report, so md and json share
+	// one gated object: a withheld finding is withheld in both, and the two
+	// formats cannot disagree about what the client was handed.
+	gated := func() report.Report {
+		r := report.BuildWithEvidence(eng, st, ev)
+		return report.BuildClient(r, report.ClientOptions{
+			Threshold: o.qualityThreshold,
+			Enrich:    true,
+		})
+	}
 	switch o.reportFormat {
 	case "md", "markdown":
+		if o.qualityGate {
+			data = []byte(report.RenderReport(gated()))
+			break
+		}
 		data = []byte(report.RenderWithEvidence(eng, st, ev))
 	case "submission":
 		// Adversarially re-prove findings before they enter the submission body
@@ -345,6 +368,14 @@ func emitReport(o *runOptions, eng *engagement.Engagement, st *state.State, sess
 		fetch.Cookies = sessions
 		data = []byte(report.RenderBountyValidated(vctx, eng, st, fetch))
 	case "json":
+		if o.qualityGate {
+			b, err := json.MarshalIndent(gated(), "", "  ")
+			if err != nil {
+				return err
+			}
+			data = b
+			break
+		}
 		b, err := report.RenderJSONWithEvidence(eng, st, ev)
 		if err != nil {
 			return err

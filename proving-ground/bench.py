@@ -40,9 +40,11 @@ Usage:
   python bench.py --driver ollama --model llama3.1
   python bench.py --update-baseline      # raise floors to this run (never lowers)
 Exit codes: 0 = ran, scored, gate passed; 1 = REGRESSION (gate failed);
-            2 = infrastructure failure (build/lab/run).
+            2 = infrastructure failure (build/lab/run);
+            3 = an evidence manifest failed verification (H1).
 """
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -181,6 +183,49 @@ def stop_lab(runner, proc):
         # the real server is a child of the wsl launcher; reap it by name.
         subprocess.run(["wsl", "-d", WSL_DISTRO, "--", "pkill", "-f", "lab-vulnapp.py"],
                        capture_output=True)
+
+
+def verify_manifests(findings):
+    """Re-verify every evidence manifest in the report (H1), independently.
+
+    This is the client's check, done from the deliverable alone: recompute the
+    manifest hash from the entry list exactly as internal/evidence does
+    (finding_id, then kind/hash/size per entry, tab-separated, newline
+    terminated) and confirm it matches the hash the report printed, and that
+    total_bytes is the sum of the entry sizes.
+
+    Verifying the manifest HASH is a different and stronger check than trusting
+    the Go code that wrote it: a reimplementation in another language agreeing
+    on the digest is what makes the attestation portable. Verifying each
+    artefact's CONTENT hash needs the artefact bytes, which the JSON report does
+    not carry by design (a screenshot is not inlined into a report) — that half
+    is covered by the Go tests against the store.
+
+    Returns (checked, failures) where failures lists human-readable reasons.
+    """
+    checked, failures = 0, []
+    for f in findings:
+        m = f.get("evidence_manifest")
+        if not m:
+            continue
+        checked += 1
+        entries = m.get("entries") or []
+        buf = (m.get("finding_id", "") + "\n").encode()
+        total = 0
+        for e in entries:
+            size = int(e.get("size", 0))
+            total += size
+            buf += f"{e.get('kind','')}\t{e.get('hash','')}\t{size}\n".encode()
+        want = "sha256:" + hashlib.sha256(buf).hexdigest()
+        title = f.get("title", "?")
+        if want != m.get("hash"):
+            failures.append(f"{title}: manifest hash {m.get('hash')} != recomputed {want}")
+        if total != int(m.get("total_bytes", -1)):
+            failures.append(f"{title}: total_bytes {m.get('total_bytes')} != entry sum {total}")
+        for e in entries:
+            if not str(e.get("hash", "")).startswith("sha256:"):
+                failures.append(f"{title}: artefact {e.get('hash')!r} is not a labelled content hash")
+    return checked, failures
 
 
 def finding_text(f):
@@ -449,6 +494,12 @@ def print_report(sc):
         total_claims = pf["proven_findings"] + pf["unproven_findings"]
         print(f"  exchanges   : {pf['exchanges_archived']} archived; "
               f"{pf['proven_findings']} of {total_claims} validated findings cite one")
+        print(f"  artefacts   : {pf['artifacts']} content-addressed "
+              f"({pf['artifact_bytes']} bytes); {pf['manifests_checked']} manifest(s) "
+              f"{'VERIFIED' if pf['manifests_checked'] and not pf['manifests_failed'] else 'checked'}")
+        if pf["manifests_failed"]:
+            print(f"  MANIFEST    : FAILED verification — {pf['manifests_failed']} "
+                  f"manifest(s); bench exits 3")
         if pf["unproven_classes"]:
             print(f"  UNPROVEN    : {len(pf['unproven_classes'])} class(es) claimed "
                   f"validated with NO exchange — credit withheld: "
@@ -527,6 +578,13 @@ def main():
     # because the proof gate is inert on a --no-archive run, and a score with 0
     # exchanges behind it is a weaker claim than the same score with 500.
     archived = int(data.get("totals", {}).get("exchanges", 0))
+    # EVIDENCE PLANE (H1): content-addressed artefacts, and whether the per-
+    # finding manifests actually verify. A manifest that does not verify is a
+    # hard failure (exit 3), not a lower score: it means the report cites
+    # evidence it cannot stand behind, which is worse than citing none.
+    artifacts = int(data.get("totals", {}).get("artifacts", 0))
+    artifact_bytes = int(data.get("totals", {}).get("artifact_bytes", 0))
+    manifests_checked, manifest_failures = verify_manifests(findings)
     results, matched = score_classes(classes, findings)
     reg = tier_summary(results, "regression")
     fro = tier_summary(results, "frontier")
@@ -579,6 +637,7 @@ def main():
             "floors_raised": {k: {"from": v[0], "to": v[1]} for k, v in raised.items()},
             "policy": "frozen regression classes must stay found+validated; no gate "
                       "metric may fall below its recorded floor; exit 1 if either breaks",
+        },
         # Proof plane (E3): exchanges archived this run, and how the report's
         # own validated set splits into proof-backed and not. A class counted
         # validated above is proof-backed by construction; this is the raw
@@ -589,7 +648,15 @@ def main():
             "proven_findings": int(data.get("totals", {}).get("proven", 0)),
             "unproven_findings": int(data.get("totals", {}).get("unproven", 0)),
             "unproven_classes": [r["id"] for r in results if r["unproven_claim"]],
-        },
+            # Evidence plane (H1): content-addressed artefacts, and whether the
+            # per-finding manifests actually verify. A manifest that does not
+            # verify is a hard failure, not a lower score: it means the report
+            # cites evidence it cannot stand behind, which is worse than citing
+            # none.
+            "artifacts": artifacts,
+            "artifact_bytes": artifact_bytes,
+            "manifests_checked": manifests_checked,
+            "manifests_failed": len(manifest_failures),
         },
         "classes": results,
         "trend_lines": trend_lines,
@@ -598,6 +665,8 @@ def main():
     SCORECARD.write_text(json.dumps(scorecard, indent=2) + "\n", encoding="utf-8")
     print_report(scorecard)
 
+    if manifest_failures:
+        sys.exit(3)
     if regressions and not args.no_gate:
         sys.exit(1)
     sys.exit(0)

@@ -26,6 +26,11 @@ type Report struct {
 	Findings     []FindingView    `json:"findings"`
 	Assets       []AssetView      `json:"assets"`
 	Credentials  []CredentialView `json:"credentials,omitempty"`
+	// Withheld holds the findings the quality gate kept out of a CLIENT report
+	// (H2), each carrying the score and the reason. It is populated only by
+	// BuildClient, and it exists so blocking is visible: the operator's copy
+	// shows exactly what the client did not receive, and why.
+	Withheld []FindingView `json:"withheld,omitempty"`
 }
 
 // CredentialView is the report-facing projection of a recovered credential.
@@ -48,9 +53,29 @@ type Totals struct {
 	Proven int `json:"proven,omitempty"`
 	// Unproven counts validated findings citing no exchange. Proven + Unproven
 	// == Validated whenever an archive was supplied.
-	Unproven   int            `json:"unproven,omitempty"`
-	Exchanges  int            `json:"exchanges,omitempty"`
-	BySeverity map[string]int `json:"by_severity"`
+	Unproven  int `json:"unproven,omitempty"`
+	Exchanges int `json:"exchanges,omitempty"`
+	// Artifacts counts the DISTINCT content hashes cited across every finding's
+	// manifest. Distinct, not summed: one screenshot proving three findings is
+	// one artefact, and a count that said three would overstate the evidence.
+	Artifacts int `json:"artifacts,omitempty"`
+	// ArtifactBytes is the total stored size of those distinct artefacts — what
+	// shipping the full evidence set to the client costs.
+	ArtifactBytes int64          `json:"artifact_bytes,omitempty"`
+	BySeverity    map[string]int `json:"by_severity"`
+
+	// ── finding quality (H2); set only on a scored/gated report ──────────────
+	// QualityThreshold is the bar findings were scored against.
+	QualityThreshold int `json:"quality_threshold,omitempty"`
+	// ReportReady counts findings at or above the bar, Withheld those below.
+	// On a gated report ReportReady == len(Findings) and Withheld == len(Withheld).
+	ReportReady int `json:"report_ready,omitempty"`
+	Withheld    int `json:"withheld,omitempty"`
+	// MeanQuality is the mean score across every finding scored, gated or not —
+	// the single number that says whether the deliverable is improving.
+	MeanQuality int `json:"mean_quality,omitempty"`
+	// ByGrade counts findings per letter grade, over the whole scored set.
+	ByGrade map[string]int `json:"by_grade,omitempty"`
 }
 
 // FindingView is the report-facing projection of a finding.
@@ -82,6 +107,41 @@ type FindingView struct {
 	// ProofNote explains an Unproven flag in one line, so the gap is actionable
 	// instead of merely marked.
 	ProofNote string `json:"proof_note,omitempty"`
+	// Manifest is the finding's verifiable artefact manifest (evidence v2, H1):
+	// every proof this finding rests on, addressed by the SHA-256 of its own
+	// content, with a hash over the set. It is what lets a client recompute our
+	// evidence instead of trusting it, and it is nil when the report was built
+	// without an artefact store — so a report built the old way is byte-identical.
+	//
+	// EvidenceRecords above and Manifest below are the same proof at two levels:
+	// the records are the readable transcript, the manifest is the attestation.
+	// A renderer shows the first; a verifier checks the second.
+	Manifest *evidence.Manifest `json:"evidence_manifest,omitempty"`
+	// Quality is the finding's quality score (H2), attached by BuildClient or
+	// ScoreReport. Nil on an unscored report, so existing output is unchanged.
+	Quality *Quality `json:"quality,omitempty"`
+	// ReproDerived marks a Repro that tyto reconstructed from the recorded
+	// exchange rather than one an operator wrote. ImpactDerived marks a
+	// class-level impact statement rather than a client-specific one. Both are
+	// surfaced in the report, because a reader is entitled to know which
+	// sentences are an operator's judgement and which are tyto's rendering of a
+	// recorded fact.
+	ReproDerived  bool `json:"repro_derived,omitempty"`
+	ImpactDerived bool `json:"impact_derived,omitempty"`
+}
+
+// ArtifactHashes returns the content hashes of every artefact this finding
+// rests on, in manifest order. It is the "references artefacts by hash" surface
+// a consumer (a gate, a test, an export) reads instead of walking the manifest.
+func (f FindingView) ArtifactHashes() []string {
+	if f.Manifest == nil {
+		return nil
+	}
+	out := make([]string, 0, len(f.Manifest.Entries))
+	for _, e := range f.Manifest.Entries {
+		out = append(out, e.Hash)
+	}
+	return out
 }
 
 // remediationByTool maps a finding's producing tool to concrete remediation
@@ -148,6 +208,72 @@ func ProofGaps(r Report) []FindingView {
 		}
 	}
 	return out
+}
+
+// artifactTotals counts the distinct artefact hashes cited across findings and
+// their total stored size. Deduplicating by hash is the whole point of a
+// content-addressed store: the same bytes cited by five findings are one
+// artefact, and a header that claimed five would inflate the evidence count.
+func artifactTotals(fs []FindingView) (int, int64) {
+	seen := map[string]int64{}
+	for _, f := range fs {
+		if f.Manifest == nil {
+			continue
+		}
+		for _, e := range f.Manifest.Entries {
+			seen[e.Hash] = e.Size
+		}
+	}
+	var bytes int64
+	for _, sz := range seen {
+		bytes += sz
+	}
+	return len(seen), bytes
+}
+
+// VerifyManifests re-verifies every manifest in a built report against the store
+// that produced it, returning one error per finding whose proof does not check
+// out. An empty result means every hash in the report is backed by bytes that
+// hash to it — the property a client is actually being offered.
+//
+// It is exported because it is the honest form of the claim: the report says
+// "manifest verifies", and this is the function that makes that falsifiable.
+func VerifyManifests(r Report, store evidence.ArtifactStore) []error {
+	if store == nil {
+		return []error{fmt.Errorf("report: no artefact store supplied; manifests cannot be verified")}
+	}
+	var errs []error
+	for _, f := range r.Findings {
+		if f.Manifest == nil {
+			continue
+		}
+		if err := store.VerifyManifest(*f.Manifest); err != nil {
+			errs = append(errs, fmt.Errorf("finding %q: %w", f.Title, err))
+		}
+	}
+	return errs
+}
+
+// writeManifest renders a finding's artefact manifest as a hash list under the
+// finding. This is the line a client checks against the artefact bundle, so it
+// shows the kind, the short hash and the size of every piece of proof, plus the
+// manifest hash that covers the set.
+func writeManifest(b *strings.Builder, m *evidence.Manifest) {
+	if m == nil || m.Empty() {
+		return
+	}
+	fmt.Fprintf(b, "  - evidence manifest `%s` (%d artefact(s), %d bytes)\n",
+		evidence.ShortHash(m.Hash), len(m.Entries), m.TotalBytes)
+	for _, e := range m.Entries {
+		fmt.Fprintf(b, "    - %s `%s` %d bytes", e.Kind, evidence.ShortHash(e.Hash), e.Size)
+		if e.Name != "" {
+			fmt.Fprintf(b, " — %s", e.Name)
+		}
+		if e.Truncated {
+			b.WriteString(" [truncated at capture]")
+		}
+		b.WriteByte('\n')
+	}
 }
 
 // writeEvidenceRecords renders a finding's captured request/response pairs as a
@@ -274,12 +400,19 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 					r.Totals.Proven++
 				}
 			}
+			if as, ok := ev.(evidence.ArtifactStore); ok && as != nil {
+				m := as.Manifest(f.ID)
+				if !m.Empty() {
+					fv.Manifest = &m
+				}
+			}
 		}
 		r.Findings = append(r.Findings, fv)
 	}
 	if a, ok := ev.(evidence.Archive); ok && a != nil {
 		r.Totals.Exchanges = a.Len()
 	}
+	r.Totals.Artifacts, r.Totals.ArtifactBytes = artifactTotals(r.Findings)
 	for _, c := range st.Credentials() {
 		r.Credentials = append(r.Credentials, CredentialView{
 			Kind: string(c.Kind), Username: c.Username, Target: c.Target, Source: c.Source, Secret: c.Secret,
@@ -314,7 +447,14 @@ func Render(eng *engagement.Engagement, st *state.State) string {
 // evidence (by finding ID) rendered beneath it from ev. A nil ev renders exactly
 // as Render — findings with no evidence are unchanged either way.
 func RenderWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.Store) string {
-	r := BuildWithEvidence(eng, st, ev)
+	return RenderReport(BuildWithEvidence(eng, st, ev))
+}
+
+// RenderReport formats an already-built Report as Markdown. It is the seam the
+// quality gate needs: BuildClient returns a Report, and a gated report has to
+// render through exactly the same code as an ungated one so the two cannot drift
+// into saying different things about the same findings.
+func RenderReport(r Report) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "# Engagement report — %s\n\n", r.EngagementID)
@@ -335,6 +475,21 @@ func RenderWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence
 			fmt.Fprintf(&b, "- **%d validated finding(s) cite no exchange and are flagged UNPROVEN below.**\n",
 				r.Totals.Unproven)
 		}
+	}
+	if r.Totals.Artifacts > 0 {
+		fmt.Fprintf(&b, "- Evidence artefacts (distinct, content-addressed): %d (%d bytes)\n",
+			r.Totals.Artifacts, r.Totals.ArtifactBytes)
+	}
+	if r.Totals.QualityThreshold != 0 {
+		fmt.Fprintf(&b, "- Finding quality: mean %d/100, bar %d/100",
+			r.Totals.MeanQuality, r.Totals.QualityThreshold)
+		if r.Totals.Withheld > 0 {
+			fmt.Fprintf(&b, "; **%d finding(s) withheld from this report** (listed at the end for the operator)",
+				r.Totals.Withheld)
+		} else {
+			b.WriteString("; every finding below clears the bar")
+		}
+		b.WriteByte('\n')
 	}
 	for _, sev := range []string{"critical", "high", "medium", "low", "info"} {
 		if n := r.Totals.BySeverity[sev]; n > 0 {
@@ -388,17 +543,27 @@ func RenderWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence
 					fmt.Fprintf(&b, "  - %s\n", f.Description)
 				}
 				if f.Impact != "" {
-					fmt.Fprintf(&b, "  - impact: %s\n", f.Impact)
+					tag := ""
+					if f.ImpactDerived {
+						tag = " _(class-level)_"
+					}
+					fmt.Fprintf(&b, "  - impact%s: %s\n", tag, f.Impact)
 				}
 				if f.Repro != "" {
-					fmt.Fprintf(&b, "  - repro: %s\n", f.Repro)
+					tag := ""
+					if f.ReproDerived {
+						tag = " _(reconstructed)_"
+					}
+					fmt.Fprintf(&b, "  - repro%s: %s\n", tag, f.Repro)
 				}
+				writeQuality(&b, f.Quality)
 				if f.Evidence != "" {
 					fmt.Fprintf(&b, "  - evidence: `%s`\n", f.Evidence)
 				}
 				if f.Remediation != "" {
 					fmt.Fprintf(&b, "  - remediation: %s\n", f.Remediation)
 				}
+				writeManifest(&b, f.Manifest)
 				writeEvidenceRecords(&b, f.EvidenceRecords)
 			}
 		}
@@ -407,6 +572,7 @@ func RenderWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence
 
 	writeFindings("Validated findings", true)
 	writeFindings("Candidate findings (unvalidated)", false)
+	writeWithheld(&b, r)
 
 	if len(r.Credentials) > 0 {
 		fmt.Fprintf(&b, "## Recovered credentials (%d)\n", len(r.Credentials))
