@@ -33,9 +33,9 @@ const (
 // CoverageAnchor is one "X touched asset Y" record.
 type CoverageAnchor struct {
 	AssetRef  string       `planner:"quarantined"` // which asset was touched (target/id/graph key)
-	Kind      CoverageKind `planner:"safe"`         // action | finding
+	Kind      CoverageKind `planner:"safe"`        // action | finding
 	Ref       string       `planner:"quarantined"` // tool/action key or finding id — tool-controlled
-	Direction string       `planner:"safe"`         // optional technique direction this covers
+	Direction string       `planner:"safe"`        // optional technique direction this covers
 	At        time.Time
 }
 
@@ -65,6 +65,15 @@ func (s *State) addCoverageLocked(c CoverageAnchor) bool {
 		c.At = time.Now().UTC()
 	}
 	s.coverage = append(s.coverage, c)
+
+	// An action-kind anchor is the engine telling us "this action is now running
+	// against this asset", which is exactly the attribution graph nodes need. Use
+	// it as the ambient discovery context so an observation submitted without its
+	// own provenance is still attributed (see graph.go, item C1). A finding-kind
+	// anchor is not an executing action and does not set the context.
+	if c.Kind == CoverageAction && c.Ref != "" {
+		s.setDiscoveryLocked(c.Ref, c.Ref, c.AssetRef, c.At)
+	}
 
 	ref := normalizeRef(c.AssetRef)
 	s.coveredRefs[ref] = true
