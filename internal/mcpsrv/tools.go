@@ -75,6 +75,17 @@ func ToolManifest() []map[string]any {
 			},
 		},
 		{
+			"name":        "tyto_state",
+			"description": "Re-orient in one call: the whole run state as compact JSON — the engagement boundary, the typed asset graph grouped by kind, the per-service technique frontier split into tested vs still-open directions, the coverage rollup, the findings, and the ranked next actions from tyto's methodology. Call this after a context compaction instead of replaying the transcript. Read-only: it changes no verdict and is not an action.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{},
+				"properties": map[string]any{
+					"scope": map[string]any{"type": "string", "description": "all (default) | graph | frontier | coverage | findings | next"},
+				},
+			},
+		},
+		{
 			"name":        "tyto_findings",
 			"description": "Dump the current engagement knowledge: discovered assets (hosts/services/URLs), findings (with severity), and recovered credentials (redacted). This is your persistent memory across the run.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},

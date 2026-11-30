@@ -317,6 +317,9 @@ func (s *Server) Handlers() map[string]ToolHandler {
 		"tyto_find_tools": func(_ context.Context, args map[string]any) (string, bool) {
 			return s.findToolsText(argStr(args, "intent"), argInt(args, "limit"))
 		},
+		"tyto_state": func(_ context.Context, args map[string]any) (string, bool) {
+			return s.stateText(argStr(args, "scope"))
+		},
 		"tyto_findings": func(context.Context, map[string]any) (string, bool) {
 			return s.findingsText(), false
 		},
