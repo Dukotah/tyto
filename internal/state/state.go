@@ -27,11 +27,15 @@ type Asset struct {
 
 // State is the concurrent-safe knowledge store for one engagement.
 type State struct {
-	mu          sync.RWMutex
-	assets      map[string]*Asset
-	findings    []Finding
-	findingKeys map[string]bool // dedup: one logical issue = one finding
-	creds       credStore       // recovered credentials (see credential.go)
+	mu       sync.RWMutex
+	assets   map[string]*Asset
+	findings []Finding
+	// findingIndex maps every identity key a finding answers to — its C5
+	// fingerprint AND its legacy (target, title) key — onto its position in
+	// findings. Two keys into one slot is deliberate: the fingerprint adds
+	// identity without ever making dedup weaker than the key it replaced.
+	findingIndex map[string]int
+	creds        credStore // recovered credentials (see credential.go)
 
 	// Normalized asset graph (see graph.go): the deduplicated root_domain ->
 	// subdomain -> ip -> service -> endpoint hierarchy, mirrored from AddAsset,
@@ -56,7 +60,7 @@ type State struct {
 func New() *State {
 	return &State{
 		assets:       make(map[string]*Asset),
-		findingKeys:  make(map[string]bool),
+		findingIndex: make(map[string]int),
 		graph:        make(map[string]*GraphNode),
 		edges:        make(map[string]*GraphEdge),
 		coverageKeys: make(map[string]bool),
@@ -93,27 +97,103 @@ func (s *State) Assets() []*Asset {
 	return out
 }
 
-// AddFinding records a finding, deduplicated by (target, title) so re-running a
-// check doesn't inflate the report ("one logical issue = one finding"). It
-// returns true if the finding was new (used for progress detection).
+// AddFinding records a finding, identified by its C5 fingerprint (class, asset,
+// param, evidence shape) and still deduplicated by the legacy (target, title)
+// key, so re-running a check doesn't inflate the report ("one logical issue =
+// one finding"). A finding that matches one already recorded UPDATES it — its
+// LastSeen is bumped, its Occurrences counted, and anything the new sighting
+// knows that the old one didn't is filled in — and returns false, so a re-run
+// is an update, never a duplicate.
+//
+// It returns true only when the finding is new (used for progress detection).
 func (s *State) AddFinding(f Finding) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.findingKeys == nil {
-		s.findingKeys = make(map[string]bool)
+	if s.findingIndex == nil {
+		s.findingIndex = make(map[string]int)
 	}
-	key := strings.ToLower(f.Target) + "\x00" + strings.ToLower(f.Title)
-	if s.findingKeys[key] {
-		return false
-	}
-	s.findingKeys[key] = true
 	if f.FoundAt.IsZero() {
 		f.FoundAt = time.Now().UTC()
 	}
+	if f.LastSeen.IsZero() {
+		f.LastSeen = f.FoundAt
+	}
+	if f.Occurrences <= 0 {
+		f.Occurrences = 1
+	}
+	if f.Fingerprint == "" {
+		f.Fingerprint = f.ComputeFingerprint()
+	}
+	legacy := legacyFindingKey(f)
+	idx, known := s.findingIndex[f.Fingerprint]
+	if !known {
+		idx, known = s.findingIndex[legacy]
+	}
+	if known {
+		s.mergeFindingLocked(idx, f)
+		// Both keys now resolve to the surviving finding, so the next sighting
+		// spelled either way lands on the same row.
+		s.findingIndex[f.Fingerprint] = idx
+		s.findingIndex[legacy] = idx
+		return false
+	}
 	s.findings = append(s.findings, f)
+	i := len(s.findings) - 1
+	s.findingIndex[f.Fingerprint] = i
+	s.findingIndex[legacy] = i
 	// Auto-anchor coverage: a finding is direct evidence its target was tested.
 	s.addCoverageLocked(CoverageAnchor{AssetRef: f.Target, Kind: CoverageFinding, Ref: f.ID, Tool: f.Tool, At: f.FoundAt})
 	return true
+}
+
+// mergeFindingLocked folds a repeat sighting into the finding already recorded.
+// It is strictly additive: the stored finding never loses detail, a later
+// sighting cannot downgrade Validated to false, and FoundAt keeps the EARLIEST
+// observation while LastSeen tracks the most recent.
+func (s *State) mergeFindingLocked(idx int, f Finding) {
+	cur := &s.findings[idx]
+	if f.FoundAt.Before(cur.FoundAt) {
+		cur.FoundAt = f.FoundAt
+	}
+	if f.LastSeen.After(cur.LastSeen) {
+		cur.LastSeen = f.LastSeen
+	}
+	cur.Occurrences += f.Occurrences
+	if f.Validated {
+		cur.Validated = true
+	}
+	if f.Severity > cur.Severity {
+		cur.Severity = f.Severity
+	}
+	for _, fill := range []struct {
+		dst *string
+		src string
+	}{
+		{&cur.Description, f.Description},
+		{&cur.Evidence, f.Evidence},
+		{&cur.Tool, f.Tool},
+		{&cur.Repro, f.Repro},
+		{&cur.Impact, f.Impact},
+		{&cur.CVSS, f.CVSS},
+		{&cur.Param, f.Param},
+		{&cur.ID, f.ID},
+	} {
+		if *fill.dst == "" {
+			*fill.dst = fill.src
+		}
+	}
+}
+
+// FindingByFingerprint returns the recorded finding with that identity. It is
+// the lookup a retest (H5) and the console read model use instead of scanning.
+func (s *State) FindingByFingerprint(fp string) (Finding, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	idx, ok := s.findingIndex[fp]
+	if !ok || idx >= len(s.findings) {
+		return Finding{}, false
+	}
+	return s.findings[idx], true
 }
 
 // Findings returns a snapshot of all findings.

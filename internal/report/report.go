@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/dukotah/tyto/internal/cvss"
 	"github.com/dukotah/tyto/internal/engagement"
@@ -132,6 +133,15 @@ type FindingView struct {
 	// recorded fact.
 	ReproDerived  bool `json:"repro_derived,omitempty"`
 	ImpactDerived bool `json:"impact_derived,omitempty"`
+	// Fingerprint is the finding's stable cross-run identity (item C5), and
+	// Param the input it is about. Occurrences/FirstSeen/LastSeen say how often
+	// and over what span it was observed — the difference between "found once"
+	// and "still there on every run", which a client and a retest both need.
+	Fingerprint string    `json:"fingerprint,omitempty"`
+	Param       string    `json:"param,omitempty"`
+	Occurrences int       `json:"occurrences,omitempty"`
+	FirstSeen   time.Time `json:"first_seen,omitempty"`
+	LastSeen    time.Time `json:"last_seen,omitempty"`
 }
 
 // ArtifactHashes returns the content hashes of every artefact this finding
@@ -387,6 +397,8 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 			Severity: f.Severity.String(), Title: f.Title, Target: f.Target, Tool: f.Tool,
 			Validated: f.Validated, Description: f.Description, Evidence: f.Evidence,
 			Repro: f.Repro, Impact: f.Impact, Remediation: remediationFor(f.Tool),
+			Fingerprint: f.Fingerprint, Param: f.Param, Occurrences: f.Occurrences,
+			FirstSeen: f.FoundAt, LastSeen: f.LastSeen,
 		}
 		if f.CVSS != "" {
 			if score, err := cvss.BaseScore(f.CVSS); err == nil {

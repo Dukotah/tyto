@@ -24,6 +24,10 @@ package migrate
 // Version 3 is the coverage ledger (item C3): the tool that performed a check,
 // recorded next to the asset it checked. Additive, one new column.
 //
+// Version 4 is finding identity (item C5): the cross-run fingerprint, the
+// parameter it is about, and the last-seen / occurrence counters a re-run
+// updates instead of duplicating. Additive, four columns plus one index.
+//
 // Adding a migration: append a new version. Never edit an applied one; the
 // migrator checksums history and refuses a body that changed under it.
 
@@ -114,6 +118,23 @@ func EngagementSchema() []Migration {
 			Name:    "coverage ledger tool attribution",
 			Statements: []string{
 				`ALTER TABLE coverage ADD COLUMN tool TEXT`,
+			},
+		},
+		{
+			Version: 4,
+			Name:    "finding identity and last-seen",
+			Statements: []string{
+				`ALTER TABLE findings ADD COLUMN fingerprint TEXT`,
+				`ALTER TABLE findings ADD COLUMN param TEXT`,
+				`ALTER TABLE findings ADD COLUMN last_seen TIMESTAMP`,
+				`ALTER TABLE findings ADD COLUMN occurrences INTEGER`,
+				// Not UNIQUE: rows written before this migration have a NULL
+				// fingerprint, and a unique index would be a landmine the first
+				// time two legacy rows were re-saved. The store upserts by
+				// fingerprint explicitly; the index is here to make that lookup
+				// cheap, not to enforce it.
+				`CREATE INDEX IF NOT EXISTS findings_fingerprint
+				   ON findings (engagement_id, fingerprint)`,
 			},
 		},
 	}

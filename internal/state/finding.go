@@ -59,4 +59,28 @@ type Finding struct {
 	// tyto's "confirm before you report" discipline.
 	Validated bool
 	FoundAt   time.Time
+	// Param names the input the finding is about (a query/form parameter, a
+	// header, a cookie) when the producing check knows it. It is part of the
+	// finding's identity (item C5): two injectable parameters on one endpoint
+	// are two findings, and the pre-C5 (target, title) key could not say so.
+	Param string `planner:"quarantined"`
+	// Fingerprint is the finding's stable cross-run identity (see
+	// fingerprint.go). AddFinding computes it when it is empty, so a caller
+	// never has to — and, like the graph's dedup key, is never trusted to.
+	Fingerprint string `planner:"quarantined"`
+	// LastSeen is the most recent time this finding was observed, and
+	// Occurrences how many observations have folded into it. A re-run UPDATES
+	// these instead of appending a duplicate, which is what makes "the same
+	// issue, still there" distinguishable from "a second issue".
+	LastSeen    time.Time
+	Occurrences int
+}
+
+// Age reports how long the finding has been observed (first to most recent
+// sighting). It is zero for a finding seen exactly once.
+func (f Finding) Age() time.Duration {
+	if f.LastSeen.IsZero() || f.FoundAt.IsZero() {
+		return 0
+	}
+	return f.LastSeen.Sub(f.FoundAt)
 }
