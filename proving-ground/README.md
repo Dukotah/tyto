@@ -108,6 +108,9 @@ metric sourced from the capability ledger rather than the answer key.
 | `lab-surfaces.py` | The breadth target (item I5). Eight mocked surfaces on **127.0.0.1:8084**: cloud/IMDS, cloud misconfig, k8s + registry, mocked AD, OAuth/OIDC, a real TOCTOU race, IDOR, DOM XSS, source maps. |
 | `answer-key-surfaces.json` | Ground truth for it: 13 frontier classes, each tagged with a `surface`, plus the `surfaces` list that is the denominator of axis 4. |
 | `lab-surfaces.engagement.yaml` | Self-attested engagement scoped to `127.0.0.1:8084`. |
+| `mcp_driver.py` | The MCP driver tier (item I3). Drives an agent over `tyto mcp` under a fixed prompt / no hints / capped actions, and reports run-to-run variance. |
+| `mcp-variance.json` | Last driver-tier result. `bench.py` reads it to fill the `mcp` column of the per-driver scorecard (item I2). |
+| `mcp-runs.jsonl` | Append-only history of every scored driver run, tagged with the prompt version it ran under. |
 | `lab-multihost.engagement.yaml` | Self-attested engagement scoped to the three loopback hosts. |
 | `bench.py` | The scorer: builds tyto, starts the lab, runs it, scores per axis/tier, enforces the gate. |
 | `test_bench.py` | Unit tests for the scoring + gate logic (pure, no build/lab/network). |
@@ -125,6 +128,10 @@ python proving-ground/bench.py --no-surfaces   # skip the surfaces lab; breadth 
 python proving-ground/bench.py --driver ollama --model llama3.1   # autonomy tier (needs a local model)
 python proving-ground/bench.py --update-baseline # raise this driver's floors after a real gain
 python3 -m unittest discover -s proving-ground -p 'test_*.py'     # test the instrument itself
+
+python proving-ground/mcp_driver.py --agent fixed --runs 3        # control arm: transport + cap, zero model variance
+python proving-ground/mcp_driver.py --agent claude-cli --runs 2   # the real driver tier (item I3)
+python proving-ground/mcp_driver.py --agent claude-cli --lab surfaces --runs 2
 ```
 
 Exit codes:

@@ -453,7 +453,27 @@ dead benchmark is an armada producing unverified claims.*
   *Done when:* bench separates regression from frontier scores, and a regression in any axis fails the gate. *Deps:* none. *S*
   **✅ LANDED (wave 12):** scorecard v2: regression tier **frozen at 15/15** + a gate that exits 1 on a lost class or a metric below its floor; frontier tier is the only progress number.
 - **I2 · Autonomy tier (P5, carried forward)** — run the benchmark under a real planner: local Ollama *and* an MCP-driven frontier pass, recording a separate scorecard per driver. *Done when:* `scorecard.json` holds scripted vs ollama vs mcp columns; autonomy stops being "unmeasured." *Deps:* I1. *M*
-- **I3 · MCP-driver harness** — a scripted Claude-over-MCP benchmark run (fixed system prompt, no human hints, capped actions) so the driver's *choices* are the thing measured. *Done when:* two runs of the same build score within noise; variance reported. *Deps:* I2, A1. *L*
+- ✅ **I3 · MCP-driver harness** — ✅ **BUILT + MEASURED 2026-11-30** (`armada/lane-i2`),
+  **and its done-when FAILED on the first honest measurement, which is the result.**
+  `proving-ground/mcp_driver.py` drives a real agent over `tyto mcp` (stdio
+  JSON-RPC) under three fixed conditions: one versioned system prompt that names no
+  tool, path or vuln class; one non-interactive turn with no hints; a capped action
+  budget. Two agents: `fixed` (a deterministic in-file MCP client — the control arm,
+  stdev **0.0**, which is how we know later spread is the agent’s and not the
+  harness’s) and `claude-cli` (the local `claude` CLI in print mode with only the
+  `tyto_*` tools allowed — the driver’s choices are what scores).
+  **Measured, 2 runs, same build, Northwind:** found **11 and 10 of 15**, mean 10.5,
+  stdev 0.71 — but **class stability only 61.5%**: 5 of the 13 ever-found classes
+  flipped between the two runs (`reflected-xss`, `open-redirect`, `weak-cookie`,
+  `missing-sec-headers`, `admin-creds-comment`). So `within_noise` reads **false**.
+  I3 asked for "two runs score within noise"; they do not, and the deliverable is
+  that we can now say so with a number instead of quoting one agentic run as a
+  capability. The guard stayed in the path (1 denial per run, 0 approval blocks, no
+  `approve: true` anywhere in the harness).
+  Known limit, recorded per run rather than smoothed: the action cap is **hard** for
+  the fixed arm and **advisory** for `claude-cli` (the CLI bounds turns, not acting
+  tool calls), so a driver can overshoot by a call or two — run 1 spent 13 of 12.
+  *Done when:* two runs of the same build score within noise; variance reported. *Deps:* I2, A1. *L*
 - ✅ **I4 · Multi-host lab (P6, carried forward)** — ✅ **DONE 2026-11-30** (`armada/lane-lab`). `proving-ground/lab-multihost.py`: 3 hosts on 127.0.0.0/8 (edge dmz + app/db internal) behind an application-layer pivot-token boundary; `answer-key-multihost.json`: 5 frontier classes tagged recon → foothold → priv-esc → lateral → loot with their real dependency map; `bench.py` reports `chain_depth_stages` and the coarse 3/3 proxy is deleted. **Measured depth 1/5** (foothold only, 1/3 hosts reached) — low on purpose: the engine side (F4/F5/F6) is unbuilt, so the ruler is now ahead of the engine. F7 still owes the capability-ledger-sourced version of the metric. *Deps:* I1. *L*
   **✅ LANDED (wave 12):** multi-host lab + measured chain depth: coarse **3/3 proxy → 1/5 measured**, frontier **0/0 → 1/5**, **1 of 3** lab hosts reached. The honest number went down.
 - ✅ **I5 · Lab classes for every new surface** — ✅ **DONE 2026-11-30** (`armada/lane-i2`).
