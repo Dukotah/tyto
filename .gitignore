@@ -23,6 +23,9 @@ coverage.*
 # Audit logs (may contain sensitive target data)
 *.audit.jsonl
 
+# Run sessions (B1) — resumable run state; names client targets and findings
+*.run.json
+
 # Local model / cache
 .ollama/
 

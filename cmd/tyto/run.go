@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -269,7 +271,10 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 	// interrupted run is both resumable and reportable.
 	sessPath := o.runSession
 	if sessPath == "" {
-		sessPath = run.DefaultPath(eng.ID)
+		// Default beside the state snapshot, not in the working directory: a
+		// caller that already said where this engagement's files go (the
+		// benchmark does) should not find a session file dropped somewhere else.
+		sessPath = filepath.Join(filepath.Dir(statePath), run.DefaultPath(eng.ID))
 	}
 	budget := run.Budget{
 		MaxCycles:     o.cycles,
@@ -281,6 +286,9 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 	var sess *run.Session
 	if o.resume {
 		if loaded, lerr := run.Load(sessPath); lerr == nil {
+			// Read the previous ending before Resume clears it: the run is live
+			// again, but the operator still wants to know why it stopped.
+			previous := loaded.Terminal
 			if rerr := loaded.Resume(eng); rerr != nil {
 				return fmt.Errorf("resume: %w", rerr)
 			}
@@ -292,7 +300,7 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 			loaded.Budget = budget
 			sess = loaded
 			fmt.Fprintf(out, "resumed run session %s (resume #%d): %d asset(s), %d finding(s), %d completed action(s); previous ending: %s\n",
-				sess.ID, sess.Resumes, len(st.Assets()), len(st.Findings()), len(priorActions), sess.Terminal.Reason)
+				sess.ID, sess.Resumes, len(st.Assets()), len(st.Findings()), len(priorActions), previous)
 		}
 	}
 	if sess == nil {
@@ -373,8 +381,20 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(out, "run session %s written to %s\n", sess.ID, sessPath)
 	}
 	fmt.Fprintf(out, "ended: %s\n", sess.Terminal)
-	if runErr != nil {
+
+	// An operator stop (SIGINT, or the operating window closing) is a legitimate
+	// ending, not a failure: it must still produce a deliverable. Anything else
+	// still surfaces, but only AFTER the wrap-up pass has written the report, so
+	// a failed run is never also a lost run.
+	operatorStopped := errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded)
+	if runErr != nil && !operatorStopped {
+		if _, werr := o.wrapUp(eng, st, sess, archiveStore(archive), out); werr != nil {
+			fmt.Fprintf(out, "warning: wrap-up failed: %v\n", werr)
+		}
 		return runErr
+	}
+	if operatorStopped {
+		fmt.Fprintln(out, "the run was stopped before it finished; writing a partial report with everything gathered so far.")
 	}
 
 	// Persist progress so the engagement can be resumed later (SQLite if --db,
@@ -410,7 +430,43 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 	if o.noReport {
 		return nil
 	}
+	// The wrap-up pass (B8) owns the human-readable report: it dedups, fills
+	// unbound evidence, scores every finding and banners a partial run. The
+	// other formats keep their own renderers.
+	// --quality-gate keeps its own path: it WITHHOLDS findings, which the wrap-up
+	// pass deliberately never does, so the operator's explicit opt-in must not be
+	// quietly replaced by a pass that only scores.
+	if (o.reportFormat == "md" || o.reportFormat == "markdown") && !o.qualityGate {
+		_, err := o.wrapUp(eng, st, sess, archiveStore(archive), out)
+		return err
+	}
 	return emitReport(o, eng, st, sess, eg.Sessions(), archiveStore(archive), out)
+}
+
+// wrapUp runs the mandatory termination pass and writes its report. It is called
+// on every exit path, including an interrupted or failed one, so a run that
+// stopped early still leaves a defensible deliverable behind.
+func (o *runOptions) wrapUp(eng *engagement.Engagement, st *state.State, sess *run.Session, ev evidence.Store, out io.Writer) (run.WrapUpResult, error) {
+	res, err := run.WrapUp(run.WrapUpInput{
+		Engagement: eng, State: st, Evidence: ev, Session: sess, Threshold: o.qualityThreshold,
+	})
+	if err != nil {
+		return res, err
+	}
+	if o.reportOut != "" {
+		if werr := os.WriteFile(o.reportOut, []byte(res.Markdown), 0o644); werr != nil {
+			return res, fmt.Errorf("write report: %w", werr)
+		}
+		fmt.Fprintf(out, "report written to %s", o.reportOut)
+		if res.Partial {
+			fmt.Fprint(out, " (PARTIAL — the run did not complete)")
+		}
+		fmt.Fprintln(out)
+		return res, nil
+	}
+	fmt.Fprintln(out)
+	_, werr := io.WriteString(out, res.Markdown+"\n")
+	return res, werr
 }
 
 // emitReport renders the chosen format and writes it to stdout or a file. The

@@ -287,10 +287,24 @@ lets a long run survive its own context. Port the bookkeeping, not the prompts.*
   no-progress limit: a cycle where the guard allowed NOTHING ends as `guard_wall`
   (all refused) or `blocked_on_approval` (a person owes a decision). **The scenario
   assertions are Go tests, not `bench.py`** — see wave-13 notes.
-- **B8 · Wrap-up pass** — on termination, a mandatory pass that dedups findings, fills
+- ✅ **B8 · Wrap-up pass** — on termination, a mandatory pass that dedups findings, fills
   missing evidence, scores quality and writes the report, so an interrupted run still
   produces a defensible deliverable.
   *Done when:* SIGINT mid-run yields a complete report with a "partial" banner. *Deps:* B7, H2. *M*
+  **✅ LANDED (wave 13):** `internal/run.WrapUp` runs on every termination. **Proven
+  with a real SIGINT** against the running lab: `kill -INT` 1.2s into a 40-cycle run
+  → exit 0, `ended: blocked_on_operator`, a complete report whose first line is the
+  PARTIAL banner, **8 findings kept** (nothing thrown away), the ledger
+  (cycles 2 · actions 7 · requests 7 · model_calls 2), objectives at 6/8, and a
+  session with 40 completed actions that `--resume` then picked up. The pass dedups
+  near-duplicate findings (conservative: same target + tool + normalized title),
+  fills evidence the run captured but never bound (attribution by issuing tool AND
+  host, capped at 3, **labelled circumstantial and it never sets `Validated`**), and
+  scores every finding with H2's scorer. **It WITHHOLDS NOTHING** — `--quality-gate`
+  stays opt-in and keeps its own path, so the wave-12 trap is not reintroduced by a
+  mandatory pass. The fill is on the md wrap-up path only, so the benchmark gets no
+  credit for circumstantial attribution: E3 still reads **40 of 70** after this
+  change.
 - **B9 · Side-question service** — a cheap, isolated lane for "is this response a real
   SQLi or a 500?" sub-queries with their own tiny context budget, so the main run's
   context isn't spent on judgement calls.
