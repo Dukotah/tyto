@@ -206,19 +206,43 @@ def score_classes(classes, findings):
     """Score each answer-key class against the run's findings.
 
     Returns (results, matched_finding_indexes).
+
+    PROOF GATE (E3): a finding only earns "validated" credit if it cites the
+    HTTP exchange that proves it. tyto marks a finding Validated on direct
+    observation, so a validated finding with nothing to show is an unearned
+    claim, and the benchmark must not pay for it. internal/report computes the
+    flag (Totals.proven/unproven, FindingView.unproven) against the run's HTTP
+    archive; the benchmark just refuses to credit what the report flagged.
+
+    `unproven` is only ever set when the report was built against an archive.
+    A run with --no-archive sets it nowhere, so the gate is silently inert
+    there rather than failing every class — which is why exchanges_archived is
+    reported alongside the score: a 15/15 with 0 exchanges is not the same
+    claim as a 15/15 with 500.
     """
-    texts = [(finding_text(f), bool(f.get("validated"))) for f in findings]
+    texts = []
+    for f in findings:
+        claimed = bool(f.get("validated"))
+        proven = claimed and not bool(f.get("unproven"))
+        texts.append((finding_text(f), claimed, proven))
     results, matched = [], set()
     for c in classes:
-        hit = val = False
-        for i, (t, v) in enumerate(texts):
+        hit = val = claim = False
+        for i, (t, v, p) in enumerate(texts):
             if any(m.lower() in t for m in c["match"]):
                 hit = True
                 matched.add(i)
                 if v:
+                    claim = True
+                if p:
                     val = True
         results.append({"id": c["id"], "name": c["name"], "severity": c["severity"],
-                        "tier": class_tier(c), "found": hit, "validated": val})
+                        "tier": class_tier(c), "found": hit, "validated": val,
+                        # claimed-but-unproven: the class was asserted validated
+                        # and no exchange backs it. This is the number that must
+                        # stay 0, and it is reported per class so a regression
+                        # names the culprit instead of just moving a total.
+                        "unproven_claim": bool(claim and not val)})
     return results, matched
 
 
@@ -419,6 +443,19 @@ def print_report(sc):
                   f"{r.get('status', '')}  |  frontier {fmt(f['value'], f['max'])} "
                   f"{f.get('status', '')}")
 
+    pf = sc.get("proof")
+    if pf:
+        print("\nPROOF (E3)")
+        total_claims = pf["proven_findings"] + pf["unproven_findings"]
+        print(f"  exchanges   : {pf['exchanges_archived']} archived; "
+              f"{pf['proven_findings']} of {total_claims} validated findings cite one")
+        if pf["unproven_classes"]:
+            print(f"  UNPROVEN    : {len(pf['unproven_classes'])} class(es) claimed "
+                  f"validated with NO exchange — credit withheld: "
+                  f"{', '.join(pf['unproven_classes'])}")
+        elif pf["exchanges_archived"] == 0:
+            print("  UNPROVEN    : no HTTP archive in this run — the proof gate did not run")
+
     g = sc["gate"]
     print(f"\nfindings    : {sc['findings']['raw']} raw "
           f"({sc['findings']['unmatched']} unmatched to a class)")
@@ -486,6 +523,10 @@ def main():
     duration = round(time.time() - started, 1)
 
     findings = data.get("findings", [])
+    # E3: how many HTTP exchanges this run archived. Reported next to the score
+    # because the proof gate is inert on a --no-archive run, and a score with 0
+    # exchanges behind it is a weaker claim than the same score with 500.
+    archived = int(data.get("totals", {}).get("exchanges", 0))
     results, matched = score_classes(classes, findings)
     reg = tier_summary(results, "regression")
     fro = tier_summary(results, "frontier")
@@ -538,6 +579,17 @@ def main():
             "floors_raised": {k: {"from": v[0], "to": v[1]} for k, v in raised.items()},
             "policy": "frozen regression classes must stay found+validated; no gate "
                       "metric may fall below its recorded floor; exit 1 if either breaks",
+        # Proof plane (E3): exchanges archived this run, and how the report's
+        # own validated set splits into proof-backed and not. A class counted
+        # validated above is proof-backed by construction; this is the raw
+        # finding-level split behind that, plus the classes whose credit was
+        # withheld for citing no exchange.
+        "proof": {
+            "exchanges_archived": archived,
+            "proven_findings": int(data.get("totals", {}).get("proven", 0)),
+            "unproven_findings": int(data.get("totals", {}).get("unproven", 0)),
+            "unproven_classes": [r["id"] for r in results if r["unproven_claim"]],
+        },
         },
         "classes": results,
         "trend_lines": trend_lines,

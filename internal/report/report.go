@@ -39,9 +39,17 @@ type CredentialView struct {
 
 // Totals summarizes counts for the report header.
 type Totals struct {
-	Assets     int            `json:"assets"`
-	Findings   int            `json:"findings"`
-	Validated  int            `json:"validated"`
+	Assets    int `json:"assets"`
+	Findings  int `json:"findings"`
+	Validated int `json:"validated"`
+	// Proven counts validated findings that cite at least one captured
+	// exchange — the number that survives a triager asking "show me". It is
+	// only meaningful when the report was built against an archive.
+	Proven int `json:"proven,omitempty"`
+	// Unproven counts validated findings citing no exchange. Proven + Unproven
+	// == Validated whenever an archive was supplied.
+	Unproven   int            `json:"unproven,omitempty"`
+	Exchanges  int            `json:"exchanges,omitempty"`
 	BySeverity map[string]int `json:"by_severity"`
 }
 
@@ -64,6 +72,16 @@ type FindingView struct {
 	// from JSON) when no store was supplied or the finding has no captured
 	// traffic — so a report built without evidence renders exactly as before.
 	EvidenceRecords []evidence.Record `json:"evidence_records,omitempty"`
+	// Unproven marks a finding that CLAIMS to be validated but cites no
+	// exchange. "Validated" in tyto means directly observed, so a validated
+	// finding with nothing to show is either a bug in the producing tool or an
+	// unearned claim — and either way a client must not be handed it as proven.
+	// It is only ever set when the report was built against an archive; a report
+	// built without one makes no claim either way.
+	Unproven bool `json:"unproven,omitempty"`
+	// ProofNote explains an Unproven flag in one line, so the gap is actionable
+	// instead of merely marked.
+	ProofNote string `json:"proof_note,omitempty"`
 }
 
 // remediationByTool maps a finding's producing tool to concrete remediation
@@ -89,6 +107,48 @@ var remediationByTool = map[string]string{
 }
 
 func remediationFor(toolName string) string { return remediationByTool[strings.ToLower(toolName)] }
+
+// proofStatus decides whether a finding's proof claim is backed by traffic, and
+// explains the gap when it is not. It is only called with a non-nil store: a
+// report built without an archive makes no proof claim at all.
+//
+// Only VALIDATED findings can be unproven. A candidate finding is already
+// labelled as unconfirmed, so citing no exchange is not a contradiction — but
+// "validated" in tyto means directly observed, and an observation with nothing
+// to show is a claim the report must not launder.
+//
+// The note distinguishes the two very different gaps, because the fix differs:
+// a tool that spoke HTTP during the run but bound nothing to its finding is a
+// wiring bug worth chasing, while a finding from a check that issues no HTTP at
+// all (TLS, DNS, a port scan) is proven by a different artefact kind and is a
+// known limit of an HTTP-only archive, not a defect.
+func proofStatus(ev evidence.Store, f state.Finding, recs []evidence.Record) (bool, string) {
+	if len(recs) > 0 || !f.Validated {
+		return false, ""
+	}
+	if a, ok := ev.(evidence.Archive); ok && a != nil {
+		if len(a.Query(evidence.Query{Tool: f.Tool, Limit: 1})) > 0 {
+			return true, "validated but cites no exchange, although " + f.Tool +
+				" did issue HTTP traffic in this run — the proof was not bound"
+		}
+		return true, "validated but cites no HTTP exchange; " + f.Tool +
+			" issued no HTTP traffic in this run, so its proof is a non-HTTP artefact the archive does not hold"
+	}
+	return true, "validated but cites no exchange"
+}
+
+// ProofGaps returns the validated-but-unproven findings in a built report, in
+// report order. It is the machine-readable form of the Markdown warning — the
+// benchmark and any gate call this rather than re-deriving the rule.
+func ProofGaps(r Report) []FindingView {
+	var out []FindingView
+	for _, f := range r.Findings {
+		if f.Unproven {
+			out = append(out, f)
+		}
+	}
+	return out
+}
 
 // writeEvidenceRecords renders a finding's captured request/response pairs as a
 // nested, fenced block under the finding. It emits nothing when there is no
@@ -206,8 +266,19 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 		}
 		if ev != nil {
 			fv.EvidenceRecords = ev.For(f.ID)
+			fv.Unproven, fv.ProofNote = proofStatus(ev, f, fv.EvidenceRecords)
+			if f.Validated {
+				if fv.Unproven {
+					r.Totals.Unproven++
+				} else {
+					r.Totals.Proven++
+				}
+			}
 		}
 		r.Findings = append(r.Findings, fv)
+	}
+	if a, ok := ev.(evidence.Archive); ok && a != nil {
+		r.Totals.Exchanges = a.Len()
 	}
 	for _, c := range st.Credentials() {
 		r.Credentials = append(r.Credentials, CredentialView{
@@ -256,6 +327,15 @@ func RenderWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence
 
 	fmt.Fprintf(&b, "## Summary\n\n- Assets discovered: %d\n- Findings: %d (%d validated, %d candidate)\n",
 		r.Totals.Assets, r.Totals.Findings, r.Totals.Validated, r.Totals.Findings-r.Totals.Validated)
+	if r.Totals.Exchanges > 0 || r.Totals.Unproven > 0 {
+		fmt.Fprintf(&b, "- HTTP exchanges archived: %d\n", r.Totals.Exchanges)
+		fmt.Fprintf(&b, "- Validated findings backed by a captured exchange: %d of %d\n",
+			r.Totals.Proven, r.Totals.Validated)
+		if r.Totals.Unproven > 0 {
+			fmt.Fprintf(&b, "- **%d validated finding(s) cite no exchange and are flagged UNPROVEN below.**\n",
+				r.Totals.Unproven)
+		}
+	}
 	for _, sev := range []string{"critical", "high", "medium", "low", "info"} {
 		if n := r.Totals.BySeverity[sev]; n > 0 {
 			fmt.Fprintf(&b, "  - %s: %d\n", sev, n)
@@ -296,7 +376,14 @@ func RenderWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence
 				if f.CVSS > 0 {
 					cvssTag = fmt.Sprintf(" — CVSS %.1f", f.CVSS)
 				}
-				fmt.Fprintf(&b, "- **[%s%s]** %s (`%s`)\n", strings.ToUpper(f.Severity), cvssTag, f.Title, f.Tool)
+				proofTag := ""
+				if f.Unproven {
+					proofTag = " **[UNPROVEN]**"
+				}
+				fmt.Fprintf(&b, "- **[%s%s]** %s (`%s`)%s\n", strings.ToUpper(f.Severity), cvssTag, f.Title, f.Tool, proofTag)
+				if f.ProofNote != "" {
+					fmt.Fprintf(&b, "  - proof gap: %s\n", f.ProofNote)
+				}
 				if f.Description != "" {
 					fmt.Fprintf(&b, "  - %s\n", f.Description)
 				}

@@ -13,8 +13,14 @@
 // (see roundtripper.go): tyto's HTTP tools make ordinary requests and never learn
 // where — or whether — the traffic is stored.
 //
+// Beyond per-finding proof, the same records form the engagement's HTTP ARCHIVE
+// (see archive.go): a canonical, indexed, content-hashed store of every exchange
+// tyto issued, queryable by host/tool/status/hash and exportable as HAR 1.2
+// (har.go) for Burp, Chrome DevTools or a client who wants the raw traffic.
+//
 // Only the in-memory Store (MemStore) exists today; the Store interface is the
-// seam a persistent (sqlstore-backed) implementation would satisfy later.
+// seam a persistent (sqlstore-backed) implementation would satisfy later, and
+// Archive is the narrower read surface the archive consumers need.
 package evidence
 
 import (
@@ -42,6 +48,42 @@ type Record struct {
 	ResponseBody      string      `json:"response_body,omitempty"`
 	ResponseTruncated bool        `json:"response_truncated,omitempty"`
 	CapturedAt        time.Time   `json:"captured_at"`
+
+	// ── archive fields (E1) ──────────────────────────────────────────────────
+	// Every field below is additive and `omitempty`: a Record built before the
+	// archive existed marshals byte-identically, so report fixtures are stable.
+
+	// Seq is the archive-wide capture ordinal (1-based), assigned by the store.
+	// It is the canonical ordering key when two exchanges share a timestamp.
+	Seq int `json:"seq,omitempty"`
+	// Host is the request's host[:port], indexed so a whole target's traffic is
+	// retrievable without scanning every record.
+	Host string `json:"host,omitempty"`
+	// Proto is the response's HTTP version as reported by the transport
+	// ("HTTP/1.1", "HTTP/2.0"); it is what a HAR export needs.
+	Proto string `json:"proto,omitempty"`
+	// StatusText is the response reason phrase ("404 Not Found" minus the code).
+	StatusText string `json:"status_text,omitempty"`
+	// RequestHash is the SHA-256 (hex) of the canonical request — method, URL,
+	// sorted redacted headers and the captured body. It is the identity of an
+	// exchange: two records with the same RequestHash asked the same question.
+	RequestHash string `json:"request_hash,omitempty"`
+	// ResponseHash is the SHA-256 (hex) of the captured response body bytes. It
+	// proves the body in a report is the body that came off the wire, and it
+	// makes "did this response change?" a string comparison.
+	ResponseHash string `json:"response_hash,omitempty"`
+	// RequestBodyBytes / ResponseBodyBytes are the FULL on-the-wire body sizes,
+	// before truncation. The body text may be capped; these are not, so a report
+	// can say honestly how much was elided.
+	RequestBodyBytes  int64 `json:"request_body_bytes,omitempty"`
+	ResponseBodyBytes int64 `json:"response_body_bytes,omitempty"`
+	// DurationMS is the wall-clock round-trip time in milliseconds.
+	DurationMS int64 `json:"duration_ms,omitempty"`
+	// Tool and ActionID carry provenance: which adapter issued this exchange,
+	// under which engine action. Populated from the Capture on the request
+	// context (see WithCapture); empty for traffic issued outside an action.
+	Tool     string `json:"tool,omitempty"`
+	ActionID string `json:"action_id,omitempty"`
 }
 
 // Store records HTTP evidence and associates it with findings by finding ID. The
@@ -69,11 +111,26 @@ type MemStore struct {
 	seq       int
 	records   map[string]Record
 	byFinding map[string][]string
+	// order is every evidence ID in capture order — the archive's spine. It is
+	// what makes "the full exchange set of this run" an O(n) read instead of a
+	// map walk with a sort.
+	order []string
+	// byHost / byReqHash / byTool are the archive indexes. Each holds evidence
+	// IDs in capture order, so a lookup needs no re-sort.
+	byHost    map[string][]string
+	byReqHash map[string][]string
+	byTool    map[string][]string
 }
 
-// NewMemStore returns an empty in-memory Store.
+// NewMemStore returns an empty in-memory Store (and Archive).
 func NewMemStore() *MemStore {
-	return &MemStore{records: map[string]Record{}, byFinding: map[string][]string{}}
+	return &MemStore{
+		records:   map[string]Record{},
+		byFinding: map[string][]string{},
+		byHost:    map[string][]string{},
+		byReqHash: map[string][]string{},
+		byTool:    map[string][]string{},
+	}
 }
 
 // Put implements Store.
@@ -83,11 +140,30 @@ func (s *MemStore) Put(rec Record) string {
 	s.seq++
 	id := evidenceID(s.seq)
 	rec.EvidenceID = id
+	rec.Seq = s.seq
 	rec.FindingID = "" // association is tracked separately, not on the stored record
 	if rec.CapturedAt.IsZero() {
 		rec.CapturedAt = time.Now().UTC()
 	}
+	// Derive the archive's index keys from the record itself, so a Record handed
+	// to Put by any producer (RoundTripper, a future proxy, a test) lands in the
+	// index without the producer having to know about it.
+	if rec.Host == "" {
+		rec.Host = hostOf(rec.URL)
+	}
+	if rec.RequestHash == "" {
+		rec.RequestHash = HashRequest(rec)
+	}
+	if rec.ResponseHash == "" && rec.ResponseBody != "" {
+		rec.ResponseHash = HashBody([]byte(rec.ResponseBody))
+	}
 	s.records[id] = rec
+	s.order = append(s.order, id)
+	s.byHost[rec.Host] = append(s.byHost[rec.Host], id)
+	s.byReqHash[rec.RequestHash] = append(s.byReqHash[rec.RequestHash], id)
+	if rec.Tool != "" {
+		s.byTool[rec.Tool] = append(s.byTool[rec.Tool], id)
+	}
 	return id
 }
 

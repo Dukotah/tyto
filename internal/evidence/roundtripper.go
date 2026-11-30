@@ -5,7 +5,10 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
+	"time"
 )
 
 // maxBodyBytes caps how much of each request/response body is captured, matching
@@ -59,6 +62,12 @@ type RoundTripper struct {
 	Base http.RoundTripper
 	// Store receives every captured Record. Required.
 	Store Store
+	// OnlyTagged restricts recording to requests whose context carries a
+	// Capture. It is what makes installing this transport process-wide safe
+	// (see install.go): untagged traffic — planner/LLM calls, feed fetches — is
+	// carried through and never archived. A directly-constructed RoundTripper
+	// leaves it false and records everything it carries, as before.
+	OnlyTagged bool
 }
 
 // RoundTrip records the request, delegates to the base transport, records the
@@ -66,18 +75,32 @@ type RoundTripper struct {
 // response bodies seen by the caller. A transport error is returned as-is and
 // nothing is recorded (there is no response pair to capture).
 func (rt *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	reqBody, reqTrunc := drainBody(&req.Body, req.GetBody)
+	if rt.OnlyTagged && CaptureFrom(req.Context()) == nil {
+		base := rt.Base
+		if base == nil {
+			base = http.DefaultTransport
+		}
+		return base.RoundTrip(req)
+	}
+	reqBody, reqTrunc, reqFull := drainBody(&req.Body, req.GetBody)
 
 	base := rt.Base
 	if base == nil {
 		base = http.DefaultTransport
 	}
+	started := time.Now()
 	resp, err := base.RoundTrip(req)
+	elapsed := time.Since(started)
 	if err != nil {
 		return resp, err
 	}
 
-	respBody, respTrunc := captureResponseBody(resp)
+	respBody, respTrunc, respFull := captureResponseBody(resp)
+
+	host := req.Host
+	if host == "" && req.URL != nil {
+		host = req.URL.Host
+	}
 
 	rec := Record{
 		Method:            req.Method,
@@ -89,6 +112,21 @@ func (rt *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 		ResponseHeaders:   redactHeaders(resp.Header),
 		ResponseBody:      respBody,
 		ResponseTruncated: respTrunc,
+		CapturedAt:        started.UTC(),
+		Host:              host,
+		Proto:             resp.Proto,
+		StatusText:        strings.TrimSpace(strings.TrimPrefix(resp.Status, strconv.Itoa(resp.StatusCode))),
+		RequestBodyBytes:  reqFull,
+		ResponseBodyBytes: respFull,
+		DurationMS:        elapsed.Milliseconds(),
+	}
+	// Provenance comes off the request context, so no tool has to pass it: the
+	// engine tags the context once per action and every request made under it is
+	// attributed. Hashes are derived by the store (Put), which keeps hashing in
+	// one place for records that arrive from a proxy or a test instead.
+	if c := CaptureFrom(req.Context()); c != nil {
+		rec.Tool = c.Tool
+		rec.ActionID = c.ActionID
 	}
 	if rt.Store != nil {
 		id := rt.Store.Put(rec)
@@ -115,6 +153,12 @@ func WrapClient(c *http.Client, store Store) *http.Client {
 // (typically one tool's Execute). It is safe for concurrent use. Put a Capture on
 // a request context with WithCapture; the RoundTripper appends to it.
 type Capture struct {
+	// Tool and ActionID are the provenance stamped onto every record captured
+	// under this Capture. They are set once when the Capture is created and
+	// never mutated, so no lock guards them.
+	Tool     string
+	ActionID string
+
 	mu  sync.Mutex
 	ids []string
 }
@@ -150,9 +194,9 @@ func CaptureFrom(ctx context.Context) *Capture {
 // so the caller can still send it. It uses getBody (set by net/http for most
 // requests) to obtain a fresh copy when available; otherwise it buffers and
 // replaces the body. A nil body captures as empty.
-func drainBody(body *io.ReadCloser, getBody func() (io.ReadCloser, error)) (string, bool) {
+func drainBody(body *io.ReadCloser, getBody func() (io.ReadCloser, error)) (string, bool, int64) {
 	if body == nil || *body == nil {
-		return "", false
+		return "", false, 0
 	}
 	if getBody != nil {
 		rc, err := getBody()
@@ -165,7 +209,7 @@ func drainBody(body *io.ReadCloser, getBody func() (io.ReadCloser, error)) (stri
 	(*body).Close()
 	if err != nil {
 		*body = io.NopCloser(bytes.NewReader(buf))
-		return "", false
+		return "", false, int64(len(buf))
 	}
 	*body = io.NopCloser(bytes.NewReader(buf))
 	return cap64(buf)
@@ -173,32 +217,35 @@ func drainBody(body *io.ReadCloser, getBody func() (io.ReadCloser, error)) (stri
 
 // captureResponseBody reads up to maxBodyBytes of the response body and replaces
 // resp.Body with a reader over the full bytes, so the caller reads it intact.
-func captureResponseBody(resp *http.Response) (string, bool) {
+func captureResponseBody(resp *http.Response) (string, bool, int64) {
 	if resp == nil || resp.Body == nil {
-		return "", false
+		return "", false, 0
 	}
 	buf, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	resp.Body = io.NopCloser(bytes.NewReader(buf))
 	if err != nil {
-		return "", false
+		return "", false, int64(len(buf))
 	}
 	return cap64(buf)
 }
 
-// readCapped reads an entire stream and returns it capped to maxBodyBytes.
-func readCapped(r io.Reader) (string, bool) {
+// readCapped reads an entire stream and returns it capped to maxBodyBytes,
+// along with the FULL byte count read (so truncation is quantified, not just
+// flagged).
+func readCapped(r io.Reader) (string, bool, int64) {
 	buf, _ := io.ReadAll(r)
 	return cap64(buf)
 }
 
-// cap64 returns buf as a string, truncated to maxBodyBytes, with a flag reporting
-// whether truncation occurred.
-func cap64(buf []byte) (string, bool) {
+// cap64 returns buf as a string, truncated to maxBodyBytes, with a flag
+// reporting whether truncation occurred and the full pre-truncation size.
+func cap64(buf []byte) (string, bool, int64) {
+	full := int64(len(buf))
 	if len(buf) > maxBodyBytes {
-		return string(buf[:maxBodyBytes]), true
+		return string(buf[:maxBodyBytes]), true, full
 	}
-	return string(buf), false
+	return string(buf), false, full
 }
 
 // redactHeaders returns a copy of h with sensitive header values replaced. The

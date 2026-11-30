@@ -15,6 +15,7 @@ import (
 	"github.com/dukotah/tyto/internal/audit"
 	"github.com/dukotah/tyto/internal/engagement"
 	"github.com/dukotah/tyto/internal/engine"
+	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/planner"
 	"github.com/dukotah/tyto/internal/planner/llm"
@@ -52,6 +53,12 @@ type runOptions struct {
 	// exec selects where shell-out tools run: ""=host (auto-detects Kali WSL on
 	// Windows), "wsl:<distro>"=a WSL distro. Mirrors `tyto serve --exec`.
 	exec string
+	// harOut writes the run's HTTP archive to this path as HAR 1.2. Empty = the
+	// archive still records (and still backs the report's inline proof), it is
+	// just not exported as a file.
+	harOut string
+	// noArchive turns HTTP archiving off entirely.
+	noArchive bool
 }
 
 func newRunCmd() *cobra.Command {
@@ -79,6 +86,8 @@ func newRunCmd() *cobra.Command {
 	f.StringVar(&o.statePath, "state", "", "state snapshot path (default: <engagement-id>.state.json)")
 	f.StringVar(&o.db, "db", "", "persist/resume via a SQLite engagement DB at this path (instead of the JSON snapshot)")
 	f.StringVar(&o.exec, "exec", "", `where shell-out tools run: ""=host (auto-detects Kali WSL on Windows), "wsl:<distro>"`)
+	f.StringVar(&o.harOut, "har-out", "", "write the run's full HTTP exchange archive to this path as HAR 1.2 (importable into Burp/DevTools)")
+	f.BoolVar(&o.noArchive, "no-archive", false, "do not archive HTTP exchanges (disables inline request/response proof in the report)")
 	return cmd
 }
 
@@ -179,6 +188,25 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 	st := state.New()
 	reg := defaultRegistry()
 
+	// HTTP archive: record every exchange the run's tools issue, so each finding
+	// can cite the literal request/response that proves it and the whole run can
+	// be exported as HAR. Install() makes the recording transport the process
+	// default and records ONLY requests tagged with an action (see
+	// internal/evidence/install.go) — planner/model traffic is never archived.
+	// This sits strictly downstream of the Scope Guard: nothing here decides
+	// whether an action may run.
+	var archive *evidence.MemStore
+	if !o.noArchive {
+		archive = evidence.NewMemStore()
+		restore, already := evidence.Install(archive)
+		if already {
+			fmt.Fprintln(out, "warning: an HTTP archive is already installed; this run will not record")
+			archive = nil
+		} else {
+			defer restore()
+		}
+	}
+
 	// Resume: replay a prior snapshot so the run continues where it left off.
 	statePath := o.statePath
 	if statePath == "" {
@@ -230,7 +258,7 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 		alog,
 		out,
 		engine.Options{DryRun: o.dryRun, MaxCycles: o.cycles, MaxTokens: o.maxTokens, PriorActionKeys: priorActions,
-			HuntMode: o.hunt, HuntMaxHosts: o.huntMaxHosts},
+			HuntMode: o.hunt, HuntMaxHosts: o.huntMaxHosts, Evidence: archiveStore(archive)},
 	)
 
 	baseCtx := cmd.Context()
@@ -273,20 +301,33 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(out, "warning: could not save state snapshot: %v\n", err)
 	}
 
+	// Export the archive before the report, so a run that fails to render still
+	// leaves the traffic on disk.
+	if archive != nil {
+		fmt.Fprintf(out, "http archive: %d exchange(s) across %d host(s)\n", archive.Len(), len(archive.Hosts()))
+		if o.harOut != "" {
+			if err := writeHAR(o.harOut, archive); err != nil {
+				fmt.Fprintf(out, "warning: could not write HAR: %v\n", err)
+			} else {
+				fmt.Fprintf(out, "har written to %s (validated HAR 1.2)\n", o.harOut)
+			}
+		}
+	}
+
 	if o.noReport {
 		return nil
 	}
-	return emitReport(o, eng, st, eg.Sessions(), out)
+	return emitReport(o, eng, st, eg.Sessions(), archiveStore(archive), out)
 }
 
 // emitReport renders the chosen format and writes it to stdout or a file. The
 // sessions map (host→cookie, from the just-finished run) is threaded into the
 // submission report's adversarial re-proof so it re-fetches authenticated.
-func emitReport(o *runOptions, eng *engagement.Engagement, st *state.State, sessions map[string]string, out io.Writer) error {
+func emitReport(o *runOptions, eng *engagement.Engagement, st *state.State, sessions map[string]string, ev evidence.Store, out io.Writer) error {
 	var data []byte
 	switch o.reportFormat {
 	case "md", "markdown":
-		data = []byte(report.Render(eng, st))
+		data = []byte(report.RenderWithEvidence(eng, st, ev))
 	case "submission":
 		// Adversarially re-prove findings before they enter the submission body
 		// (refute-by-default); set-aside findings are retained as flagged noise.
@@ -304,7 +345,7 @@ func emitReport(o *runOptions, eng *engagement.Engagement, st *state.State, sess
 		fetch.Cookies = sessions
 		data = []byte(report.RenderBountyValidated(vctx, eng, st, fetch))
 	case "json":
-		b, err := report.RenderJSON(eng, st)
+		b, err := report.RenderJSONWithEvidence(eng, st, ev)
 		if err != nil {
 			return err
 		}
@@ -335,4 +376,28 @@ func emitReport(o *runOptions, eng *engagement.Engagement, st *state.State, sess
 	}
 	fmt.Fprintf(out, "report written to %s\n", o.reportOut)
 	return nil
+}
+
+// archiveStore adapts the concrete archive to the evidence.Store interface the
+// engine and report take, mapping a nil archive to a nil interface (a typed nil
+// in an interface is not nil, and both consumers branch on nil).
+func archiveStore(a *evidence.MemStore) evidence.Store {
+	if a == nil {
+		return nil
+	}
+	return a
+}
+
+// writeHAR exports the archive as HAR 1.2 and validates the bytes before they
+// land on disk, so "exports valid HAR" is checked on every export rather than
+// asserted once in a test.
+func writeHAR(path string, a evidence.Archive) error {
+	b, err := evidence.ExportHAR(a, version.Version)
+	if err != nil {
+		return err
+	}
+	if err := evidence.ValidateHAR(b); err != nil {
+		return fmt.Errorf("refusing to write an invalid HAR: %w", err)
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o600)
 }
