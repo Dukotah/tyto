@@ -259,10 +259,27 @@ func scoreImpact(f FindingView) Check {
 // scoreCVSS grades severity defensibility. Only a vector that the CVSS parser
 // accepted scores — BuildWithEvidence sets CVSSVector solely on a successful
 // parse, so an unparseable vector reaches here as absent and is not credited.
+//
+// H3 made a vector universal, which would make this dimension free and
+// therefore meaningless if every vector paid the same. It does not: a vector
+// from the tool that OBSERVED the condition is an assertion about this
+// instance and earns the maximum, while a class-level or severity-band vector
+// (internal/cvss/classify.go) earns most of it. The gap is deliberately the
+// same shape as the repro and impact dimensions — a derived answer is worth
+// real credit and still worth replacing with an observed one.
 func scoreCVSS(f FindingView) Check {
 	c := Check{Dimension: DimCVSS, Max: WeightCVSS}
 	if f.CVSSVector == "" {
 		c.Note = "no CVSS vector; severity is an adjective a client cannot audit"
+		return c
+	}
+	if f.CVSSDerived {
+		c.Points = WeightCVSS - 5
+		src := f.CVSSSource
+		if src == "" {
+			src = "derived"
+		}
+		c.Note = fmt.Sprintf("CVSS %.1f (%s) — %s vector, not observed per-instance", f.CVSS, f.CVSSVector, src)
 		return c
 	}
 	c.Points = WeightCVSS
@@ -284,11 +301,17 @@ func scoreCVSS(f FindingView) Check {
 // alg:none JWT acceptance is a property of the vulnerability class, which is
 // exactly how remediationByTool above has always worked. Flagged as class-level.
 //
-// It must NOT invent a CVSS vector. A vector encodes attack prerequisites and a
-// confidentiality/integrity/availability judgement for a specific deployment.
-// Guessing one would be a fabricated technical claim wearing a precise-looking
-// format, which is worse than the honest zero the scorer gives. Vectors come
-// from the adapters (H3's job), so most lab findings legitimately score 0 there.
+// It must NOT invent a PER-INSTANCE CVSS vector. A vector that claims to encode
+// the attack prerequisites of one specific deployment, guessed, would be a
+// fabricated technical claim wearing a precise-looking format.
+//
+// H3 resolved that tension rather than crossing the line: a vector is now
+// always present, but it is the vulnerability CLASS's vector (or, failing that,
+// the declared severity expressed as metrics), carried with its source and its
+// justification all the way into the report — the same curated, class-level
+// footing as remediationByTool and impactByTool above. scoreCVSS pays less for
+// one of those than for a vector the observing adapter supplied, so filling the
+// gap did not make the dimension free.
 
 // impactByTool is the class-level consequence of each finding class, in client
 // language. Parallel to remediationByTool: curated, static, and about the class

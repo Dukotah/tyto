@@ -251,15 +251,31 @@ func TestEnrichmentIsHonest(t *testing.T) {
 		t.Fatal("enrichment reconstructed no repro at all; it is not wired up")
 	}
 
-	// Enrichment must NEVER invent a CVSS vector: a vector encodes deployment-
-	// specific prerequisites, and a guess would be a fabricated technical claim
-	// in a precise-looking format.
+	// Vectors (H3). Every finding now carries one, which is the point of H3 —
+	// but the honesty rule that wave 12 wrote down still holds in a stronger
+	// form: a vector tyto filled in must never masquerade as one the observing
+	// tool supplied. So an adapter's vector must survive byte-identical and be
+	// labelled "adapter", and every other vector must be labelled derived, with
+	// a source and a justification a reader can argue with.
 	for _, f := range append(append([]FindingView{}, gated.Findings...), gated.Withheld...) {
 		if f.CVSSVector == "" {
+			t.Fatalf("finding %q shipped with no CVSS vector", f.Title)
+		}
+		if f.Title == "Exposed .git directory" {
+			// The fixture's only adapter-supplied vector.
+			if f.CVSSDerived || f.CVSSSource != "adapter" {
+				t.Fatalf("an adapter-supplied vector was relabelled: derived=%v source=%q", f.CVSSDerived, f.CVSSSource)
+			}
 			continue
 		}
-		if f.Title != "Exposed .git directory" {
-			t.Fatalf("finding %q acquired a CVSS vector it was not given: %q", f.Title, f.CVSSVector)
+		if !f.CVSSDerived {
+			t.Fatalf("finding %q presents a filled-in vector %q as adapter-supplied", f.Title, f.CVSSVector)
+		}
+		if f.CVSSSource != "class" && f.CVSSSource != "severity-band" {
+			t.Fatalf("finding %q has derived vector of unknown provenance %q", f.Title, f.CVSSSource)
+		}
+		if f.CVSSNote == "" {
+			t.Fatalf("finding %q has a derived vector with no justification", f.Title)
 		}
 	}
 }
