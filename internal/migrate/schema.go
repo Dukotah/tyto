@@ -21,6 +21,9 @@ package migrate
 // express. It is additive — new columns and one new table — so it applies to a
 // populated database as cleanly as to an empty one.
 //
+// Version 3 is the coverage ledger (item C3): the tool that performed a check,
+// recorded next to the asset it checked. Additive, one new column.
+//
 // Adding a migration: append a new version. Never edit an applied one; the
 // migrator checksums history and refuses a body that changed under it.
 
@@ -104,6 +107,13 @@ func EngagementSchema() []Migration {
 					prov_derived  BOOL,
 					PRIMARY KEY (engagement_id, from_key, kind, to_key)
 				)`,
+			},
+		},
+		{
+			Version: 3,
+			Name:    "coverage ledger tool attribution",
+			Statements: []string{
+				`ALTER TABLE coverage ADD COLUMN tool TEXT`,
 			},
 		},
 	}

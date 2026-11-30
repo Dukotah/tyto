@@ -230,10 +230,11 @@ func (s *Store) SaveState(engagementID string, st *state.State, completedActions
 	for _, c := range st.Coverage() {
 		if _, err := tx.Exec(s.q(
 			`INSERT INTO coverage
-			 (engagement_id, asset_ref, kind, ref, direction, touched_at)
-			 VALUES (?, ?, ?, ?, ?, ?)
-			 ON CONFLICT DO NOTHING`),
-			engagementID, c.AssetRef, string(c.Kind), c.Ref, c.Direction, c.At,
+			 (engagement_id, asset_ref, kind, ref, direction, touched_at, tool)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)
+			 ON CONFLICT (engagement_id, asset_ref, kind, ref, direction)
+			 DO UPDATE SET tool=excluded.tool`),
+			engagementID, c.AssetRef, string(c.Kind), c.Ref, c.Direction, c.At, c.Tool,
 		); err != nil {
 			return fmt.Errorf("save coverage anchor %q: %w", c.Ref, err)
 		}
@@ -430,7 +431,7 @@ func (s *Store) loadEdges(engagementID string) ([]*state.GraphEdge, error) {
 
 func (s *Store) loadCoverage(engagementID string) ([]state.CoverageAnchor, error) {
 	rows, err := s.db.Query(s.q(
-		`SELECT asset_ref, kind, ref, direction, touched_at FROM coverage
+		`SELECT asset_ref, kind, ref, direction, touched_at, tool FROM coverage
 		 WHERE engagement_id=? ORDER BY touched_at, ref`), engagementID)
 	if err != nil {
 		return nil, err
@@ -442,11 +443,14 @@ func (s *Store) loadCoverage(engagementID string) ([]state.CoverageAnchor, error
 		var (
 			c    state.CoverageAnchor
 			kind string
+			// NULL for a row written before migration 3.
+			tool sql.NullString
 		)
-		if err := rows.Scan(&c.AssetRef, &kind, &c.Ref, &c.Direction, &c.At); err != nil {
+		if err := rows.Scan(&c.AssetRef, &kind, &c.Ref, &c.Direction, &c.At, &tool); err != nil {
 			return nil, err
 		}
 		c.Kind = state.CoverageKind(kind)
+		c.Tool = tool.String
 		out = append(out, c)
 	}
 	return out, rows.Err()

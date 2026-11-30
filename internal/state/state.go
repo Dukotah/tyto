@@ -112,7 +112,7 @@ func (s *State) AddFinding(f Finding) bool {
 	}
 	s.findings = append(s.findings, f)
 	// Auto-anchor coverage: a finding is direct evidence its target was tested.
-	s.addCoverageLocked(CoverageAnchor{AssetRef: f.Target, Kind: CoverageFinding, Ref: f.ID, At: f.FoundAt})
+	s.addCoverageLocked(CoverageAnchor{AssetRef: f.Target, Kind: CoverageFinding, Ref: f.ID, Tool: f.Tool, At: f.FoundAt})
 	return true
 }
 

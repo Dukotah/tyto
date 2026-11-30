@@ -354,6 +354,47 @@ def score_classes(classes, findings):
     return results, matched
 
 
+def coverage_from_ledger(*reports):
+    """Coverage, read from the persisted COVERAGE LEDGER (item C3).
+
+    The ledger is a fact: every check an action performed is recorded against
+    the asset it checked, with the tool and the time, and it round-trips through
+    the engagement store. internal/report projects it into `coverage` in the
+    JSON report, and this reads THAT. Nothing here parses tyto's stdout, and
+    nothing here recomputes coverage from the finding list — a finding is a
+    result, not evidence that a surface was examined, and counting findings as
+    coverage is exactly how "we never tested that param" became unanswerable.
+
+    A report with no `coverage` key (an older tyto, or a run that recorded no
+    checks) yields measured=False rather than a zero, because "not recorded" and
+    "nothing covered" are different claims.
+    """
+    blocks = [r.get("coverage") for r in reports if isinstance(r.get("coverage"), dict)]
+    if not blocks:
+        return {"measured": False,
+                "reason": "the report carried no coverage ledger (item C3)"}
+    total = sum(int(b.get("graph_assets", 0)) for b in blocks)
+    checked = sum(int(b.get("checked", 0)) for b in blocks)
+    untested = sum(int(b.get("untested", 0)) for b in blocks)
+    never = []
+    for b in blocks:
+        for n in (b.get("never_tested") or []):
+            never.append(f"{n.get('kind','?')} {n.get('value','?')}")
+    return {
+        "measured": True,
+        "source": "report.coverage (state coverage ledger, C3)",
+        "assets": total,
+        "checked": checked,
+        "untested": untested,
+        "checked_pct": round(100 * checked / total, 1) if total else None,
+        "anchors": sum(int(b.get("anchors", 0)) for b in blocks),
+        "tools": max([int(b.get("tools", 0)) for b in blocks] or [0]),
+        "checked_refs": sum(int(b.get("checked_refs", 0)) for b in blocks),
+        # The sample is capped only in what it PRINTS; the count is exact.
+        "never_tested": never,
+    }
+
+
 def tier_summary(results, tier):
     rows = [r for r in results if r["tier"] == tier]
     total = len(rows)
@@ -646,6 +687,21 @@ def print_report(sc):
                   f"{r.get('status', '')}  |  frontier {fmt(f['value'], f['max'])} "
                   f"{f.get('status', '')}")
 
+    cv = sc.get("coverage") or {}
+    if cv.get("measured"):
+        print("\nCOVERAGE (C3 ledger — what was examined, not what was found)")
+        print(f"  surface     : {cv['checked']}/{cv['assets']} known asset(s) checked"
+              f"  ({cv['checked_pct']}%)  by {cv['tools']} tool(s), "
+              f"{cv['anchors']} recorded check(s)")
+        if cv["never_tested"]:
+            sample = ", ".join(cv["never_tested"][:5])
+            more = f" (+{len(cv['never_tested']) - 5} more)" if len(cv["never_tested"]) > 5 else ""
+            print(f"  never tested: {cv['untested']} — {sample}{more}")
+        else:
+            print("  never tested: none")
+    elif cv:
+        print(f"\nCOVERAGE     : not measured — {cv.get('reason')}")
+
     pf = sc.get("proof")
     if pf:
         print("\nPROOF (E3)")
@@ -775,10 +831,12 @@ def main():
     chain = None
     multi_findings, multi_results, multi_matched = [], [], set()
     if multi:
-        mdata = one_run(MULTI_LAB, MULTI_ENG, MULTI_PORTS, "multihost")
+        mdata = one_run(MULTI_LAB, MULTI_ENG, MULTI_PORTS, "multihost")  # noqa: F841 — read by coverage_from_ledger
         multi_findings = mdata.get("findings", [])
         multi_results, multi_matched = score_classes(multi["classes"], multi_findings)
     duration = round(time.time() - started, 1)
+
+    coverage = coverage_from_ledger(*([data, mdata] if multi else [data]))
 
     all_results = results + multi_results
     reg = tier_summary(all_results, "regression")
@@ -840,6 +898,10 @@ def main():
                           "127.0.0.2:8082,127.0.0.3:8083" if multi else "")),
         },
         "tiers": {"regression": reg, "frontier": fro},
+        # Coverage, read from the ledger (C3) — reported, not gated. It is a
+        # measure of what was EXAMINED, which is a different axis from what was
+        # found, and floors on it would reward breadth-for-its-own-sake.
+        "coverage": coverage,
         "chain": chain,
         "multihost": ({
             "lab": MULTI_LAB.name,

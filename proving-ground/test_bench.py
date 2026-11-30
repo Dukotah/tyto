@@ -86,6 +86,38 @@ class TestScoring(unittest.TestCase):
         self.assertIsNone(fro["coverage_pct"])
 
 
+class TestCoverageFromLedger(unittest.TestCase):
+    """Coverage must come from the persisted ledger, never from stdout and never
+    from the finding list (item C3)."""
+
+    def test_absent_ledger_is_unmeasured_not_zero(self):
+        cov = bench.coverage_from_ledger({"findings": [{"title": "x"}]})
+        self.assertFalse(cov["measured"])
+        self.assertNotIn("checked", cov)
+
+    def test_reads_the_ledger_block(self):
+        cov = bench.coverage_from_ledger({"coverage": {
+            "graph_assets": 10, "checked": 7, "untested": 3, "anchors": 21,
+            "tools": 5, "checked_refs": 8,
+            "never_tested": [{"kind": "param", "value": "id"}]}})
+        self.assertTrue(cov["measured"])
+        self.assertEqual((cov["assets"], cov["checked"], cov["untested"]), (10, 7, 3))
+        self.assertEqual(cov["checked_pct"], 70.0)
+        self.assertEqual(cov["never_tested"], ["param id"])
+
+    def test_sums_across_labs(self):
+        one = {"coverage": {"graph_assets": 4, "checked": 2, "untested": 2, "anchors": 3,
+                            "tools": 2, "checked_refs": 2, "never_tested": []}}
+        two = {"coverage": {"graph_assets": 6, "checked": 6, "untested": 0, "anchors": 9,
+                            "tools": 4, "checked_refs": 6, "never_tested": []}}
+        cov = bench.coverage_from_ledger(one, two)
+        self.assertEqual((cov["assets"], cov["checked"], cov["anchors"]), (10, 8, 12))
+
+    def test_no_assets_does_not_divide_by_zero(self):
+        cov = bench.coverage_from_ledger({"coverage": {"anchors": 1}})
+        self.assertIsNone(cov["checked_pct"])
+
+
 class TestChainDepth(unittest.TestCase):
     """Item I4: depth is capability tiers crossed, in order, and PROVEN."""
 

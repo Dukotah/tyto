@@ -31,6 +31,10 @@ type Report struct {
 	// BuildClient, and it exists so blocking is visible: the operator's copy
 	// shows exactly what the client did not receive, and why.
 	Withheld []FindingView `json:"withheld,omitempty"`
+	// Coverage is the coverage-ledger projection (item C3): what was checked,
+	// on what asset, with what tool, when — and what was never tested. Nil when
+	// the run recorded no coverage at all, so an older/empty run is unchanged.
+	Coverage *CoverageView `json:"coverage,omitempty"`
 }
 
 // CredentialView is the report-facing projection of a recovered credential.
@@ -421,6 +425,9 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 	for _, a := range st.Assets() {
 		r.Assets = append(r.Assets, AssetView{Type: a.Type, Value: a.Value, Attrs: a.Attrs})
 	}
+	if cv := BuildCoverage(st); cv.Anchors > 0 {
+		r.Coverage = &cv
+	}
 	sort.SliceStable(r.Assets, func(i, j int) bool { return r.Assets[i].Value < r.Assets[j].Value })
 	return r
 }
@@ -569,6 +576,8 @@ func RenderReport(r Report) string {
 		}
 		b.WriteString("\n")
 	}
+
+	writeCoverage(&b, r.Coverage)
 
 	writeFindings("Validated findings", true)
 	writeFindings("Candidate findings (unvalidated)", false)
