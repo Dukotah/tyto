@@ -36,5 +36,7 @@ func newHuntCmd() *cobra.Command {
 	f.StringVar(&o.db, "db", "", "persist/resume via a SQLite engagement DB at this path")
 	f.BoolVar(&o.resume, "resume", false, "resume the sweep from a saved state snapshot")
 	f.StringVar(&o.statePath, "state", "", "state snapshot path (default: <engagement-id>.state.json)")
+	f.StringVar(&o.harOut, "har-out", "", "write the sweep's full HTTP exchange archive to this path as HAR 1.2")
+	f.BoolVar(&o.noArchive, "no-archive", false, "do not archive HTTP exchanges (disables inline request/response proof in the report)")
 	return cmd
 }

@@ -118,10 +118,30 @@ Common CLI subcommands: `run`, `mcp`, `serve` (web UI), `hunt`, `engagement`,
 | `internal/tool/builtin/` | the ~54 tool adapters |
 | `internal/engagement/` | engagement + scope + rules-of-engagement model |
 | `internal/audit/` | append-only, tamper-evident audit log |
-| `internal/evidence/`, `internal/report/` | request/response capture + report rendering |
+| `internal/evidence/`, `internal/report/` | HTTP archive (capture, index, hash, HAR export) + report rendering |
 | `internal/webui/` | `tyto serve` web UI |
 | `configs/`, `engagements/` | example + template engagement files |
 | `docs/` | ETHICS, ARCHITECTURE, MCP, ROADMAP, operating guides |
+
+### The HTTP archive (how traffic gets recorded)
+
+Every exchange a run issues is archived in `internal/evidence`: indexed by
+host/tool/status/content-hash, bodies capped at 64 KiB with the full size kept,
+credential headers redacted at capture, and exportable as HAR 1.2
+(`tyto run --har-out run.har`, validated before it is written).
+
+The recording seam is `http.DefaultTransport`. tyto's ~26 HTTP adapters each
+build their own `&http.Client{Timeout: ...}` with a nil Transport, and net/http
+resolves that to the process default **per request** — so `evidence.Install`
+makes one recorder cover every adapter without touching a single adapter.
+Recording is opt-in per request: the installed transport archives only requests
+whose context carries an `evidence.Capture`, which the engine attaches once per
+admitted action. Planner/model traffic therefore never enters the archive, and
+model prompts can never leak into a client-facing HAR. Pass `--no-archive` to
+turn it off.
+
+This sits strictly downstream of the Scope Guard — the guard has already decided
+whether an action may run before there is any request to record.
 
 ## Conventions
 
