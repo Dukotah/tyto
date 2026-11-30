@@ -91,6 +91,22 @@ wiring line. Rules and the fixed mission brief: [`docs/RANGE.md`](docs/RANGE.md)
 The scorer must never learn which brain drove the run — that symmetry is the
 whole point, so keep `score.py` reading nothing but the report.
 
+**If you are changing `bench.py`, read this first.** `score.py` imports nine
+things from it and has no tests of its own guarding them:
+
+```
+KEY  MULTI_KEY  SCHEMA  CHAIN_STAGES
+class_tier  score_classes  tier_summary  chain_depth_stages  verify_manifests
+```
+
+Renaming or re-signaturing any of those breaks the public scorer silently —
+`bench.py`'s own suite stays green, because it does not import `score.py`.
+If you rename one, update `score.py` in the same commit. If you add a lab or an
+axis, `score.py` needs a matching flag or it will under-report by omitting it
+rather than failing, which is worse. This note exists because a lane cannot be
+told mid-flight: in-process lane agents have no inbox, so a constraint a lane
+needs has to be in the repo before the lane starts.
+
 ## Build, test, run
 
 Use the Makefile (targets are self-documented via `make help` if present):
