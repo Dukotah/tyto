@@ -21,6 +21,7 @@ import (
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/hunt"
 	"github.com/dukotah/tyto/internal/planner"
+	"github.com/dukotah/tyto/internal/session"
 	"github.com/dukotah/tyto/internal/state"
 	"github.com/dukotah/tyto/internal/tool"
 )
@@ -100,6 +101,17 @@ type Options struct {
 	//
 	// nil means no archiving and no tagging — the run behaves exactly as before.
 	Evidence evidence.Store
+	// Sessions, when non-nil, is the engagement's named authenticated-session
+	// manager (item E6). Before an action runs, the engine asks it for a LIVE
+	// session covering the target's host: a session whose liveness probe fails
+	// is re-authenticated, and if it cannot be renewed the action's result is
+	// ANNOTATED as unauthenticated so a clean-but-empty answer is not read as a
+	// clean bill of health.
+	//
+	// It gates nothing. A dead session never stops an action — the action runs
+	// and is scope-checked exactly as before. nil means no session management,
+	// and the run behaves exactly as before.
+	Sessions *session.Manager
 }
 
 // Engine coordinates one engagement.
@@ -604,6 +616,39 @@ func (e *Engine) admit(ctx context.Context, a action.Action) (*admitted, error) 
 		a.Cookie = c
 	}
 
+	// A managed named session (item E6) is consulted when the login tool has not
+	// already established one for this host: it is probed, renewed if it died,
+	// and reported dead if it cannot be renewed. A tool-established session wins
+	// — it was proven by an actual login this run.
+	if e.opts.Sessions != nil {
+		sess, st, found, serr := e.opts.Sessions.EnsureForHost(ctx, engagementHost(a.Target))
+		if found {
+			if sess != nil && a.Cookie == "" && sess.Cookie != "" {
+				a.Cookie = sess.Cookie
+			}
+			switch {
+			case serr != nil:
+				// LOUD, but not a denial: the action still runs. Its result is
+				// annotated in COMMIT so the report cannot read "nothing found"
+				// as "nothing there".
+				fmt.Fprintf(e.out, "  WARN  %-12s %-22s — session %q is DEAD: %s\n", a.Tool, a.Target, st.Name, st.Reason)
+				e.emit(Event{Kind: "session_dead", Tool: a.Tool, Target: a.Target, Reason: st.Reason, Message: st.Name})
+				if err := e.rec("session_dead", map[string]any{
+					"action": a.ID, "session": st.Name, "host": st.Host, "reason": st.Reason,
+				}); err != nil {
+					return nil, err
+				}
+			case st.State == session.StateRenewed:
+				fmt.Fprintf(e.out, "  OK    %-12s %-22s — session %q re-authenticated\n", a.Tool, a.Target, st.Name)
+				if err := e.rec("session_renewed", map[string]any{
+					"action": a.ID, "session": st.Name, "host": st.Host, "renewals": st.Renewals,
+				}); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+
 	// For the login tool, fill credentials from a matching provisioned credential
 	// when the planner didn't supply them.
 	if a.Tool == "login" {
@@ -702,6 +747,17 @@ func (e *Engine) commit(ad *admitted) (bool, error) {
 		e.sessions[engagementHost(res.Session.Host)] = res.Session.Cookie
 		if err := e.rec("session_established", map[string]any{"host": res.Session.Host, "action": a.ID}); err != nil {
 			return false, err
+		}
+	}
+	// Item E6: an action that ran under a session the manager found DEAD had an
+	// unauthenticated view of the target, so its output says so. Without this a
+	// clean, empty result from an expired session is indistinguishable from a
+	// healthy application — the exact silent degradation E6 exists to end. This
+	// annotates; it never changes the verdict or blocks anything.
+	if e.opts.Sessions != nil {
+		if st, dead := e.opts.Sessions.DeadFor(engagementHost(a.Target)); dead {
+			res.Output = session.Annotate(res.Output, st)
+			ad.res.Output = res.Output
 		}
 	}
 	if err := e.rec("result", map[string]any{

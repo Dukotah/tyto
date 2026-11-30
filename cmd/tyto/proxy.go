@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"sort"
@@ -14,6 +15,7 @@ import (
 	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/proxy"
 	"github.com/dukotah/tyto/internal/rewrite"
+	"github.com/dukotah/tyto/internal/session"
 	"github.com/dukotah/tyto/internal/state"
 	"github.com/dukotah/tyto/internal/store"
 	"github.com/dukotah/tyto/pkg/version"
@@ -31,16 +33,19 @@ import (
 // `tyto run` acts on it.
 func newProxyCmd() *cobra.Command {
 	var (
-		engPath   string
-		addr      string
-		caOut     string
-		harOut    string
-		statePath string
-		noArchive bool
-		noTLS     bool
-		rulesPath string
-		checkOnly string
-		quiet     bool
+		engPath      string
+		addr         string
+		caOut        string
+		harOut       string
+		statePath    string
+		noArchive    bool
+		noTLS        bool
+		rulesPath    string
+		checkOnly    string
+		sessionsPath string
+		pinSession   string
+		sessionCheck bool
+		quiet        bool
 	)
 	cmd := &cobra.Command{
 		Use:   "proxy",
@@ -82,6 +87,9 @@ func newProxyCmd() *cobra.Command {
 				return err
 			}
 
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+
 			st := state.New()
 			if statePath != "" {
 				if snap, lerr := store.Load(statePath); lerr == nil {
@@ -113,6 +121,45 @@ func newProxyCmd() *cobra.Command {
 				}
 			}
 
+			// Named sessions (item E6): probe them up front so a dead credential
+			// is known before the operator starts browsing.
+			var sessions *session.Manager
+			if sessionsPath != "" {
+				sessions, err = session.Load(sessionsPath)
+				if err != nil {
+					return err
+				}
+				// A probe and a login are requests TYTO issues: never let a
+				// session file point them at a host the engagement does not cover.
+				for _, name := range sessions.RestrictTo(eng.Scope.Contains) {
+					fmt.Fprintf(out, "warning: session %q probes outside the engagement scope; its liveness probe and re-auth are disabled\n", name)
+				}
+				fmt.Fprintf(out, "sessions (%d loaded from %s):\n", sessions.Len(), sessionsPath)
+				for _, st := range sessions.CheckAll(ctx) {
+					fmt.Fprintf(out, "  %s\n", st)
+				}
+				if sessionCheck {
+					return nil
+				}
+			} else if pinSession != "" || sessionCheck {
+				return fmt.Errorf("--session / --session-check need --sessions")
+			}
+
+			var pinned *session.Session
+			if pinSession != "" {
+				sess, st, serr := sessions.Ensure(ctx, pinSession)
+				if sess == nil {
+					return serr
+				}
+				if serr != nil {
+					// Loud, but the operator may still want to browse: say what
+					// they are about to send.
+					fmt.Fprintf(out, "warning: session %q is DEAD (%s); pinning it anyway\n", pinSession, st.Reason)
+				}
+				pinned = sess
+				fmt.Fprintf(out, "pinning session %q onto in-scope requests\n", pinSession)
+			}
+
 			var rules *rewrite.Engine
 			if rulesPath != "" {
 				rules, err = rewrite.Load(rulesPath)
@@ -132,18 +179,16 @@ func newProxyCmd() *cobra.Command {
 			if archive != nil {
 				opts.Store = archive
 			}
-			if rules != nil {
-				// Rewriting applies to IN-SCOPE requests only; the proxy enforces
-				// that, so a rule with an empty match cannot reach a third party.
-				opts.Rewrite = rules
+			// Session pinning runs BEFORE the rules, so an explicit rule can still
+			// override the pinned credential. Both apply to in-scope requests
+			// only; the proxy enforces that, so neither can reach a third party.
+			if rw := chainRewriters(pinned, rules); rw != nil {
+				opts.Rewrite = rw
 			}
 			if !quiet {
 				opts.Out = out
 			}
 			p := proxy.New(opts)
-
-			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-			defer stop()
 
 			fmt.Fprintf(out, "engagement %s — recording only what its scope contains\n", eng.ID)
 			fmt.Fprintf(out, "configure your browser's HTTP and HTTPS proxy as %s, then use the app. Ctrl-C to stop.\n", addr)
@@ -202,6 +247,9 @@ func newProxyCmd() *cobra.Command {
 	f.StringVar(&harOut, "har-out", "", "on exit, export the archived exchanges as HAR 1.2")
 	f.StringVar(&statePath, "state", "", "load and save the asset-graph snapshot here, so a later run resumes from the browsed surface")
 	f.BoolVar(&noArchive, "no-archive", false, "learn the surface but do not archive exchange bodies")
+	f.StringVar(&sessionsPath, "sessions", "", "named authenticated sessions with liveness detection and re-auth (see docs/PROXY.md)")
+	f.StringVar(&pinSession, "session", "", "pin this named session's credential onto every in-scope request")
+	f.BoolVar(&sessionCheck, "session-check", false, "probe every session once, print live/renewed/DEAD, and exit")
 	f.StringVar(&rulesPath, "rewrite", "", "request-rewrite rules applied to in-scope requests (see docs/PROXY.md)")
 	f.StringVar(&checkOnly, "check-rewrite", "", "validate a rewrite-rule file and exit (no engagement, no listener)")
 	f.BoolVar(&noTLS, "no-tls-intercept", false, "never intercept HTTPS; tunnel every CONNECT blind")
@@ -273,4 +321,36 @@ func joinComma(vals []string) string {
 		out += v
 	}
 	return out
+}
+
+// chainRewriters combines an optional pinned session and an optional rule set
+// into one proxy.Rewriter. nil when there is nothing to do.
+func chainRewriters(pinned *session.Session, rules *rewrite.Engine) proxy.Rewriter {
+	if pinned == nil && rules.Count() == 0 {
+		return nil
+	}
+	return rewriterChain{pinned: pinned, rules: rules}
+}
+
+type rewriterChain struct {
+	pinned *session.Session
+	rules  *rewrite.Engine
+}
+
+// Rewrite applies the pinned session first, then the rules, and traces both.
+// The trace names the session, never its credential.
+func (c rewriterChain) Rewrite(req *http.Request) ([]string, error) {
+	var fired []string
+	if c.pinned != nil {
+		c.pinned.Apply(req)
+		fired = append(fired, "session:"+c.pinned.Name)
+	}
+	if c.rules.Count() > 0 {
+		names, err := c.rules.Rewrite(req)
+		if err != nil {
+			return fired, err
+		}
+		fired = append(fired, names...)
+	}
+	return fired, nil
 }

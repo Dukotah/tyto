@@ -1,4 +1,4 @@
-# `tyto proxy` — scoped interception and request rewriting
+# `tyto proxy` — scoped interception, request rewriting, named sessions
 
 A scanner tests the surface it can guess at. A human — or a headless browser —
 driving the real application walks the surface that *exists*: the XHR endpoints
@@ -8,8 +8,9 @@ it learns that surface, archives the traffic as evidence, and can carry a real
 authenticated session into the scan that follows.
 
 Interception archives in-scope exchanges and learns endpoints + parameters
-(item E4); request rewriting is the declarative `match -> mutate` engine below
-(item E5). Named sessions (E6) are documented here as they land.
+(item E4); request rewriting is the declarative `match -> mutate` engine
+(item E5); named sessions carry a real authenticated identity into the scan
+with liveness detection and re-auth (item E6).
 
 ---
 
@@ -123,3 +124,71 @@ Validate a rule file without running anything:
 ```bash
 tyto proxy --check-rewrite rules.yaml
 ```
+
+---
+
+## 3. Named sessions (`--sessions sessions.yaml`)
+
+Authenticated scanning degrades silently: the session expires, every
+authenticated route starts answering 302-to-login, and the scan reports a clean
+bill of health for a surface it never saw. Named sessions make that failure
+loud.
+
+```yaml
+sessions:
+  - name: portal-admin
+    host: 127.0.0.1:8080
+    cookie: "session=1a2b3c4d"
+    headers:
+      X-Tenant: "1"
+    liveness:
+      url: http://127.0.0.1:8080/account
+      expect_status: [200]
+      dead_if_status: [401, 403, 302]
+      dead_if_body_contains: "Sign in"
+    reauth:
+      url: http://127.0.0.1:8080/login
+      method: POST
+      form:
+        username: admin
+        password: Password123!
+      cookie_name: session
+```
+
+- `tyto proxy -e eng.yaml --sessions f.yaml --session-check` probes every
+  session once and prints `live` / `renewed` / `DEAD` with the reason:
+
+  ```
+  portal-api       127.0.0.1    LIVE — HTTP 200 and the probe's expectations hold
+  portal-admin     127.0.0.1    DEAD — HTTP 200 but the body contains the dead marker "Admin Login"; no reauth configured
+  ```
+
+  That second line is the whole point: HTTP 200, no error, and the session is
+  gone. `expect_status: [200]` alone would have called it live.
+- `tyto proxy --sessions f.yaml --session <name>` pins a session's credential
+  onto every in-scope request, so a browser (or a headless one) drives the app
+  as that identity. Rewrite rules run after the pin, so a rule can override it.
+- A session with a `reauth` block is renewed automatically when the probe says
+  it is dead; if re-auth does not produce a fresh credential, the session is
+  reported **dead** rather than quietly used.
+- `tyto run --sessions f.yaml` probes every session before the loop starts
+  (a credential that is already dead is reported at minute zero, not inferred
+  from an empty report an hour later), injects a live session's cookie into
+  in-scope actions, and annotates the result of any action whose host had NO
+  live session:
+
+  ```
+  DONE  cookieaudit  http://127.0.0.1:8080  — SESSION DEAD (portal-admin @ 127.0.0.1):
+    HTTP 200 but the body contains the dead marker "Admin Login" — UNAUTHENTICATED
+    result; empty findings here prove nothing.
+  ```
+
+  The annotation is a warning, **not a gate**: the action still runs, is still
+  scope-checked, and nothing new is denied or sent for approval. If several
+  identities cover a host and any one of them is live, nothing is annotated.
+- A liveness probe and a re-auth are requests **tyto** issues, so a session
+  whose URLs the engagement scope does not contain has both disabled (reported
+  `unknown`, credential still used) rather than being probed out of scope.
+- A sessions file holds live credentials and is refused unless it is mode 600.
+
+Session secrets are redacted everywhere they are printed or logged.
