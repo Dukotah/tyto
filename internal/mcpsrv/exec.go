@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dukotah/tyto/internal/action"
+	"github.com/dukotah/tyto/internal/approval"
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/tool"
 )
@@ -87,24 +88,108 @@ func (s *Server) execAction(ctx context.Context, toolName, target string, params
 			needApproval = false
 		}
 	}
-	if needApproval && !approved {
-		_ = s.audit.Record("approval_required", map[string]any{
-			"action": id, "tool": toolName, "target": target, "reason": dec.Reason, "source": "mcp",
-		})
+	// 2b. The durable approval queue (D1/A6). A gate is no longer an in-flight
+	// bool: it becomes a persisted request carrying its justification and blast
+	// radius, and the owner's answer survives this process. This does not change
+	// WHICH actions are gated — the guard decided that above, and nothing here
+	// can clear a Deny — it only means the answer is recorded once and found
+	// again, including by a driver that reconnected after being killed mid-gate.
+	var approvalID string
+	if needApproval {
 		reason := dec.Reason
 		if reason == "" {
 			reason = "this action is state-changing / high-impact and requires human authorization"
 		}
-		return fmt.Sprintf("BLOCKED — human approval required: %s\n\nConfirm with the operator, then re-call this tool with approve=true to run it.", reason), false
-	}
-	if needApproval && approved {
-		_ = s.audit.Record("approval_granted", map[string]any{
-			"action": id, "tool": toolName, "target": target, "approver": "operator-via-agent", "source": "mcp",
+		req, _, qerr := s.approvals.Ask(approval.Request{
+			Engagement:  s.eng.ID,
+			ActionID:    id,
+			Tool:        toolName,
+			Target:      target,
+			Params:      params,
+			Category:    t.Category().String(),
+			Risk:        t.MaxRisk().String(),
+			Rationale:   rationale,
+			GuardReason: reason,
+			BlastRadius: approval.BlastRadius(toolName, target, t.Category().String(), t.MaxRisk().String(), params),
+			RequestedBy: "mcp-driver",
 		})
+		if qerr != nil {
+			// Fail CLOSED: if the request could not be made durable, we do not run
+			// the gated action on the strength of an unrecorded approval.
+			_ = s.audit.Record("approval_queue_error", map[string]any{
+				"action": id, "tool": toolName, "target": target, "error": qerr.Error(), "source": "mcp",
+			})
+			return fmt.Sprintf("BLOCKED — the approval queue could not record this request (%v), so the gated action was not run.", qerr), true
+		}
+		approvalID = req.ID
+		_ = s.audit.Record("approval_requested", map[string]any{
+			"action": id, "approval_id": req.ID, "tool": toolName, "target": target,
+			"risk": req.Risk, "category": req.Category, "guard_reason": req.GuardReason,
+			"blast_radius": req.BlastRadius, "asks": req.Asks, "status": string(req.Status), "source": "mcp",
+		})
+
+		switch {
+		case req.Status == approval.StatusApproved:
+			// Already cleared, possibly in another process while this driver was
+			// down. Spend the approval and continue.
+			if _, err := s.approvals.Consume(req.ID); err != nil {
+				return fmt.Sprintf("BLOCKED — approval %s could not be claimed: %v", req.ID, err), true
+			}
+			_ = s.audit.Record("approval_granted", map[string]any{
+				"action": id, "approval_id": req.ID, "tool": toolName, "target": target,
+				"approver": req.DecidedBy, "decided_at": req.DecidedAt.UTC(), "note": req.DecisionNote,
+				"relayed": false, "source": "mcp",
+			})
+			needApproval = false
+
+		case req.Status == approval.StatusDenied:
+			// A recorded refusal is an answer, not an absence of one. Honour it
+			// instead of asking the owner the same question again; they can change
+			// their mind out-of-band (tyto approvals approve <id>).
+			_ = s.audit.Record("approval_refused", map[string]any{
+				"action": id, "approval_id": req.ID, "tool": toolName, "target": target,
+				"approver": req.DecidedBy, "decided_at": req.DecidedAt.UTC(), "note": req.DecisionNote, "source": "mcp",
+			})
+			return fmt.Sprintf("REFUSED — the operator already declined this exact action (%s).\n\n%s\nDo not re-ask: pick a different approach, or have the operator change the decision out-of-band with `tyto approvals approve %s`.",
+				req.ID, approval.Justify(req), req.ID), false
+
+		case approved:
+			// The driver is relaying a sign-off it obtained from the human through
+			// its own client (the MCP client's permission prompt) — the pre-D1
+			// path, unchanged in trust. Record it as a relay so the audit never
+			// claims the owner typed it here.
+			rec, err := s.approvals.Decide(req.ID, "operator-via-agent", true, "relayed as approve=true by the MCP driver")
+			if err == nil {
+				_, err = s.approvals.Consume(rec.ID)
+			}
+			if err != nil {
+				return fmt.Sprintf("BLOCKED — approval %s could not be recorded: %v", req.ID, err), true
+			}
+			_ = s.audit.Record("approval_granted", map[string]any{
+				"action": id, "approval_id": rec.ID, "tool": toolName, "target": target,
+				"approver": rec.DecidedBy, "decided_at": rec.DecidedAt.UTC(), "note": rec.DecisionNote,
+				"relayed": true, "source": "mcp",
+			})
+			needApproval = false
+
+		default:
+			_ = s.audit.Record("approval_required", map[string]any{
+				"action": id, "approval_id": req.ID, "tool": toolName, "target": target,
+				"reason": req.GuardReason, "asks": req.Asks, "source": "mcp",
+			})
+			return fmt.Sprintf("BLOCKED — human approval required: %s\n\n%s\nThis request is now DURABLE as %s. Three ways to clear it, all equivalent:\n  • re-call this tool with approve=true once the human has authorized it;\n  • call tyto_approve{id: %q} after the operator says yes;\n  • the operator runs `tyto approvals approve %s` out-of-band — you can be killed and reconnect, the approval waits for you.\nUse tyto_pending{} to see everything waiting. Do not retry without an answer.",
+				req.GuardReason, approval.Justify(req), req.ID, req.ID, req.ID), false
+		}
 	}
 
 	// 3. Execute. Replay any established session cookie for this host.
-	_ = s.audit.Record("action", map[string]any{"action": id, "tool": toolName, "target": target, "params": params, "source": "mcp"})
+	arec := map[string]any{"action": id, "tool": toolName, "target": target, "params": params, "source": "mcp"}
+	if approvalID != "" {
+		// request -> decision -> execution, linked by one id across all three
+		// audit records (D1).
+		arec["approval_id"] = approvalID
+	}
+	_ = s.audit.Record("action", arec)
 	if c := s.sessions[hostKey(target)]; c != "" {
 		a.Cookie = c
 	}

@@ -301,11 +301,12 @@ B/H/J is blocked on a real data layer, so this lane is on the critical path.*
 *Thesis: this is tyto's strongest axis and ARTEX still has one thing we don't — it
 judges the **actual command line** before it runs, not just the tool name.*
 
-- **D1 · Durable approval queue, with a human-readable justification** — approvals as
+- ✅ **D1 · Durable approval queue, with a human-readable justification** — approvals as
   persisted records (who asked, the exact argv/request, risk, verdict, who cleared it,
   when), not an in-flight bool; each request renders *why* it is gated and what the
   blast radius is, in one screen.
   *Done when:* the queue survives restart, the audit links request→decision→execution, and every gated action carries a justification string (snapshot-tested). *Deps:* C2, D2. *M*
+  **✅ LANDED (wave 13):** `internal/approval` — one atomically-written JSON file per engagement holding every gated request (asker, exact argv/params, guard reason, blast radius, risk, who cleared it, when, how many times it was asked). An answer now survives the process: **re-asks of an already-answered gate 1 → 0**. The audit links `approval_requested → approval_granted/approval_refused → action` by one `approval_id`. `tyto approvals list|show|approve|deny` clears a gate out-of-band with the driver dead. An approval is **single-use** (spent at execution), a recorded refusal is honoured instead of re-prompting, and a guard Deny never enters the queue — asserted by test. No new gate: the same actions are gated as before.
 - **D2 · Argv-level risk analysis** — parse the concrete command/request a tool will
   issue and re-evaluate risk on the real arguments (`--script vuln`, `-O`, `sqlmap --os-shell`),
   not the adapter's declared ceiling.

@@ -37,6 +37,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dukotah/tyto/internal/approval"
 	"github.com/dukotah/tyto/internal/audit"
 	"github.com/dukotah/tyto/internal/engagement"
 	"github.com/dukotah/tyto/internal/guard"
@@ -61,6 +62,11 @@ type Options struct {
 	EngagementPath string // required
 	Exec           string // "" = host (auto-detect Kali WSL on Windows), "wsl:<distro>"
 	AuditPath      string // "" = <engagement-id>.mcp.audit.jsonl
+	// ApprovalPath is the durable approval queue + operator question channel
+	// (items D1/A6/A9). "" = <engagement-id>.approvals.json. Persisting it is
+	// what lets the owner clear a gate out-of-band, from another process, while
+	// this driver is dead — and what stops the same question being asked twice.
+	ApprovalPath string
 
 	Registry   *tool.Registry
 	Classifier guard.RiskClassifier
@@ -142,7 +148,16 @@ func Run(ctx context.Context, o Options) error {
 		return fmt.Errorf("write audit head: %w", err)
 	}
 
-	srv := NewWithCeiling(eng, reg, g, alog, o.ResultByteCeiling)
+	qp := strings.TrimSpace(o.ApprovalPath)
+	if qp == "" {
+		qp = eng.ID + ".approvals.json"
+	}
+	queue, err := approval.Open(qp)
+	if err != nil {
+		return err
+	}
+
+	srv := NewWithCeiling(eng, reg, g, alog, o.ResultByteCeiling).WithApprovals(queue)
 
 	fmt.Fprintf(stderr, "tyto mcp %s — engagement %s (%s)\n", version.Version, eng.ID, eng.Client)
 	if spec != "" {
@@ -151,6 +166,11 @@ func Run(ctx context.Context, o Options) error {
 		fmt.Fprintln(stderr, "tool execution backend: host")
 	}
 	fmt.Fprintf(stderr, "audit: %s — %d tools armed. Waiting for MCP client on stdio.\n", ap, len(reg.Names()))
+	if p := queue.Pending(); len(p) > 0 {
+		fmt.Fprintf(stderr, "approval queue: %s — %d request(s) already waiting on you (tyto approvals list)\n", qp, len(p))
+	} else {
+		fmt.Fprintf(stderr, "approval queue: %s\n", qp)
+	}
 	fmt.Fprintf(stderr, "result budget: %d bytes/call (full output in the audit log + tyto_result)\n", srv.ceilingBytes)
 
 	return srv.Serve(ctx, o.Stdin, o.Stdout)
@@ -170,6 +190,11 @@ type Server struct {
 	// so the per-call summary can stay inside ceilingBytes without losing data.
 	results      *resultStore
 	ceilingBytes int
+	// approvals is the durable approval queue and operator question channel. It
+	// holds the ANSWERS to gates the guard already imposed; it never decides
+	// whether a gate applies. Never nil — NewWithCeiling installs an in-memory
+	// queue, which WithApprovals replaces with the persisted one.
+	approvals *approval.Queue
 }
 
 // New builds a server over an already-wired engagement, registry, guard and audit
@@ -190,8 +215,21 @@ func NewWithCeiling(eng *engagement.Engagement, reg *tool.Registry, g *guard.Gua
 		sessions:     make(map[string]string),
 		results:      newResultStore(resultStoreCap),
 		ceilingBytes: resolveCeiling(ceiling),
+		approvals:    approval.NewMemory(),
 	}
 }
+
+// WithApprovals attaches the durable approval queue (D1) and returns the server.
+// Without it, approvals live only in this process — the pre-D1 behaviour.
+func (s *Server) WithApprovals(q *approval.Queue) *Server {
+	if q != nil {
+		s.approvals = q
+	}
+	return s
+}
+
+// Approvals exposes the queue (tests, and the console read path).
+func (s *Server) Approvals() *approval.Queue { return s.approvals }
 
 // State exposes the shared knowledge store (assets/findings/credentials).
 func (s *Server) State() *state.State { return s.state }
