@@ -17,6 +17,9 @@ coverage.*
 /reports/
 *.engagement.yaml
 !configs/*.example.yaml
+# self-owned localhost demo — the README's quickstart needs it in the repo,
+# and it is pinned to 127.0.0.1 with exploit/identity/dos forbidden:
+!configs/localhost.engagement.yaml
 # self-owned CTF fixture, no real client data:
 !proving-ground/*.engagement.yaml
 

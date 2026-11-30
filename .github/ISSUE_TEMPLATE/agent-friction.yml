@@ -1,0 +1,29 @@
+name: "🤖 An agent could not work this out"
+description: "A tool, parameter or output that an AI operator failed to use correctly."
+title: "friction: <tool> — <what went wrong>"
+labels: ["agent-friction"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The operator here is a model. If a model could not work out how to call
+        a tool, or could not read what came back, that is a bug in tyto — not in
+        the model. These reports are high value and get fixed quickly.
+  - type: input
+    id: tool
+    attributes:
+      label: Which tool or MCP call
+      placeholder: "tyto_execute / webinject"
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: What the agent tried, and what came back
+      render: text
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: What would have made it obvious
+      description: A better description, a clearer error, a different parameter shape, an example.
+    validations: { required: false }

@@ -1,0 +1,40 @@
+name: "🐞 Bug"
+description: "Something in tyto behaves incorrectly."
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Not for guard bypasses, audit tampering, evidence leakage or
+        authorization forgery.** Report those privately — see
+        [SECURITY.md](https://github.com/Dukotah/tyto/blob/main/SECURITY.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations: { required: true }
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: Command line, engagement file (redacted), and the relevant log lines.
+      render: shell
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`tyto version`"
+    validations: { required: true }
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: "linux/amd64, or Windows + WSL Kali"
+    validations: { required: true }

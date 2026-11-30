@@ -62,9 +62,21 @@ func ToolManifest() []map[string]any {
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{
-			"name":        "tyto_report",
-			"description": "Render the markdown penetration-test report from everything discovered so far.",
-			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+			"name": "tyto_report",
+			"description": "Render the penetration-test report from everything discovered so far. " +
+				"format=md (default) for the human report; format=json for the same structured " +
+				"report `tyto run --report-format json` writes, which is what the proving-ground " +
+				"scorer reads.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"format": map[string]any{
+						"type":        "string",
+						"enum":        []string{"md", "json"},
+						"description": "md (default) or json",
+					},
+				},
+			},
 		},
 	}
 }

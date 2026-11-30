@@ -1,133 +1,314 @@
-# tyto
+<!-- markdownlint-disable MD033 MD041 -->
+<p align="center">
+  <img src=".github/assets/hero.png" alt="tyto — AI-orchestrated penetration testing for targets you're authorized to touch. The AI is the strategist. The guard is the law." width="100%">
+</p>
 
-**An AI-orchestrated platform for _authorized_ penetration testing.**
+<p align="center">
+  <a href="https://github.com/Dukotah/tyto/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Dukotah/tyto/ci.yml?branch=main&style=flat-square&label=ci&labelColor=11151c&color=5bbf8f"></a>
+  <a href="https://github.com/Dukotah/tyto/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Dukotah/tyto?style=flat-square&labelColor=11151c&color=e7b24c&include_prereleases&sort=semver"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-e7ecf2?style=flat-square&labelColor=11151c"></a>
+  <img alt="Go" src="https://img.shields.io/badge/go-1.26-8b94a3?style=flat-square&labelColor=11151c">
+  <img alt="MCP" src="https://img.shields.io/badge/MCP-drivable-e7b24c?style=flat-square&labelColor=11151c">
+  <a href="docs/ETHICS.md"><img alt="Authorized use only" src="https://img.shields.io/badge/authorized%20use-only-e2685f?style=flat-square&labelColor=11151c"></a>
+</p>
 
-`tyto` is a security-testing engine driven by a **local language model** that
-plans, adapts, and reasons about an engagement the way a human operator
-would — choosing the approach based on *who hired you, what they own, and what
-they told you you're allowed to touch*. Everything the model proposes is forced
-through a deterministic **Scope Guard** that the model cannot override. The AI is
-the strategist; the guard is the law.
-
-> ⚠️ **tyto is for authorized testing only.** It will refuse to act against any
-> target that is not explicitly in-scope for a loaded, acknowledged engagement.
-> Using it against systems you do not own or have written permission to test is
-> illegal. See [docs/ETHICS.md](docs/ETHICS.md).
-
-> 🦉 **New:** drive tyto with a frontier model instead of the local planner —
-> `tyto mcp` exposes the arsenal over the Model Context Protocol so an external
-> agent (e.g. Claude Code / Opus) becomes the operator, with every call still
-> routed through the same Scope Guard, approval gate and audit log. See
-> [docs/MCP.md](docs/MCP.md). A landing page lives in [`site/`](site/index.html).
+<p align="center">
+  <a href="#start-here"><b>Start here</b></a> ·
+  <a href="#put-your-agent-in-the-seat"><b>Drive it with your agent</b></a> ·
+  <a href="#the-range"><b>The range</b></a> ·
+  <a href="#how-it-works"><b>How it works</b></a> ·
+  <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
+  <a href="docs/ETHICS.md"><b>Ethics</b></a>
+</p>
 
 ---
 
-## Why this is different
+Nmap, Nessus, Burp and Nuclei are tools you point. **`tyto` is an operator.**
 
-The incumbents are tools. `tyto` is an **operator**.
+A model decides what to do next from the engagement's own context — who hired
+you, what they own, and what they told you you're allowed to touch — adapts to
+what it finds, and re-plans. Every action it proposes is forced through a
+deterministic **Scope Guard** the model cannot override, and every decision,
+action and result lands in a hash-chained audit log. So the report can only ever
+say what the log can prove.
 
-| | Nmap / Nessus / Burp / Nuclei | tyto |
-|---|---|---|
-| Decides *what* to do next | You do | Local model, per engagement context |
-| Adapts to findings mid-run | You do | Plan → act → observe → re-plan loop |
-| Knows the client's rules | Lives in your head | First-class, machine-enforced |
-| Stays in scope | Your discipline | Hard-coded guard, AI can't bypass |
-| Runs offline / air-gapped | n/a | Yes — local model, no cloud calls |
-| Output | Raw tool data | Findings + reasoning + report |
+> [!WARNING]
+> **tyto is for authorized testing only.** It refuses to act against any target
+> that is not explicitly in scope for a loaded, acknowledged engagement. Using it
+> against systems you do not own or have written permission to test is illegal.
+> See [`docs/ETHICS.md`](docs/ETHICS.md).
 
-The wedge: **none of the big dogs have a brain that drives the whole engagement
-within provable, auditable boundaries.** That's what we're building.
+---
 
-## The core loop
+## Start here
 
-```
-          ┌─────────────────────────────────────────────┐
-          │  Engagement (scope, rules, objectives, auth)  │
-          └───────────────────────┬─────────────────────┘
-                                  │
-              ┌───────────────────▼───────────────────┐
-              │              Planner (AI)              │  local model
-              │  "given state + rules, what next?"    │  via Ollama
-              └───────────────────┬───────────────────┘
-                                  │ proposes Action(s)
-              ┌───────────────────▼───────────────────┐
-              │            Scope Guard (hard)          │  deterministic
-              │   in-scope? allowed technique? rate?   │  AI cannot override
-              └───────────────────┬───────────────────┘
-                       allow      │      deny → logged + fed back to planner
-              ┌───────────────────▼───────────────────┐
-              │          Execution Engine              │
-              │     runs Tool adapters, rate-limited   │
-              └───────────────────┬───────────────────┘
-                                  │ Results / Findings
-              ┌───────────────────▼───────────────────┐
-              │       State (assets, findings)         │ ──► back to Planner
-              └───────────────────────────────────────┘
-                                  │
-                          Report generator
+Three ways in, shortest first. All of them run entirely on your own machine.
+
+<table>
+<tr><td width="33%" valign="top">
+
+**🎯 Take the range**
+
+Put your CLI agent against a scored, vulnerable lab on your own loopback.
+No cloud, no keys, no spend.
+
+```bash
+make build && make range
 ```
 
-Every decision and action is written to an append-only **audit log**.
+[→ docs/RANGE.md](docs/RANGE.md)
 
-## Architecture at a glance
+</td><td width="33%" valign="top">
 
-| Package | Responsibility |
+**🤖 Drive a real engagement**
+
+Wire `tyto mcp` into Claude Code or any MCP client and operate through the guard.
+
+```bash
+claude mcp add tyto -- \
+  "$PWD/bin/tyto" mcp \
+  --engagement eng.yaml
+```
+
+[→ docs/MCP.md](docs/MCP.md)
+
+</td><td width="33%" valign="top">
+
+**🧠 Let the local planner drive**
+
+Offline, air-gapped, no frontier model involved. Ollama picks a size from your RAM.
+
+```bash
+./bin/tyto run \
+  --engagement eng.yaml
+```
+
+[→ docs/OPERATING.md](docs/OPERATING.md)
+
+</td></tr>
+</table>
+
+### 60 seconds, from clone to a report
+
+```bash
+git clone https://github.com/Dukotah/tyto && cd tyto
+make build
+
+# the planner proposes, the guard rules, nothing executes. No model needed.
+./bin/tyto run --engagement configs/engagement.example.yaml --dry-run
+
+# a real run against your OWN machine, scripted planner, no Ollama required
+python3 -m http.server 8080 &
+./bin/tyto run --engagement configs/localhost.engagement.yaml \
+    --planner scripted --report-format md --report-out report.md
+```
+
+`tyto engagement validate <file>` checks a scope definition without taking a
+single action. `tyto authorize keygen` / `tyto authorize sign` produce the client
+Ed25519 authorization that high-risk and exploit-category actions require.
+Full install options, including release binaries, are in
+[`docs/INSTALL.md`](docs/INSTALL.md).
+
+---
+
+## Put your agent in the seat
+
+This is the part most people come for.
+
+`tyto mcp` exposes the whole arsenal over the Model Context Protocol, so **your
+CLI agent becomes the operator**. It plans, chains tools and adapts natively,
+with a far better brain than any model you can run locally. What it does *not*
+get is a way around the rules:
+
+```bash
+claude mcp add tyto -- /path/to/tyto mcp --engagement /path/to/engagement.yaml
+```
+
+| | |
 |---|---|
-| `internal/engagement` | Engagement, scope, and rules-of-engagement model + loading |
-| `internal/guard` | **Scope Guard** — deterministic allow/deny on every action |
-| `internal/planner` | The AI brain: turns state + rules into proposed actions |
-| `internal/planner/llm` | Pluggable LLM backend (Ollama today) |
-| `internal/tool` | Tool-adapter plugin interface + registry (+ built-ins) |
-| `internal/engine` | The orchestration loop tying it all together |
-| `internal/state` | Knowledge store: assets, findings, timeline |
-| `internal/report` | Findings → human report |
-| `internal/audit` | Append-only audit log of decisions & actions |
-| `cmd/tyto` | CLI entrypoint |
+| `tyto_scope` | the boundary every action is checked against. Read it first. |
+| `tyto_list_tools` | the arsenal, with each tool's category, risk ceiling, and whether it forces approval |
+| `tyto_execute` | run one tool against one in-scope target, through the guard |
+| `tyto_kali` | an arbitrary command in a contained Kali backend, for anything the adapters don't cover |
+| `tyto_findings` | assets, findings and recovered credentials so far — the agent's memory |
+| `tyto_result` | drill into any previous result by id and path, past the per-call budget |
+| `tyto_report` | the report, `format=md` to read or `format=json` to score |
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the deep dive and
-[docs/ROADMAP.md](docs/ROADMAP.md) for what's built vs. planned.
+Every one of those calls goes through the same guard, the same approval gate and
+the same audit log the autonomous engine uses. "Full access" never means "bypass
+scope." An unknown tool is denied. An out-of-scope target is denied. Anything
+over the engagement's risk ceiling is denied. A state-changing command waits for
+a human. See [`docs/MCP.md`](docs/MCP.md).
+
+---
+
+## The range
+
+<p align="center">
+  <img src=".github/assets/range.png" alt="The range: a segmented three-host lab with a five-stage chain" width="100%">
+</p>
+
+**How good is your agent at a pentest?** Right now nobody can answer that. The
+agent produces a wall of confident output and there is no ruler.
+
+The range is the ruler: two vulnerable labs on your own loopback, a fixed answer
+key, and a scorer that refuses to credit a claim the run cannot prove. Bring any
+operator — Claude Code, another agent, your own planner, or your own hands. The
+scorer never learns which brain was in the seat.
+
+```bash
+make range     # starts the labs and prints how to point an agent at them
+```
+
+| Lab | Tier | The question |
+|---|---|---|
+| single-host, frozen at 15/15 | **regression** | can your operator find what is definitely there? |
+| segmented 3-host | **frontier** | how *deep* does it get: recon → foothold → priv-esc → lateral → loot? |
+
+A finding only scores as proven when the report cites the HTTP exchange that
+proves it, and a chain stage only counts when every stage it depends on was
+proven too. Hallucinating the flag earns exactly zero.
+
+> **The standing challenge:** the engine's own planner reaches **foothold and
+> stops** — 1 of 5 stages, 1 of 3 hosts. The privilege escalation that opens the
+> internal tier is planted and reachable, and nothing has walked it yet. If your
+> agent does, and the audit log shows it, you take the top row.
+
+[→ Rules, the mission brief, and how to submit](docs/RANGE.md) ·
+[→ Leaderboard](LEADERBOARD.md)
+
+---
+
+## How it works
+
+<p align="center">
+  <img src=".github/assets/loop.png" alt="The tyto loop: engagement feeds a planner; the scope guard returns allow, require-approval or deny; allowed actions execute; findings feed the next plan; everything is written to a hash-chained audit log" width="100%">
+</p>
+
+The planner is replaceable. **The guard is not.** It is deterministic, it fails
+closed, and it decides on the tool's own registered metadata rather than on
+anything the model claims about what it is doing. Its verdicts:
+
+| | |
+|---|---|
+| 🟢 `Allow` | in scope, allowed category, under the risk ceiling |
+| 🟡 `RequireApproval` | a human signs off before it runs, and the guard re-checks on approval |
+| 🔴 `DenyOutOfScope` `DenyCategoryNotAllowed` `DenyCategoryForbidden` `DenyRiskCeiling` `DenyTimeWindow` `DenyAuthorization` `DenyUnknownTool` `DenyInvalidRoE` | typed, logged, and handed back to the planner as feedback |
+
+An unknown tool is denied: that's the fail-closed default, and it is deliberate.
+Every exchange a run issues is also archived — indexed by host, tool, status and
+content hash, credential headers redacted at capture, exportable as HAR 1.2 — so
+the evidence behind a finding is the actual traffic, not the model's summary of it.
+
+Deep dive: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+---
+
+## What's in the box
+
+**54 tool adapters** — real implemented checks plus wrappers for the standard
+tools. Grouped by the **category and risk ceiling the guard actually gates on**. This
+table is the tool registry's own metadata, not a marketing list: an engagement
+that allows `recon` and `scan` up to `low` can run the top rows and nothing
+else, and no prompt changes that.
+
+| Category | Max risk | Tools |
+|---|---|---|
+| `recon` | `passive` | `dnsenum` `emailsec` `exploitdb` `subfinder` `whatweb` |
+| `recon` | `low` | `httpprobe` `jsmine` `kali` `netsweep` `spacrawl` `wafdetect` `webcrawl` |
+| `scan` | `low` | `apidocs` `cookieaudit` `corscheck` `cvematch` `dirfuzz` `dotgit` `ffuf` `ftpcheck` `gobuster` `graphqlcheck` `hostheader` `httpmethods` `jwtcheck` `nmapscan` `redircheck` `secretscan` `sshcheck` `subtakeover` `templatescan` `testssl` `tlscheck` `trivyscan` `webcheck` `webdiscover` `wpscan` |
+| `scan` | `medium` | `accesscontrol` `nikto` `nucleiscan` `oobcheck` `portscan` `ssti` `webinject` |
+| `identity` | `medium` | `kerberoast` `ldapenum` `login` `smbenum` |
+| `identity` | `high` | `defaultcreds` `hydra` |
+| `exploit` | `high` | `cmdexec` `metasploit` `sqliexploit` `sqlmap` |
+
+`kali` is the escape hatch: any command in a contained Kali backend, for
+anything the adapters don't cover. It sits at `recon`/`low` because read-only
+commands are all it runs unguarded — every state-changing command it is handed
+is forced to an explicit human approval first.
+
+`tyto tools` prints this live from the registry.
+
+**Commands.** `run` · `mcp` · `serve` (web UI) · `hunt` · `engagement` ·
+`authorize` · `sign` · `keygen` · `tools` · `methodology` · `feeds` · `index` ·
+`watch` · `version`. `make help` lists the build targets.
+
+**Layout.**
+
+| Path | What |
+|---|---|
+| `internal/guard/` | **the Scope Guard** — deterministic authorization. The law. |
+| `internal/engine/` | the plan → act → observe → re-plan loop |
+| `internal/planner/` | the AI planner, with a pluggable local-model backend |
+| `internal/mcpsrv/` | the MCP server that hands the seat to an external agent |
+| `internal/tool/builtin/` | the 54 adapters |
+| `internal/engagement/` | engagement, scope and rules-of-engagement model |
+| `internal/audit/` | append-only, tamper-evident audit log |
+| `internal/evidence/` | the HTTP archive: capture, index, hash, HAR export |
+| `internal/report/` | findings → markdown, JSON, SARIF, HTML, client submission |
+| `proving-ground/` | the range: labs, answer keys, scorer |
+
+---
 
 ## Status
 
-🟢 **v0.1 MVP — working end to end.** The full ship line runs: **scan →
-fingerprint → safe web checks → validated, client-ready report**, with every
-action forced through the deterministic **Scope Guard** and recorded in a
-**tamper-evident, hash-chained, fail-closed audit log**. Built-in tools:
-`portscan`, `httpprobe` (HTTP fingerprint), `webcheck` (safe passive
-vuln checks). Planning is grammar-constrained and validated (fails closed);
-high-risk/exploit actions require a client **Ed25519 authorization**. Reports
-export as grouped Markdown or JSON.
+**Working end to end.** Scan → fingerprint → safe web checks → validated,
+client-ready report, with every action through the guard and into the audit log.
+Planning is grammar-constrained and validated, and fails closed. High-risk and
+exploit-category actions require a client Ed25519 authorization. Reports export
+as grouped Markdown, JSON, SARIF, HTML, or a client submission bundle.
 
-Next (v0.2): embedded Nuclei + vendored templates, SQLite-resumable engagements,
-the methodology task-tree, and SARIF/PDF reports. See
-[docs/ROADMAP.md](docs/ROADMAP.md).
+Measured, not asserted — the engine's own scored run against the range:
 
-## Quick start
+| | |
+|---|---|
+| regression tier | **15/15** classes found and proven |
+| frontier tier | **1/5** — foothold reached, 1 of 3 hosts |
+| proof-backed | 501 HTTP exchanges archived, 0 claims unproven |
 
-```bash
-# build
-make build
+The frontier number is the honest one, and it is low on purpose: a maxed ruler
+measures nothing. [`docs/ROADMAP.md`](docs/ROADMAP.md) has what's next, and
+[`docs/ARMADA-100.md`](docs/ARMADA-100.md) has the gap analysis against the
+nearest comparable platform, written to be uncomfortable rather than flattering.
 
-# validate an engagement file (no actions taken)
-./bin/tyto engagement validate configs/engagement.example.yaml
+---
 
-# dry-run: the planner proposes, the guard rules, nothing executes (needs no model)
-./bin/tyto run --engagement configs/engagement.example.yaml --dry-run
+## Docs
 
-# full run against your OWN machine, no Ollama required — the "scripted" planner
-# drives portscan -> httpprobe -> webcheck over the in-scope targets:
-python -m http.server 8080 &   # give the web checks something to hit
-./bin/tyto run --engagement configs/localhost.engagement.yaml --planner scripted \
-    --report-format md --report-out report.md
+| | |
+|---|---|
+| [ETHICS.md](docs/ETHICS.md) | what tyto may and may not be pointed at. Read it. |
+| [INSTALL.md](docs/INSTALL.md) | install, including release binaries |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | the deep dive |
+| [MCP.md](docs/MCP.md) | driving tyto with an external agent |
+| [OPERATING.md](docs/OPERATING.md) | running a real engagement |
+| [RANGE.md](docs/RANGE.md) | the benchmark, the rules, how to submit |
+| [WSL-KALI.md](docs/WSL-KALI.md) | the Kali backend on Windows |
+| [ROADMAP.md](docs/ROADMAP.md) | built vs. planned |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | how to help, and what gets declined |
+| [SECURITY.md](SECURITY.md) | reporting a vulnerability in tyto itself |
 
-# with a local model driving the plan instead of the demo script:
-ollama pull qwen3:14b      # or let tyto auto-pick a size from your RAM
-./bin/tyto run --engagement configs/localhost.engagement.yaml   # planner=ollama
-```
+Agents working in this repo: start at [`AGENTS.md`](AGENTS.md).
 
-`tyto authorize keygen` / `tyto authorize sign` produce the client Ed25519
-authorization needed for high-risk or exploit-category actions.
+---
+
+## Contributing
+
+The most useful contribution is a **range submission that fails** and says where
+it got stuck. Every stage nobody crosses is either a missing capability in the
+arsenal or a missing affordance in how the arsenal describes itself to an agent.
+Both are fixable, and we can't fix what we can't see.
+
+One rule above all others: **do not weaken the guard.** No path may let a
+planner, local or remote, skip the scope check, exceed the risk ceiling, or run
+a gated action without approval. A change that touches that boundary has to say
+so out loud. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). The artwork in
+`.github/assets/` is original and ships under the same license; the typefaces it
+is set in are OFL, credited in [`docs/CREDITS.md`](docs/CREDITS.md).
+
+<p align="center"><sub><i>Tyto alba: it hunts in the dark, and it is never heard.<br>
+The AI is the strategist. The guard is the law.</i></sub></p>

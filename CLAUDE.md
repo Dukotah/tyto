@@ -74,20 +74,36 @@ The guard failing *closed* is a feature.
 `tyto mcp --engagement <file>` exposes the arsenal over the Model Context Protocol
 so an external agent (e.g. Claude Code) becomes the operator — **every call still
 routed through the same Scope Guard, approval gate, and audit log.** Tools:
-`tyto_scope`, `tyto_list_tools`, `tyto_execute`, `tyto_kali` (arbitrary command in
-a contained Kali backend; state-changing commands forced through approval),
-`tyto_findings`, `tyto_report`. See [`docs/MCP.md`](docs/MCP.md).
+`tyto_scope`, `tyto_list_tools`, `tyto_execute`, `tyto_result` (drill into a past
+result past the per-call budget), `tyto_kali` (arbitrary command in a contained
+Kali backend; state-changing commands forced through approval), `tyto_findings`,
+`tyto_report` (`format=md` to read, `format=json` for the same structure
+`tyto run --report-format json` writes, which is what the range scorer reads).
+See [`docs/MCP.md`](docs/MCP.md).
+
+## The range (public benchmark)
+
+`proving-ground/` is both the engine's own regression gate and a **public
+challenge**: an operator of any kind drives the labs, `proving-ground/score.py`
+scores the resulting JSON report against the same answer keys, and submissions
+land in `LEADERBOARD.md`. `make range` stands the labs up and prints the MCP
+wiring line. Rules and the fixed mission brief: [`docs/RANGE.md`](docs/RANGE.md).
+The scorer must never learn which brain drove the run — that symmetry is the
+whole point, so keep `score.py` reading nothing but the report.
 
 ## Build, test, run
 
 Use the Makefile (targets are self-documented via `make help` if present):
 
 ```bash
+make help       # list every target
 make build      # build the tyto binary into ./bin
 make test       # go test ./...
 make eval       # hermetic planner/guard evaluation scorer (no GPU/model needed)
 make lint       # golangci-lint (must be installed)
 make fmt tidy   # format + go mod tidy
+make range      # stand up the local labs + print how to point an agent at them
+make assets     # re-render the README artwork from .github/assets/*.svg
 ```
 
 Common CLI subcommands: `run`, `mcp`, `serve` (web UI), `hunt`, `engagement`,
@@ -121,7 +137,10 @@ Common CLI subcommands: `run`, `mcp`, `serve` (web UI), `hunt`, `engagement`,
 | `internal/evidence/`, `internal/report/` | HTTP archive (capture, index, hash, HAR export) + report rendering |
 | `internal/webui/` | `tyto serve` web UI |
 | `configs/`, `engagements/` | example + template engagement files |
-| `docs/` | ETHICS, ARCHITECTURE, MCP, ROADMAP, operating guides |
+| `docs/` | ETHICS, ARCHITECTURE, MCP, RANGE, LAUNCH, ROADMAP, operating guides |
+| `.github/assets/` | original artwork (SVG sources + committed PNG renders) |
+| `AGENTS.md` | the short brief for any agent operating or editing tyto |
+| `docs/LAUNCH.md` | the state of the public repo and the plan to get traffic |
 
 ### The HTTP archive (how traffic gets recorded)
 

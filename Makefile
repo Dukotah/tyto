@@ -4,9 +4,13 @@ BIN_DIR := bin
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X $(PKG)/pkg/version.Version=$(VERSION)
 
-.PHONY: all build run test eval lint fmt tidy clean install release snapshot
+.PHONY: all help build run test eval lint fmt tidy clean install release snapshot range range-score assets
 
 all: build
+
+help: ## Show this help
+	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
+	  | sort | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
 build: ## Build the tyto binary
 	@mkdir -p $(BIN_DIR)
@@ -50,3 +54,13 @@ release: ## Build and publish a release (requires a git tag; uses GoReleaser)
 
 snapshot: ## Build release artifacts locally without publishing (GoReleaser)
 	goreleaser release --snapshot --clean
+
+range: build ## Stand up the local range (labs + how to point an agent at it)
+	@scripts/range.sh both
+
+range-score: ## Score a report your own operator produced (see docs/RANGE.md)
+	@echo "usage: python3 proving-ground/score.py --northwind nw.json --multihost mh.json --operator '<you>'"
+	@python3 proving-ground/score.py --help
+
+assets: ## Re-render the README artwork from its SVG sources
+	@scripts/render-assets.sh

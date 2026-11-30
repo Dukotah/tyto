@@ -317,8 +317,8 @@ func (s *Server) Handlers() map[string]ToolHandler {
 		"tyto_findings": func(context.Context, map[string]any) (string, bool) {
 			return s.findingsText(), false
 		},
-		"tyto_report": func(context.Context, map[string]any) (string, bool) {
-			return report.Render(s.eng, s.state), false
+		"tyto_report": func(_ context.Context, args map[string]any) (string, bool) {
+			return s.renderReport(argStr(args, "format"))
 		},
 		"tyto_execute": func(ctx context.Context, args map[string]any) (string, bool) {
 			return s.execAction(ctx, argStr(args, "tool"), argStr(args, "target"),
@@ -355,4 +355,26 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, w *bufio.Wr
 	}
 	out, isErr := s.Call(ctx, p.Name, p.Arguments)
 	s.reply(w, req.ID, textResult(isErr, out))
+}
+
+// renderReport renders the engagement report in the requested format.
+//
+// "md" (the default, and what an operator wants to read) and "json" — the same
+// structure `tyto run --report-format json` writes, so an agent-driven session
+// can be scored by exactly the same tooling as an engine-driven one. That is
+// what makes a range submission comparable: the scorer never has to know which
+// brain was in the seat. Facts only; this is the recorded state, not narrative.
+func (s *Server) renderReport(format string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(format)) {
+	case "", "md", "markdown":
+		return report.Render(s.eng, s.state), false
+	case "json":
+		b, err := report.RenderJSON(s.eng, s.state)
+		if err != nil {
+			return "report: cannot render json: " + err.Error(), true
+		}
+		return string(b), false
+	default:
+		return fmt.Sprintf("report: unknown format %q (want md|json)", format), true
+	}
 }
