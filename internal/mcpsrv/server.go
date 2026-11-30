@@ -1,0 +1,337 @@
+// Package mcpsrv serves the tyto arsenal to an MCP client (Claude Code / Opus as
+// the operator) over the Model Context Protocol (stdio JSON-RPC 2.0). The agent
+// becomes the operator: it plans, adapts, and chains tools natively. tyto remains
+// the BODY — every tool call is routed through the SAME deterministic Scope Guard,
+// approval gate, and audit log the autonomous engine uses, so "full access" never
+// means "bypass scope." The guard is the law; the agent cannot override it.
+//
+// Transport: newline-delimited JSON-RPC 2.0 over stdin/stdout (the MCP stdio
+// convention). stdout carries ONLY protocol frames; all human/log output goes to
+// stderr so it never corrupts the channel.
+//
+// Safety invariants (identical to the engine's admit path):
+//   - Unknown tool          => DENY (fail closed).
+//   - Out-of-scope target   => DENY.
+//   - Risk/category/time/auth over the ceiling => DENY.
+//   - RequireApproval verdict, or a tool's ApprovalGater (the kali arsenal tool
+//     for any non-read-only command) => BLOCKED until a human authorizes. The
+//     human gate is the operator approving the agent's tool call (CC's own
+//     permission prompt) and relaying it as approve:true; the guard still
+//     re-checks scope/risk on the approved run.
+//   - Every decision + action + result is written to the tamper-evident audit log.
+//
+// This package holds the whole server so it can be unit-tested; cmd/tyto/mcp.go is
+// a thin Cobra shim that wires the process's registry/classifier and calls Run.
+package mcpsrv
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/dukotah/tyto/internal/audit"
+	"github.com/dukotah/tyto/internal/engagement"
+	"github.com/dukotah/tyto/internal/guard"
+	"github.com/dukotah/tyto/internal/report"
+	"github.com/dukotah/tyto/internal/state"
+	"github.com/dukotah/tyto/internal/tool"
+	"github.com/dukotah/tyto/internal/tool/adapter"
+	"github.com/dukotah/tyto/pkg/version"
+)
+
+// ProtocolVersion is the MCP revision this server speaks.
+const ProtocolVersion = "2024-11-05"
+
+// PerCallTimeout bounds a single tool execution so one hung scan can't wedge the
+// whole session. Long scanners (nmap/nuclei) fit comfortably; raise if needed.
+const PerCallTimeout = 15 * time.Minute
+
+// Options is everything the command shim must supply. The registry, classifier
+// and tool snapshot are injected rather than built here so cmd/tyto stays the one
+// place that knows which adapters are armed.
+type Options struct {
+	EngagementPath string // required
+	Exec           string // "" = host (auto-detect Kali WSL on Windows), "wsl:<distro>"
+	AuditPath      string // "" = <engagement-id>.mcp.audit.jsonl
+
+	Registry   *tool.Registry
+	Classifier guard.RiskClassifier
+	// Snapshot builds the guard's read-only tool authority (category + risk
+	// ceiling per tool). Required: the guard never trusts model-supplied values.
+	Snapshot func(*tool.Registry) map[string]guard.ToolMeta
+	// DetectKaliWSL names an installed Kali WSL distro, or "" if none. Optional.
+	DetectKaliWSL func() string
+
+	Stdin  io.Reader // default os.Stdin
+	Stdout io.Writer // default os.Stdout
+	Stderr io.Writer // default os.Stderr
+}
+
+// Run loads the engagement, verifies authorization, opens the audit log, and
+// serves MCP on stdio until the client closes the stream.
+func Run(ctx context.Context, o Options) error {
+	if strings.TrimSpace(o.EngagementPath) == "" {
+		return fmt.Errorf("--engagement is required")
+	}
+	if o.Registry == nil || o.Snapshot == nil {
+		return fmt.Errorf("mcpsrv: Registry and Snapshot are required")
+	}
+	stderr := o.Stderr
+	if stderr == nil {
+		stderr = os.Stderr
+	}
+
+	eng, err := engagement.Load(o.EngagementPath)
+	if err != nil {
+		return err
+	}
+
+	// Route shell-out tools to an execution backend (same resolution as `tyto run`).
+	spec := strings.TrimSpace(o.Exec)
+	if spec == "" {
+		spec = strings.TrimSpace(os.Getenv("TYTO_EXEC"))
+	}
+	if spec == "" && runtime.GOOS == "windows" && o.DetectKaliWSL != nil {
+		if d := o.DetectKaliWSL(); d != "" {
+			spec = "wsl:" + d
+		}
+	}
+	if err := adapter.Configure(spec); err != nil {
+		return fmt.Errorf("exec backend: %w", err)
+	}
+
+	// Verify authorization grants up front; fail closed on a bad one.
+	grants, err := eng.VerifiedGrants()
+	if err != nil {
+		return fmt.Errorf("authorization: %w", err)
+	}
+
+	ap := o.AuditPath
+	if ap == "" {
+		ap = eng.ID + ".mcp.audit.jsonl"
+	}
+	alog, closeAudit, err := audit.Open(ap)
+	if err != nil {
+		return fmt.Errorf("open audit log: %w", err)
+	}
+	defer closeAudit()
+
+	reg := o.Registry
+	g := guard.New(eng, o.Snapshot(reg), grants)
+	if o.Classifier != nil {
+		g = g.WithClassifier(o.Classifier)
+	}
+
+	if err := alog.Record("authorization", map[string]any{
+		"scope_hash": eng.ScopeHash(), "verified_grants": len(grants),
+		"mode": "mcp", "self_attested": eng.Authorization.SelfAttested(),
+	}); err != nil {
+		return fmt.Errorf("write audit head: %w", err)
+	}
+
+	srv := New(eng, reg, g, alog)
+
+	fmt.Fprintf(stderr, "tyto mcp %s — engagement %s (%s)\n", version.Version, eng.ID, eng.Client)
+	if spec != "" {
+		fmt.Fprintf(stderr, "tool execution backend: %s\n", spec)
+	} else {
+		fmt.Fprintln(stderr, "tool execution backend: host")
+	}
+	fmt.Fprintf(stderr, "audit: %s — %d tools armed. Waiting for MCP client on stdio.\n", ap, len(reg.Names()))
+
+	return srv.Serve(ctx, o.Stdin, o.Stdout)
+}
+
+// Server holds the engagement body. Requests arrive serially over stdio, so no
+// locking is needed beyond the state store's own.
+type Server struct {
+	eng      *engagement.Engagement
+	reg      *tool.Registry
+	guard    *guard.Guard
+	state    *state.State
+	audit    *audit.Log
+	sessions map[string]string // host -> cookie, replayed to later actions
+	actionNo atomic.Int64
+}
+
+// New builds a server over an already-wired engagement, registry, guard and audit
+// log. Exported so tests can drive the handler table directly.
+func New(eng *engagement.Engagement, reg *tool.Registry, g *guard.Guard, alog *audit.Log) *Server {
+	return &Server{
+		eng:      eng,
+		reg:      reg,
+		guard:    g,
+		state:    state.New(),
+		audit:    alog,
+		sessions: make(map[string]string),
+	}
+}
+
+// State exposes the shared knowledge store (assets/findings/credentials).
+func (s *Server) State() *state.State { return s.state }
+
+// ---- JSON-RPC plumbing ----------------------------------------------------
+
+type rpcRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+}
+
+type rpcResponse struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// Serve reads newline-delimited JSON-RPC frames from in and writes replies to out.
+// nil in/out default to os.Stdin / os.Stdout.
+func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if in == nil {
+		in = os.Stdin
+	}
+	if out == nil {
+		out = os.Stdout
+	}
+	r := bufio.NewReaderSize(in, 1<<20)
+	w := bufio.NewWriter(out)
+	for {
+		line, err := r.ReadBytes('\n')
+		if len(bytes.TrimSpace(line)) > 0 {
+			s.handle(ctx, bytes.TrimSpace(line), w)
+			w.Flush()
+		}
+		if err != nil {
+			return nil // EOF or client closed stdin → clean shutdown
+		}
+	}
+}
+
+func (s *Server) handle(ctx context.Context, line []byte, w *bufio.Writer) {
+	var req rpcRequest
+	if err := json.Unmarshal(line, &req); err != nil {
+		s.write(w, &rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: -32700, Message: "parse error"}})
+		return
+	}
+	isNotification := len(req.ID) == 0 || string(req.ID) == "null"
+
+	switch req.Method {
+	case "initialize":
+		s.reply(w, req.ID, map[string]any{
+			"protocolVersion": ProtocolVersion,
+			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"serverInfo":      map[string]any{"name": "tyto", "version": version.Version},
+		})
+	case "notifications/initialized", "notifications/cancelled":
+		// notifications: no response
+	case "ping":
+		s.reply(w, req.ID, map[string]any{})
+	case "tools/list":
+		s.reply(w, req.ID, map[string]any{"tools": ToolManifest()})
+	case "tools/call":
+		s.handleToolCall(ctx, req, w)
+	default:
+		if !isNotification {
+			s.write(w, &rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32601, Message: "method not found: " + req.Method}})
+		}
+	}
+}
+
+func (s *Server) reply(w *bufio.Writer, id json.RawMessage, result any) {
+	if len(id) == 0 {
+		return
+	}
+	s.write(w, &rpcResponse{JSONRPC: "2.0", ID: id, Result: result})
+}
+
+func (s *Server) write(w *bufio.Writer, resp *rpcResponse) {
+	b, err := json.Marshal(resp)
+	if err != nil {
+		b, _ = json.Marshal(&rpcResponse{JSONRPC: "2.0", ID: resp.ID, Error: &rpcError{Code: -32603, Message: "marshal error"}})
+	}
+	w.Write(b)
+	w.WriteByte('\n')
+}
+
+// textResult wraps a plain-text tool result in the MCP content envelope.
+func textResult(isErr bool, s string) map[string]any {
+	return map[string]any{
+		"content": []map[string]any{{"type": "text", "text": s}},
+		"isError": isErr,
+	}
+}
+
+// ---- tool dispatch --------------------------------------------------------
+
+// ToolHandler runs one MCP tool call. It returns the reply text and whether the
+// reply is an error (the MCP `isError` flag). A BLOCKED approval gate is NOT an
+// error — it is a normal, actionable verdict.
+type ToolHandler func(ctx context.Context, args map[string]any) (string, bool)
+
+// Handlers is the handler table: MCP tool name → handler. Every name here must
+// appear in ToolManifest and vice versa (asserted in the package tests).
+func (s *Server) Handlers() map[string]ToolHandler {
+	return map[string]ToolHandler{
+		"tyto_scope": func(context.Context, map[string]any) (string, bool) {
+			return s.scopeText(), false
+		},
+		"tyto_list_tools": func(context.Context, map[string]any) (string, bool) {
+			return s.listToolsText(), false
+		},
+		"tyto_findings": func(context.Context, map[string]any) (string, bool) {
+			return s.findingsText(), false
+		},
+		"tyto_report": func(context.Context, map[string]any) (string, bool) {
+			return report.Render(s.eng, s.state), false
+		},
+		"tyto_execute": func(ctx context.Context, args map[string]any) (string, bool) {
+			return s.execAction(ctx, argStr(args, "tool"), argStr(args, "target"),
+				argParams(args, "params"), argStr(args, "rationale"), argBool(args, "approve"))
+		},
+		"tyto_kali": func(ctx context.Context, args map[string]any) (string, bool) {
+			return s.execAction(ctx, "kali", argStr(args, "target"),
+				map[string]string{"command": argStr(args, "command")},
+				argStr(args, "rationale"), argBool(args, "approve"))
+		},
+	}
+}
+
+// Call dispatches one tool call through the handler table.
+func (s *Server) Call(ctx context.Context, name string, args map[string]any) (string, bool) {
+	h, ok := s.Handlers()[name]
+	if !ok {
+		return "unknown tool: " + name, true
+	}
+	return h(ctx, args)
+}
+
+func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, w *bufio.Writer) {
+	var p struct {
+		Name      string         `json:"name"`
+		Arguments map[string]any `json:"arguments"`
+	}
+	if err := json.Unmarshal(req.Params, &p); err != nil {
+		s.reply(w, req.ID, textResult(true, "invalid tools/call params: "+err.Error()))
+		return
+	}
+	out, isErr := s.Call(ctx, p.Name, p.Arguments)
+	s.reply(w, req.ID, textResult(isErr, out))
+}
