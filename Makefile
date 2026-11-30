@@ -21,6 +21,15 @@ test: ## Run tests
 eval: ## Run the hermetic planner/guard evaluation scorer (no GPU needed)
 	go test ./internal/eval/ -run TestHermetic -v
 
+.PHONY: test-pg
+test-pg: ## Run the Postgres store tests (needs TYTO_PG_DSN; skips cleanly without)
+	@if [ -z "$$TYTO_PG_DSN" ]; then \
+		echo "TYTO_PG_DSN is not set — the Postgres backend will not be exercised."; \
+		echo "  set it to a DSN you own, e.g.:"; \
+		echo "    TYTO_PG_DSN='postgres://tyto:tyto@127.0.0.1:5432/tyto' make test-pg"; \
+	fi
+	go test ./internal/pgstore/ ./internal/sqlstore/ ./internal/migrate/ -count=1 -v
+
 lint: ## Run golangci-lint (must be installed)
 	golangci-lint run ./...
 

@@ -14,10 +14,14 @@ import (
 // planner tags classify each exported string field for the quarantine boundary
 // (see quarantine.go): Attrs holds tool-controlled free text and is quarantined.
 type Asset struct {
-	ID        string            `planner:"quarantined"`
-	Type      string            `planner:"safe"` // host | service | url
-	Value     string            `planner:"safe"`
-	Attrs     map[string]string // quarantined: not a string field; never enters Summary
+	ID    string            `planner:"quarantined"`
+	Type  string            `planner:"safe"` // host | service | url
+	Value string            `planner:"safe"`
+	Attrs map[string]string // quarantined: not a string field; never enters Summary
+	// FoundBy names the action (or tool key) that discovered this asset. It is
+	// the submitter's explicit provenance; when it is empty the graph mirror falls
+	// back to the State's current discovery context (see SetDiscoveryContext).
+	FoundBy   string `planner:"quarantined"`
 	FirstSeen time.Time
 }
 
@@ -30,8 +34,15 @@ type State struct {
 	creds       credStore       // recovered credentials (see credential.go)
 
 	// Normalized asset graph (see graph.go): the deduplicated root_domain ->
-	// subdomain -> ip -> service -> endpoint hierarchy, mirrored from AddAsset.
+	// subdomain -> ip -> service -> endpoint hierarchy, mirrored from AddAsset,
+	// widened in graph v2 to param/form/credential/identity/finding nodes.
 	graph map[string]*GraphNode
+	// Typed edges between graph nodes (see graph_edge.go), keyed by
+	// (from, kind, to) so re-observing a relationship does not duplicate it.
+	edges map[string]*GraphEdge
+	// discovery is the action currently executing, used to attribute an
+	// observation that did not carry its own provenance (see graph.go).
+	discovery Provenance
 
 	// Coverage anchors (see coverage.go): which actions/findings touched which
 	// assets, plus the derived lookup indices.
@@ -47,6 +58,7 @@ func New() *State {
 		assets:       make(map[string]*Asset),
 		findingKeys:  make(map[string]bool),
 		graph:        make(map[string]*GraphNode),
+		edges:        make(map[string]*GraphEdge),
 		coverageKeys: make(map[string]bool),
 		coveredRefs:  make(map[string]bool),
 		coveredDirs:  make(map[string]map[string]bool),
