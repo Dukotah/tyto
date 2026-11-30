@@ -77,6 +77,9 @@ with the system owner's consent.* What keeps an armada inside that line:
 - Coordinated disclosure for third-party findings (`docs/ETHICS.md`).
 
 ### 2.3 Licensing — the sharpest rule here
+*Researched 2026-11-30 → verdict: stay Apache-2.0, revisit at first paying client. See
+[`LICENSING.md`](LICENSING.md). The clean-room rule below stays in force unchanged.*
+
 **ARTEX is AGPL-3.0. tyto is Apache-2.0. Copying ARTEX source into tyto would
 relicense tyto and strip the Apache grant.** For every item below:
 - **Clean-room only.** Read ARTEX's *README, docs, schema names and directory layout*
