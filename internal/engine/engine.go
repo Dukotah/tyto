@@ -17,6 +17,7 @@ import (
 	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/audit"
 	"github.com/dukotah/tyto/internal/engagement"
+	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/hunt"
 	"github.com/dukotah/tyto/internal/planner"
@@ -89,6 +90,16 @@ type Options struct {
 	HuntMode bool
 	// HuntMaxHosts bounds the hunt sweep's host fan-out (<= 0 = hunt's default).
 	HuntMaxHosts int
+	// Evidence, when non-nil, is the HTTP archive this run records into. The
+	// engine does not itself make HTTP requests: it tags each executing action's
+	// context with an evidence.Capture, and the recording transport installed on
+	// the process (evidence.Install) attributes every exchange the action's tool
+	// issues to that action. After the action commits, the captured exchange IDs
+	// are bound to each finding the action produced, so a finding's proof is the
+	// literal traffic behind it.
+	//
+	// nil means no archiving and no tagging — the run behaves exactly as before.
+	Evidence evidence.Store
 }
 
 // Engine coordinates one engagement.
@@ -383,6 +394,9 @@ type admitted struct {
 	tool tool.Tool
 	res  action.Result // filled by EXECUTE
 	err  error         // execution error (non-cancellation), surfaced in COMMIT
+	// cap collects the evidence IDs of HTTP exchanges this action's tool issued
+	// (filled by EXECUTE, read in COMMIT). nil when Options.Evidence is nil.
+	cap *evidence.Capture
 }
 
 // runCycle drives one plan/act cycle through three phases:
@@ -426,7 +440,17 @@ func (e *Engine) runCycle(ctx context.Context, actions []action.Action) (bool, e
 					return err // context cancelled / deadline during pacing
 				}
 				defer release()
-				res, err := ad.tool.Execute(gctx, ad.a)
+				// Tag the action's context so every HTTP exchange its tool
+				// issues is archived and attributed to this action. No tool has
+				// to know: the recording transport reads the tag off the
+				// context it was already given.
+				actx := gctx
+				if e.opts.Evidence != nil {
+					var c *evidence.Capture
+					actx, c = evidence.TagContext(gctx, ad.a.Tool, ad.a.ID)
+					ad.cap = c
+				}
+				res, err := ad.tool.Execute(actx, ad.a)
 				ad.res = res
 				ad.err = err
 				if err != nil && gctx.Err() != nil {
@@ -616,8 +640,20 @@ func (e *Engine) commit(ad *admitted) (bool, error) {
 	if ad.err != nil {
 		fmt.Fprintf(e.out, "  ERROR %-12s %-22s — %v\n", a.Tool, a.Target, ad.err)
 	}
+	// Bind this action's captured exchanges to every finding it produced, so a
+	// finding's proof is the literal traffic behind it rather than a prose
+	// Evidence string. Done for duplicates too: the same finding reached a second
+	// way deserves both proofs, and Associate dedups evidence IDs. A finding with
+	// no bound exchange is flagged unproven downstream (internal/report).
+	var exchangeIDs []string
+	if e.opts.Evidence != nil && ad.cap != nil {
+		exchangeIDs = ad.cap.IDs()
+	}
 	newFinding := false
 	for _, f := range res.Findings {
+		if len(exchangeIDs) > 0 {
+			e.opts.Evidence.Associate(f.ID, exchangeIDs...)
+		}
 		if e.state.AddFinding(f) {
 			newFinding = true
 			e.emit(Event{Kind: "finding", Severity: f.Severity.String(), Title: f.Title, Target: f.Target, Tool: f.Tool})
@@ -652,6 +688,10 @@ func (e *Engine) commit(ad *admitted) (bool, error) {
 	if err := e.rec("result", map[string]any{
 		"action": a.ID, "success": res.Success, "output": res.Output,
 		"findings": len(res.Findings), "assets": len(res.Assets),
+		// How many HTTP exchanges this action archived and bound to its
+		// findings — the audit trail now records the proof count, not just the
+		// claim count.
+		"exchanges": len(exchangeIDs),
 	}); err != nil {
 		return false, err
 	}
