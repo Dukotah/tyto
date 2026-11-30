@@ -69,6 +69,11 @@ type Options struct {
 	Snapshot func(*tool.Registry) map[string]guard.ToolMeta
 	// DetectKaliWSL names an installed Kali WSL distro, or "" if none. Optional.
 	DetectKaliWSL func() string
+	// ResultByteCeiling caps the text of a single tool reply handed to the driver
+	// (A4). 0 = TYTO_MCP_RESULT_BYTES, else DefaultResultByteCeiling. The raw
+	// output is never discarded: it goes to the audit log and stays reachable
+	// through tyto_result.
+	ResultByteCeiling int
 
 	Stdin  io.Reader // default os.Stdin
 	Stdout io.Writer // default os.Stdout
@@ -137,7 +142,7 @@ func Run(ctx context.Context, o Options) error {
 		return fmt.Errorf("write audit head: %w", err)
 	}
 
-	srv := New(eng, reg, g, alog)
+	srv := NewWithCeiling(eng, reg, g, alog, o.ResultByteCeiling)
 
 	fmt.Fprintf(stderr, "tyto mcp %s — engagement %s (%s)\n", version.Version, eng.ID, eng.Client)
 	if spec != "" {
@@ -146,6 +151,7 @@ func Run(ctx context.Context, o Options) error {
 		fmt.Fprintln(stderr, "tool execution backend: host")
 	}
 	fmt.Fprintf(stderr, "audit: %s — %d tools armed. Waiting for MCP client on stdio.\n", ap, len(reg.Names()))
+	fmt.Fprintf(stderr, "result budget: %d bytes/call (full output in the audit log + tyto_result)\n", srv.ceilingBytes)
 
 	return srv.Serve(ctx, o.Stdin, o.Stdout)
 }
@@ -160,18 +166,30 @@ type Server struct {
 	audit    *audit.Log
 	sessions map[string]string // host -> cookie, replayed to later actions
 	actionNo atomic.Int64
+	// results holds the last N full adapter results for tyto_result drill-down,
+	// so the per-call summary can stay inside ceilingBytes without losing data.
+	results      *resultStore
+	ceilingBytes int
 }
 
 // New builds a server over an already-wired engagement, registry, guard and audit
 // log. Exported so tests can drive the handler table directly.
 func New(eng *engagement.Engagement, reg *tool.Registry, g *guard.Guard, alog *audit.Log) *Server {
+	return NewWithCeiling(eng, reg, g, alog, 0)
+}
+
+// NewWithCeiling is New with an explicit per-call result byte ceiling (0 =
+// resolve from TYTO_MCP_RESULT_BYTES, else DefaultResultByteCeiling).
+func NewWithCeiling(eng *engagement.Engagement, reg *tool.Registry, g *guard.Guard, alog *audit.Log, ceiling int) *Server {
 	return &Server{
-		eng:      eng,
-		reg:      reg,
-		guard:    g,
-		state:    state.New(),
-		audit:    alog,
-		sessions: make(map[string]string),
+		eng:          eng,
+		reg:          reg,
+		guard:        g,
+		state:        state.New(),
+		audit:        alog,
+		sessions:     make(map[string]string),
+		results:      newResultStore(resultStoreCap),
+		ceilingBytes: resolveCeiling(ceiling),
 	}
 }
 
@@ -305,6 +323,9 @@ func (s *Server) Handlers() map[string]ToolHandler {
 		"tyto_execute": func(ctx context.Context, args map[string]any) (string, bool) {
 			return s.execAction(ctx, argStr(args, "tool"), argStr(args, "target"),
 				argParams(args, "params"), argStr(args, "rationale"), argBool(args, "approve"))
+		},
+		"tyto_result": func(_ context.Context, args map[string]any) (string, bool) {
+			return s.resultDrillDown(argStr(args, "id"), argStr(args, "path"))
 		},
 		"tyto_kali": func(ctx context.Context, args map[string]any) (string, bool) {
 			return s.execAction(ctx, "kali", argStr(args, "target"),

@@ -17,7 +17,7 @@ func ToolManifest() []map[string]any {
 		},
 		{
 			"name":        "tyto_execute",
-			"description": "Run one arsenal tool against an in-scope target. Every call passes the Scope Guard (scope/risk/category/time/auth) before running. Returns the tool output plus any findings, assets, and credentials discovered. If the guard requires approval, it returns BLOCKED — re-call with approve=true once the human has authorized.",
+			"description": "Run one arsenal tool against an in-scope target. Every call passes the Scope Guard (scope/risk/category/time/auth) before running. Returns a context-budgeted summary — the findings, assets and credentials discovered, plus as much raw output as fits — tagged with a result_id you can pass to tyto_result for the untruncated output. If the guard requires approval, it returns BLOCKED — re-call with approve=true once the human has authorized.",
 			"inputSchema": map[string]any{
 				"type":     "object",
 				"required": []string{"tool", "target"},
@@ -41,6 +41,18 @@ func ToolManifest() []map[string]any {
 					"command":   map[string]any{"type": "string", "description": "the shell command to run inside Kali, e.g. 'gobuster dir -u http://... -w ...'"},
 					"rationale": map[string]any{"type": "string", "description": "why you are running it (audited)"},
 					"approve":   map[string]any{"type": "boolean", "description": "set true to authorize a non-read-only command after human sign-off"},
+				},
+			},
+		},
+		{
+			"name":        "tyto_result",
+			"description": "Fetch part of a previous tool result in full. Every tyto_execute / tyto_kali reply is summarized to fit your context and tagged with a result_id; this retrieves the un-truncated data behind it. Paths: \"output\" (the raw tool output), \"findings\", \"findings.0.evidence\", \"assets\", \"credentials\" (redacted). Omit `path` to list the available paths. Use this instead of re-running a scan.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id":   map[string]any{"type": "string", "description": "the result_id from a tyto_execute / tyto_kali reply, e.g. mcp-003"},
+					"path": map[string]any{"type": "string", "description": "dotted path into the result, e.g. output, findings, findings.0.evidence, assets. Omit to list the paths."},
 				},
 			},
 		},

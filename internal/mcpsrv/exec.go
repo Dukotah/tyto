@@ -113,42 +113,11 @@ func (s *Server) execAction(ctx context.Context, toolName, target string, params
 		"findings": len(res.Findings), "assets": len(res.Assets), "source": "mcp",
 	})
 
-	return s.formatResult(toolName, target, res, newFindings, newAssets, newCreds), false
-}
-
-func (s *Server) formatResult(toolName, target string, res action.Result, nf, na, nc int) string {
-	var b strings.Builder
-	status := "OK"
-	if !res.Success {
-		status = "completed (no success flag)"
-	}
-	fmt.Fprintf(&b, "[%s] %s %s — %s\n", status, toolName, target, dur(res))
-	if res.Err != "" {
-		fmt.Fprintf(&b, "note: %s\n", res.Err)
-	}
-	fmt.Fprintf(&b, "new: %d finding(s), %d asset(s), %d credential(s)\n", nf, na, nc)
-	if len(res.Findings) > 0 {
-		b.WriteString("\nfindings this run:\n")
-		for _, f := range res.Findings {
-			mark := ""
-			if f.Validated {
-				mark = " [validated]"
-			}
-			fmt.Fprintf(&b, "  - [%s] %s (%s)%s\n", f.Severity.String(), f.Title, f.Target, mark)
-		}
-	}
-	if len(res.Assets) > 0 {
-		b.WriteString("\nassets this run:\n")
-		for _, as := range res.Assets {
-			fmt.Fprintf(&b, "  - %s: %s\n", as.Type, as.Value)
-		}
-	}
-	if strings.TrimSpace(res.Output) != "" {
-		b.WriteString("\noutput:\n")
-		b.WriteString(res.Output)
-		b.WriteByte('\n')
-	}
-	return b.String()
+	// 5. Budget the reply. The complete output is already in the audit record
+	//    above; keep the full result drillable and hand the driver a summary that
+	//    fits its context window (A4).
+	s.results.put(storedResult{id: id, tool: toolName, target: target, res: res})
+	return s.summarize(id, toolName, target, res, newFindings, newAssets, newCreds), false
 }
 
 func dur(res action.Result) string {

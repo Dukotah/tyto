@@ -56,16 +56,17 @@ new `--engagement`.
 > binary (`GOOS=linux GOARCH=amd64`) and run it from the native filesystem — a
 > binary on a `/mnt/c` DrvFs mount fails to exec. See [WSL-KALI.md](WSL-KALI.md).
 
-## The six tools
+## The seven tools
 
 | Tool | Purpose |
 |---|---|
 | `tyto_scope` | Show the engagement: client, in-scope targets, risk ceiling, allowed/forbidden categories, authorization mode. Read first — it's the boundary every action is checked against. |
 | `tyto_list_tools` | List the arsenal with each tool's category + risk ceiling, and whether it forces human approval. |
-| `tyto_execute` | Run one registered tool against an in-scope target. Passes the guard, then returns output + findings + assets + credentials. Gated actions return `BLOCKED` until re-called with `approve: true`. |
+| `tyto_execute` | Run one registered tool against an in-scope target. Passes the guard, then returns a context-budgeted summary of output + findings + assets + credentials, tagged with a `result_id`. Gated actions return `BLOCKED` until re-called with `approve: true`. |
 | `tyto_kali` | Run an **arbitrary** command in the Kali backend — the full distro, for anything the built-in tools don't cover. Read-only commands run within the ceiling; any state-changing command is forced through human approval. Contained to the Kali VM, never tyto's own host. |
 | `tyto_findings` | Dump accumulated assets, findings (with severity) and recovered credentials (redacted). The agent's persistent memory across the run. |
 | `tyto_report` | Render the markdown penetration-test report from everything discovered so far. |
+| `tyto_result` | Fetch part of a previous result in full, by `result_id` + dotted `path` (`output`, `findings`, `findings.0.evidence`, `assets`, `credentials`). The drill-down behind the per-call budget below. |
 
 ### `tyto_execute` arguments
 
@@ -79,6 +80,32 @@ tool-specific options. `rationale` is recorded in the audit log and report.
 `approve: true` authorizes an action the guard gated for approval (human
 sign-off relayed). Risk and category are taken from the **authoritative** tool
 metadata; the agent's self-declared values never gate.
+
+### Result budget (context economy)
+
+A single nuclei or gobuster run can emit megabytes. When a frontier model is the
+operator, its **context window** is the scarce resource, so every adapter result
+passes through a summarizer with a hard per-call byte ceiling
+(`TYTO_MCP_RESULT_BYTES`, default **8192**; floor 1024). The reply keeps the
+structured part — status, counts, findings, assets — and gets whatever raw output
+fits, then points at the rest.
+
+Nothing is discarded. The complete output is written to the audit log (the
+evidence of record) exactly as before, and the last 64 results stay drillable for
+the session:
+
+```json
+{ "id": "mcp-003", "path": "output" }        → the full, untruncated blob
+{ "id": "mcp-003", "path": "findings.0.evidence" }
+{ "id": "mcp-003" }                          → list the available paths
+```
+
+Measured: a 1,048,576-byte tool output becomes an 8,180-byte reply (0.78% of
+raw), and `tyto_result {id, path:"output"}` returns all 1,048,576 bytes.
+
+`tyto_result` is a read-only fetch of data a guard-approved action already
+produced, so it adds no new action and changes no verdict. Credentials and
+session cookies are redacted on the way out, as in the summary.
 
 ### Human kill-switch
 
