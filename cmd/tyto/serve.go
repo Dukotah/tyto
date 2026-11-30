@@ -26,12 +26,14 @@ import (
 
 	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/audit"
+	"github.com/dukotah/tyto/internal/consoleapi"
 	"github.com/dukotah/tyto/internal/engagement"
 	"github.com/dukotah/tyto/internal/engine"
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/methodology"
 	"github.com/dukotah/tyto/internal/planner"
 	"github.com/dukotah/tyto/internal/planner/llm"
+	"github.com/dukotah/tyto/internal/readmodel"
 	"github.com/dukotah/tyto/internal/report"
 	"github.com/dukotah/tyto/internal/state"
 	"github.com/dukotah/tyto/internal/sysinfo"
@@ -60,6 +62,11 @@ type console struct {
 	// pending holds approval channels keyed by action ID while a run is paused
 	// awaiting an operator decision (human-in-the-loop mode).
 	pending map[string]chan bool
+	// pendingMeta is the read-side view of the same set: what is waiting and
+	// why, for the versioned console API (/api/v1/approvals). It is bookkeeping
+	// only — the approval itself still travels the pending channel above, and
+	// nothing reads pendingMeta to decide whether an action may run.
+	pendingMeta map[string]readmodel.ApprovalRecord
 	// runCancel cancels the in-progress run (used by /api/stop).
 	runCancel context.CancelFunc
 	// pendingShell holds an arbitrary (non-read-only) shell command the assistant
@@ -214,6 +221,11 @@ func newServeCmd() *cobra.Command {
 			mux.HandleFunc("/api/findings", c.handleFindings)
 			mux.HandleFunc("/api/report", c.handleReport)
 			mux.HandleFunc("/api/audit", c.handleAudit)
+			// The versioned, read-only console API (item J3). It reads the same
+			// projection the MCP read tools answer from (internal/readmodel) and
+			// owns the whole /api/v1 subtree; the legacy /api/* handlers above are
+			// untouched.
+			mux.Handle(consoleapi.Prefix+"/", consoleapi.New(consoleReadSource{c: c}))
 
 			fmt.Fprintf(cmd.OutOrStdout(), "tyto console live → http://%s   (Ctrl-C to stop)\n", addr)
 			return http.ListenAndServe(addr, mux)
@@ -314,8 +326,21 @@ func (c *console) approve(ctx context.Context, a action.Action) (bool, error) {
 	ch := make(chan bool, 1)
 	c.mu.Lock()
 	c.pending[a.ID] = ch
+	if c.pendingMeta == nil {
+		c.pendingMeta = map[string]readmodel.ApprovalRecord{}
+	}
+	c.pendingMeta[a.ID] = readmodel.ApprovalRecord{
+		ID: a.ID, Tool: a.Tool, Target: a.Target, Risk: a.Risk.String(),
+		Category: a.Category, Rationale: a.Rationale,
+		Reason: "action requires operator approval", RequestedAt: time.Now().UTC(),
+	}
 	c.mu.Unlock()
-	defer func() { c.mu.Lock(); delete(c.pending, a.ID); c.mu.Unlock() }()
+	defer func() {
+		c.mu.Lock()
+		delete(c.pending, a.ID)
+		delete(c.pendingMeta, a.ID)
+		c.mu.Unlock()
+	}()
 
 	// Surface the exact command for arbitrary-command tools (kali/shell) so the
 	// operator approves what will ACTUALLY run, not just a rationale.
