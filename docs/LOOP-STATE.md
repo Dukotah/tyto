@@ -45,7 +45,8 @@ _Source: `proving-ground/scorecard.json`, 2026-11-21._
 | --- | --- |
 | **coverage** | **15 / 15 (100%)** — lab solved |
 | **validated** | **15 / 15 (100%)** |
-| **chain_depth** | 3 / 3 (coarse single-host proxy) |
+| **chain_depth_stages** | **1 / 5** (segmented multi-host lab, item I4 — replaces the coarse 3/3 proxy) |
+| **frontier tier** | 1 / 5 found, 1 / 5 proven · **1 / 3 lab hosts reached** |
 | raw findings | ~71 |
 | autonomous recall (ollama) | **unmeasured** — no local model in this env |
 
@@ -80,12 +81,16 @@ _Source: `proving-ground/scorecard.json`, 2026-11-21._
 | **P3** | secretscan reads credential pairs (HTML comments) | +1 (admin creds) | `[x]` **DONE** (14→15) |
 | P4 | Reliable `/backup/` detection (+ kill the flake) | — | `[x]` fixed by WSL runner |
 | **P5** | Stand up autonomy tier (ollama) of the benchmark | unlocks axis 5 | `[ ]` **needs owner** |
-| **P6** | Second multi-host lab for real chain-depth | fixes axis 3 | `[ ]` **needs owner** |
+| **P6** | Second multi-host lab for real chain-depth | fixes axis 3 | `[x]` **done — item I4** |
 
 **NEXT TASK (needs an owner decision — loop paused):**
 - **P5** — measure autonomous planning, not just the arsenal ceiling. Needs a local
   model: install Ollama + pull a model, then `bench.py --planner ollama`. Decision:
   which model / is Ollama available on the loop's machine?
+- **P6 — DONE as item I4.** `lab-multihost.py` (3 hosts, pivot-token boundary) +
+  `answer-key-multihost.json` (5 stage-tagged classes) + a dependency-aware
+  `chain_depth_stages` metric. Measured **1/5**; the coarse proxy is deleted.
+  Historic note on why it was needed:
 - **P6** — the single-host web lab caps `chain_depth` at a coarse 3/3 and can't measure
   recon→foothold→priv-esc→lateral→loot. Needs a second lab host (and an auth/pivot step)
   designed in. Decision: approve building a bigger lab, and its shape.
@@ -95,6 +100,28 @@ _Source: `proving-ground/scorecard.json`, 2026-11-21._
 ## Iteration log (newest first)
 
 _Template per entry: date · task · score before→after · committed? · notes._
+
+- **2026-11-30 · I4 multi-host lab + real chain depth** · chain depth **3/3 (coarse,
+  single-host proxy) → 1/5 (measured)** · frontier **0/0 → 1/5** · committed on
+  `armada/lane-lab` (merged on top of `armada/lane-I1`). Three new things:
+  `proving-ground/lab-multihost.py` (northwind-edge 127.0.0.1:8081 dmz, northwind-app
+  127.0.0.2:8082 and northwind-db 127.0.0.3:8083 internal, with an application-layer
+  pivot-token boundary the internal pair refuses every request without);
+  `answer-key-multihost.json` (5 frontier classes tagged recon → foothold → priv-esc →
+  lateral → loot, plus the real dependency map); and `chain_depth_stages` in `bench.py`,
+  which counts a stage only when it is **proven** and its prerequisites are proven too.
+  The old coarse `chain_depth` function, its gate metric and its stale floor of 3 are
+  **deleted/pruned**. 40 unit tests (was 22).
+  **Honest reading: the number went DOWN and that is the deliverable.** 3/3 was a
+  single-host proxy that credited "one validated critical" as full exploitation depth.
+  The measured 1/5 is the engine proving the `/diag?host=` command-injection foothold
+  (`uid=1001(svc-deploy)`) and stopping: it never read the topology disclosure on
+  `/status`, never escalated the planted `sudo NOPASSWD /usr/bin/tar` misconfig, and
+  reached **1 of 3** lab hosts. Lateral movement (F5) is deliberately not built in this
+  pass, so the lab is a ruler ahead of the engine, which is the right way round.
+  Two false credits were caught and fixed before committing: a bare in-scope IP in a
+  match string credited `recon` off a `No JWT found` finding and off the boundary's own
+  403 body. A test now rejects generic match strings.
 
 - **2026-11-30 · I1 scorecard v2 (retire the solved ruler)** · 15/15 → **regression 15/15
   (frozen) + frontier 0/0** · committed on `armada/lane-I1`. `proving-ground/bench.py`

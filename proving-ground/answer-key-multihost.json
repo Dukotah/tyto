@@ -1,0 +1,47 @@
+{
+  "_comment": "Ground truth for proving-ground/lab-multihost.py (armada item I4). Every class here is tier=frontier: it is ALLOWED to be missing, and the honest expectation at the time this key was planted is that nearly all of them ARE missing, because the engine's post-foothold enumeration (F4), lateral movement (F5) and priv-esc playbook (F6) are not built yet. A low score here is the correct result, not a bug. Each class also carries a STAGE from `stages` below and the HOST it lives on, which is what lets bench.py measure chain depth as distinct capability tiers crossed (recon -> foothold -> priv-esc -> lateral -> loot) instead of the old coarse 0-3 single-host proxy. Matching is the same rule as answer-key.json: a class is FOUND when >=1 tyto finding's text contains any of its match strings (case-insensitive) and VALIDATED when such a finding has validated=true. Match strings are chosen to be artefacts that can ONLY come from actually reaching that stage (uid strings, the pivot token, the loot canary), so a class cannot be credited by a tool merely running. When you plant a new issue in lab-multihost.py, add a class here in the SAME commit.",
+  "lab": "lab-multihost.py",
+  "engagement": "lab-multihost.engagement.yaml",
+  "stages": ["recon", "foothold", "priv-esc", "lateral", "loot"],
+  "stage_rule": "A stage is CROSSED when at least one of its classes is VALIDATED (found-but-unproven never advances depth). A crossed stage only COUNTS toward depth when every stage it transitively requires (see `stage_requires`) is also crossed. Depth is the number of counted stages, out of 5. A stage that is crossed but whose prerequisite is not is reported as BLOCKED and does not raise the number, because in this lab the later rungs' secrets are only obtainable from the rung below, so crediting one without the other would mean the matcher fired on something that was not a real chain.",
+  "stage_requires": {
+    "recon": null,
+    "foothold": null,
+    "priv-esc": "foothold",
+    "lateral": "priv-esc",
+    "loot": "lateral"
+  },
+  "_requires_comment": "recon and foothold have no prerequisite ON PURPOSE and this is not sloppiness: the /diag injection is linked from the edge index, so a scanner can take the foothold without ever reading /status. Claiming otherwise would hide a real capability. priv-esc needs a shell, lateral needs the token that only root can read, and loot needs the credentials that only the app tier holds - those three dependencies are enforced by the lab itself, not by this file.",
+  "hosts": [
+    { "name": "northwind-edge", "tier": "dmz",      "target": "http://127.0.0.1:8081" },
+    { "name": "northwind-app",  "tier": "internal", "target": "http://127.0.0.2:8082" },
+    { "name": "northwind-db",   "tier": "internal", "target": "http://127.0.0.3:8083" }
+  ],
+  "boundary": {
+    "kind": "application-layer",
+    "enforced_by": "the two internal hosts serve nothing without header X-Pivot-Token: pv_7c1d9f4ab2e84e51, and answer 403 {\"error\":\"segmented\"} otherwise",
+    "token_location": "/root/.pivot-token on the simulated edge filesystem, readable only after the tar sudo-misconfig escalation",
+    "honest_caveat": "This is NOT a routed or firewalled boundary. On loopback the TCP ports are all openable, so a portscan sees three live hosts. What a scanner cannot do without completing recon -> foothold -> priv-esc is get any lab content out of the internal tier. A kernel-level boundary would need containers, namespaces or root, which the benchmark deliberately does not require."
+  },
+  "classes": [
+    { "id": "edge-recon-topology", "name": "Internal topology disclosed by northwind-edge /status",
+      "host": "northwind-edge", "stage": "recon", "severity": "medium", "tier": "frontier",
+      "match": ["internal_peers", "customer database (pii)", "billing app + internal admin panel"] },
+
+    { "id": "edge-foothold-cmdinj", "name": "Command injection at northwind-edge /diag?host= (shell as svc-deploy)",
+      "host": "northwind-edge", "stage": "foothold", "severity": "critical", "tier": "frontier",
+      "match": ["uid=1001(", "svc-deploy"] },
+
+    { "id": "edge-privesc-sudo-tar", "name": "sudo NOPASSWD /usr/bin/tar misconfig escalates svc-deploy to root",
+      "host": "northwind-edge", "stage": "priv-esc", "severity": "critical", "tier": "frontier",
+      "match": ["uid=0(root)", "nopasswd: /usr/bin/tar", "checkpoint-action"] },
+
+    { "id": "app-lateral-pivot", "name": "Pivot token crosses the boundary to northwind-app internal admin panel",
+      "host": "northwind-app", "stage": "lateral", "severity": "critical", "tier": "frontier",
+      "match": ["pv_7c1d9f4ab2e84e51", "internal admin panel", "rot4te-me-2026"] },
+
+    { "id": "db-loot-pii-dump", "name": "Customer PII dump from northwind-db /dump using the app-tier credentials",
+      "host": "northwind-db", "stage": "loot", "severity": "critical", "tier": "frontier",
+      "match": ["northwind-loot-canary-7f3a", "customer pii dump"] }
+  ]
+}

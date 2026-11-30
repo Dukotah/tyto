@@ -1,4 +1,4 @@
-# proving-ground — tyto capability benchmark (scorecard v2)
+# proving-ground — tyto capability benchmark (scorecard v3)
 
 The **fitness function** for tyto's capability work. It runs tyto against a known
 vulnerable local app, scores the findings against a fixed answer key, and writes a
@@ -15,17 +15,64 @@ number that every change has to move.
 > * **Frontier tier** — classes that are allowed to be missing. This is the
 >   **progress** number. Reaching one records a floor, so a gain cannot rot later.
 >
-> There are **no frontier classes yet**: planting them is items I4–I7 in
-> `docs/ARMADA-100.md`. Until they exist, the honest frontier score is `0/0` and no
-> capability gain is measurable here.
+> The frontier tier is the **segmented multi-host lab** (item I4, see below). Items
+> I5–I7 widen it further.
+
+## Two labs, two jobs
+
+| Lab | Hosts | Tier | What it answers |
+| --- | --- | --- | --- |
+| `lab-vulnapp.py` | 1 (`127.0.0.1:8080`) | regression, frozen 15/15 | did anything that used to be detected stop being detected? |
+| `lab-multihost.py` | 3 (`127.0.0.1:8081` dmz, `127.0.0.2:8082` + `127.0.0.3:8083` internal) | frontier | how **deep** does a run go — recon → foothold → priv-esc → lateral → loot? |
+
+### The multi-host lab and chain depth  (item I4)
+
+`chain_depth` used to be a coarse 0–3 on one web host: *something found* /
+*something validated* / *something high-severity validated*. It read **3/3** while
+the engine had never left a single HTTP surface. That metric is **deleted**.
+
+`chain_depth_stages` replaces it, measured on the segmented lab:
+
+* each planted class is tagged with a **stage** and the **host** it lives on;
+* a stage is **crossed** only when one of its classes is **proven** (`validated`),
+  never merely found;
+* a crossed stage only **counts** when every stage it transitively requires is
+  crossed too — `answer-key-multihost.json → stage_requires`. `priv-esc` needs the
+  foothold, `lateral` needs the token only root can read, `loot` needs the
+  credentials only the app tier holds. A stage proven without its prerequisite is
+  reported as **blocked** and does not raise the number: on this lab that
+  combination is impossible, so it means a match string fired on something that was
+  never a chain. `recon` and `foothold` have **no** prerequisite on purpose — the
+  injectable endpoint is linked from the edge index, and pretending otherwise would
+  hide real capability;
+* depth is the count of counted stages, out of 5.
+
+**The boundary, stated honestly.** The two internal hosts serve nothing without
+`X-Pivot-Token`, whose value sits at `/root/.pivot-token` on the edge host's
+*simulated* filesystem and is only readable after the planted `sudo NOPASSWD
+/usr/bin/tar` escalation. Without it they answer `403 {"error":"segmented"}`. This is
+an **application-layer** boundary, not a routed or firewalled one: on loopback a
+portscan still sees three live hosts. A kernel-level boundary would need containers,
+namespaces or root, which this benchmark deliberately does not require. Nothing is
+really executed either — the edge "shell" is a dictionary of canned outputs, no
+subprocess, no filesystem access.
+
+**Current reading: depth 1/5, 1/3 hosts reached.** The engine proves the
+command-injection foothold and stops. Lateral movement (F5), post-foothold
+enumeration (F4) and the priv-esc playbook (F6) are not built, so a low number here
+is the correct result, not a broken instrument. F7 still owes the version of this
+metric sourced from the capability ledger rather than the answer key.
 
 ## Files
 
 | File | Role |
 | --- | --- |
-| `lab-vulnapp.py` | The target. A deliberately vulnerable app, **127.0.0.1:8080 only**, with a fixed planted vuln set. |
-| `answer-key.json` | Ground truth: each planted class, its `tier` (`regression` \| `frontier`), and the strings that credit it as found. |
-| `lab-northwind.engagement.yaml` | Self-attested, localhost-scoped engagement the run uses. |
+| `lab-vulnapp.py` | The regression target. A deliberately vulnerable app, **127.0.0.1:8080 only**, with a fixed planted vuln set. |
+| `answer-key.json` | Ground truth for it: each planted class, its `tier` (`regression` \| `frontier`), and the strings that credit it as found. |
+| `lab-northwind.engagement.yaml` | Self-attested, localhost-scoped engagement the regression run uses. |
+| `lab-multihost.py` | The frontier target (item I4). Three hosts inside **127.0.0.0/8**, internal tier behind a pivot-token boundary. |
+| `answer-key-multihost.json` | Ground truth for it: 5 frontier classes with `stage`, `host` and `stage_requires`. |
+| `lab-multihost.engagement.yaml` | Self-attested engagement scoped to the three loopback hosts. |
 | `bench.py` | The scorer: builds tyto, starts the lab, runs it, scores per axis/tier, enforces the gate. |
 | `test_bench.py` | Unit tests for the scoring + gate logic (pure, no build/lab/network). |
 | `baseline.json` | Recorded **floors** per driver. Only ever raised. The gate compares against these. |
@@ -36,7 +83,8 @@ number that every change has to move.
 ## Run it
 
 ```bash
-python proving-ground/bench.py                 # deterministic baseline (scripted driver, no model)
+python proving-ground/bench.py                 # both labs, deterministic (scripted driver, no model)
+python proving-ground/bench.py --no-multihost  # regression tier only; chain depth reported unmeasured
 python proving-ground/bench.py --driver ollama --model llama3.1   # autonomy tier (needs a local model)
 python proving-ground/bench.py --update-baseline # raise this driver's floors after a real gain
 python3 -m unittest discover -s proving-ground -p 'test_*.py'     # test the instrument itself

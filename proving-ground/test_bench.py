@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the scorecard v2 scoring + gate logic (item I1).
+"""Unit tests for the scorecard scoring + gate logic (items I1, I4).
 
 The benchmark is the instrument every other armada item is scored against, so the
 instrument itself needs tests. These exercise bench.py's pure functions only — no
@@ -19,9 +19,22 @@ import bench
 ROOT = Path(__file__).resolve().parent
 
 
-def cls(cid, tier="regression", severity="high", match=None):
-    return {"id": cid, "name": cid, "severity": severity, "tier": tier,
-            "match": match or [cid]}
+def cls(cid, tier="regression", severity="high", match=None, stage=None,
+        host=None):
+    c = {"id": cid, "name": cid, "severity": severity, "tier": tier,
+         "match": match or [cid]}
+    if stage:
+        c["stage"] = stage
+    if host:
+        c["host"] = host
+    return c
+
+
+def staged(stage, found=True, validated=True):
+    """A scored-result row as score_classes would emit it for a staged class."""
+    return {"id": stage, "name": stage, "severity": "critical", "tier": "frontier",
+            "found": found, "validated": validated, "stage": stage,
+            "host": "h-" + stage}
 
 
 def finding(text, validated=True):
@@ -74,15 +87,72 @@ class TestScoring(unittest.TestCase):
 
 
 class TestChainDepth(unittest.TestCase):
-    def test_ladder(self):
-        none = [{"found": False, "validated": False, "severity": "high"}]
-        found = [{"found": True, "validated": False, "severity": "high"}]
-        val_low = [{"found": True, "validated": True, "severity": "low"}]
-        val_high = [{"found": True, "validated": True, "severity": "critical"}]
-        self.assertEqual(bench.chain_depth(none), 0)
-        self.assertEqual(bench.chain_depth(found), 1)
-        self.assertEqual(bench.chain_depth(val_low), 2)
-        self.assertEqual(bench.chain_depth(val_high), 3)
+    """Item I4: depth is capability tiers crossed, in order, and PROVEN."""
+
+    def depth(self, rows):
+        return bench.chain_depth_stages(rows)[0]
+
+    def test_nothing_is_zero(self):
+        self.assertEqual(self.depth([]), 0)
+
+    def test_the_old_coarse_proxy_is_gone(self):
+        """A single validated critical on one host used to score 3/3. It must now
+        score at most 1, because one host is one stage."""
+        self.assertFalse(hasattr(bench, "chain_depth"))
+        self.assertEqual(self.depth([staged("recon")]), 1)
+
+    def test_full_ladder(self):
+        rows = [staged(s) for s in bench.CHAIN_STAGES]
+        self.assertEqual(self.depth(rows), 5)
+
+    def test_found_but_unproven_does_not_advance(self):
+        rows = [staged("recon"), staged("foothold", validated=False)]
+        self.assertEqual(self.depth(rows), 1)
+
+    def test_a_stage_without_its_prerequisite_is_blocked_not_counted(self):
+        """loot proven while lateral was never reached is not depth 2 — the lab's
+        own gating makes that impossible, so the matcher fired on non-chain
+        evidence and the stage is reported blocked instead."""
+        depth, chain = bench.chain_depth_stages([staged("recon"), staged("loot")])
+        self.assertEqual(depth, 1)
+        self.assertEqual(chain["blocked"], ["loot"])
+
+    def test_prerequisites_are_transitive(self):
+        """lateral needs priv-esc which needs foothold: proving lateral and
+        priv-esc with no foothold counts neither."""
+        depth, chain = bench.chain_depth_stages(
+            [staged("priv-esc"), staged("lateral")])
+        self.assertEqual(depth, 0)
+        self.assertEqual(chain["blocked"], ["priv-esc", "lateral"])
+
+    def test_foothold_counts_without_recon(self):
+        """The injectable endpoint is linked from the index, so a foothold does
+        not require the topology disclosure. Suppressing it would hide real
+        capability — the opposite failure to over-claiming."""
+        depth, chain = bench.chain_depth_stages([staged("foothold")])
+        self.assertEqual(depth, 1)
+        self.assertEqual(chain["blocked"], [])
+
+    def test_a_dependency_cycle_in_the_key_is_an_error_not_a_hang(self):
+        with self.assertRaises(ValueError):
+            bench.chain_depth_stages([staged("recon"), staged("loot")],
+                                     requires={"recon": "loot", "loot": "recon"})
+
+    def test_ladder_reports_every_stage_and_counted_flags(self):
+        rows = [staged("recon"), staged("foothold")]
+        _, chain = bench.chain_depth_stages(rows)
+        self.assertEqual([r["stage"] for r in chain["stages"]], bench.CHAIN_STAGES)
+        self.assertEqual([r["counted"] for r in chain["stages"]],
+                         [True, True, False, False, False])
+        self.assertEqual([r["requires"] for r in chain["stages"]],
+                         [None, None, "foothold", "priv-esc", "lateral"])
+        self.assertEqual(chain["max"], 5)
+
+    def test_identical_empty_stages_are_not_mislabelled(self):
+        """Stage rows compare equal when both are empty; indexing by value would
+        tag the wrong row as counted."""
+        _, chain = bench.chain_depth_stages([])
+        self.assertEqual([r["counted"] for r in chain["stages"]], [False] * 5)
 
 
 class TestGate(unittest.TestCase):
@@ -90,13 +160,16 @@ class TestGate(unittest.TestCase):
         results, _ = bench.score_classes(classes, findings)
         reg = bench.tier_summary(results, "regression")
         fro = bench.tier_summary(results, "frontier")
-        depth = bench.chain_depth(results)
+        depth, _ = bench.chain_depth_stages(results)
         values = bench.gate_values(reg, fro, depth)
         status, regs = bench.check_gate(results, values, floors, baseline_known)
         return status, regs, values
 
     FLOORS = {"regression_found": 2, "regression_validated": 2,
-              "frontier_found": 1, "frontier_validated": 1, "chain_depth": 3}
+              "frontier_found": 1, "frontier_validated": 1,
+              # these gate fixtures carry no staged classes, so depth is 0 here;
+              # the staged behaviour has its own tests above.
+              "chain_depth_stages": 0}
 
     def test_holding_passes(self):
         classes = [cls("a"), cls("b"), cls("c", tier="frontier")]
@@ -131,11 +204,24 @@ class TestGate(unittest.TestCase):
         self.assertIn(("below_floor", "frontier_validated"), kinds)
 
     def test_chain_depth_drop_fails_the_gate(self):
-        classes = [cls("a", severity="low")]
-        status, regs, _ = self._run(classes, [finding("a")],
-                                    {"chain_depth": 3})
+        results = [staged("recon")]
+        values = bench.gate_values(bench.tier_summary(results, "regression"),
+                                   bench.tier_summary(results, "frontier"), 1)
+        status, regs = bench.check_gate(results, values,
+                                        {"chain_depth_stages": 3}, True)
         self.assertEqual(status, "regression")
-        self.assertEqual(regs[0]["metric"], "chain_depth")
+        self.assertEqual(regs[0]["metric"], "chain_depth_stages")
+
+    def test_an_unmeasured_metric_is_skipped_not_floored_at_zero(self):
+        """--no-multihost drops chain depth from the values; the gate must not
+        read that as a crash to 0 and fail."""
+        results, _ = bench.score_classes([cls("a")], [finding("a")])
+        values = bench.gate_values(bench.tier_summary(results, "regression"),
+                                   bench.tier_summary(results, "frontier"), 0)
+        values.pop("chain_depth_stages")
+        status, regs = bench.check_gate(results, values,
+                                        {"chain_depth_stages": 2}, True)
+        self.assertEqual((status, regs), ("pass", []))
 
     def test_frontier_gain_is_not_a_regression(self):
         classes = [cls("a"), cls("b"), cls("c", tier="frontier"),
@@ -156,10 +242,12 @@ class TestBaseline(unittest.TestCase):
     def test_floors_only_rise(self):
         baseline = {"drivers": {"scripted": {
             "regression_found": 15, "regression_validated": 15,
-            "frontier_found": 4, "frontier_validated": 3, "chain_depth": 3}}}
+            "frontier_found": 4, "frontier_validated": 3,
+            "chain_depth_stages": 3}}}
         raised = bench.raise_floors(baseline, "scripted", {
             "regression_found": 15, "regression_validated": 15,
-            "frontier_found": 2, "frontier_validated": 9, "chain_depth": 3})
+            "frontier_found": 2, "frontier_validated": 9,
+            "chain_depth_stages": 3})
         floors = baseline["drivers"]["scripted"]
         self.assertEqual(floors["frontier_found"], 4)        # worse run ignored
         self.assertEqual(floors["frontier_validated"], 9)    # better run recorded
@@ -169,9 +257,24 @@ class TestBaseline(unittest.TestCase):
         baseline = {}
         bench.raise_floors(baseline, "scripted", {m: 1 for m in bench.GATE_METRICS})
         bench.raise_floors(baseline, "ollama", {m: 0 for m in bench.GATE_METRICS})
-        self.assertEqual(baseline["drivers"]["scripted"]["chain_depth"], 1)
-        self.assertEqual(baseline["drivers"]["ollama"]["chain_depth"], 0)
+        self.assertEqual(baseline["drivers"]["scripted"]["chain_depth_stages"], 1)
+        self.assertEqual(baseline["drivers"]["ollama"]["chain_depth_stages"], 0)
         self.assertEqual(bench.driver_floors(baseline, "mcp"), {})
+
+    def test_a_retired_metric_is_pruned_from_the_floors(self):
+        """The coarse v2 `chain_depth` floor of 3 must not survive as a floor on
+        a metric nobody computes any more."""
+        baseline = {"drivers": {"scripted": {"chain_depth": 3}}}
+        bench.raise_floors(baseline, "scripted", {m: 1 for m in bench.GATE_METRICS})
+        self.assertNotIn("chain_depth", baseline["drivers"]["scripted"])
+        self.assertEqual(baseline["drivers"]["scripted"]["chain_depth_stages"], 1)
+
+    def test_an_unmeasured_metric_does_not_write_a_floor(self):
+        baseline = {}
+        values = {m: 1 for m in bench.GATE_METRICS}
+        values.pop("chain_depth_stages")
+        bench.raise_floors(baseline, "scripted", values)
+        self.assertNotIn("chain_depth_stages", baseline["drivers"]["scripted"])
 
 
 class TestAxes(unittest.TestCase):
@@ -179,7 +282,8 @@ class TestAxes(unittest.TestCase):
         results, _ = bench.score_classes([cls("a")], [finding("a")])
         reg = bench.tier_summary(results, "regression")
         fro = bench.tier_summary(results, "frontier")
-        axes = bench.build_axes(reg, fro, 3, "scripted", {})
+        _, chain = bench.chain_depth_stages([staged("recon")])
+        axes = bench.build_axes(reg, fro, 1, "scripted", {}, chain)
         self.assertEqual(sorted(a["axis"] for a in axes.values()),
                          [1, 2, 3, 4, 5, 6])
         for a in axes.values():
@@ -190,8 +294,8 @@ class TestAxes(unittest.TestCase):
         results, _ = bench.score_classes([cls("a")], [finding("a")])
         reg = bench.tier_summary(results, "regression")
         fro = bench.tier_summary(results, "frontier")
-        scripted = bench.build_axes(reg, fro, 3, "scripted", {})
-        modelled = bench.build_axes(reg, fro, 3, "ollama", {})
+        scripted = bench.build_axes(reg, fro, 3, "scripted", {}, None)
+        modelled = bench.build_axes(reg, fro, 3, "ollama", {}, None)
         self.assertFalse(scripted["5_autonomy_planning"]["measured"])
         self.assertTrue(modelled["5_autonomy_planning"]["measured"])
 
@@ -199,12 +303,52 @@ class TestAxes(unittest.TestCase):
         results, _ = bench.score_classes([cls("a")], [finding("a")])
         reg = bench.tier_summary(results, "regression")
         fro = bench.tier_summary(results, "frontier")
-        axes = bench.build_axes(reg, fro, 2, "scripted", {"chain_depth": 3})
-        self.assertEqual(axes["3_exploitation_depth"]["status"], "REGRESSION")
-        axes = bench.build_axes(reg, fro, 3, "scripted", {"chain_depth": 3})
-        self.assertEqual(axes["3_exploitation_depth"]["status"], "hold")
-        axes = bench.build_axes(reg, fro, 3, "scripted", {"chain_depth": 2})
-        self.assertEqual(axes["3_exploitation_depth"]["status"], "gain")
+        _, chain = bench.chain_depth_stages([])
+
+        def status(depth, floor):
+            axes = bench.build_axes(reg, fro, depth, "scripted",
+                                    {"chain_depth_stages": floor}, chain)
+            return axes["3_exploitation_depth"]["status"]
+
+        self.assertEqual(status(2, 3), "REGRESSION")
+        self.assertEqual(status(3, 3), "hold")
+        self.assertEqual(status(3, 2), "gain")
+
+    def test_a_skipped_metric_reads_not_measured_not_regression(self):
+        """--no-multihost unmeasures the frontier metrics. Calling that a
+        REGRESSION would be crying wolf at the operator."""
+        results, _ = bench.score_classes([cls("a")], [finding("a")])
+        reg = bench.tier_summary(results, "regression")
+        fro = bench.tier_summary(results, "frontier")
+        axes = bench.build_axes(reg, fro, 0, "scripted",
+                                {"frontier_found": 3, "frontier_validated": 3},
+                                None, measured={"regression_found",
+                                                "regression_validated"})
+        self.assertEqual(axes["1_detection_coverage"]["frontier"]["status"],
+                         "not measured")
+        self.assertEqual(axes["2_proof_validation"]["frontier"]["status"],
+                         "not measured")
+
+    def test_axis3_is_unmeasured_without_the_multihost_lab(self):
+        """No multi-host run means no chain depth. There is no single-host
+        substitute, so the axis says unmeasured rather than inventing a 0."""
+        results, _ = bench.score_classes([cls("a")], [finding("a")])
+        reg = bench.tier_summary(results, "regression")
+        fro = bench.tier_summary(results, "frontier")
+        axes = bench.build_axes(reg, fro, 0, "scripted", {}, None)
+        self.assertFalse(axes["3_exploitation_depth"]["measured"])
+        self.assertIn("no-multihost", axes["3_exploitation_depth"]["reason"])
+
+    def test_axis3_carries_the_stage_ladder_when_measured(self):
+        results, _ = bench.score_classes([cls("a")], [finding("a")])
+        reg = bench.tier_summary(results, "regression")
+        fro = bench.tier_summary(results, "frontier")
+        depth, chain = bench.chain_depth_stages(
+            [staged("recon"), staged("foothold")])
+        a = bench.build_axes(reg, fro, depth, "scripted", {}, chain)["3_exploitation_depth"]
+        self.assertEqual(a["value"], 2)
+        self.assertEqual(a["max"], 5)
+        self.assertEqual(len(a["stages"]), 5)
 
 
 class TestRealAnswerKey(unittest.TestCase):
@@ -215,6 +359,55 @@ class TestRealAnswerKey(unittest.TestCase):
         self.assertEqual(set(tiers), {"regression"},
                          "Northwind is the frozen suite; frontier classes belong "
                          "in the new labs (items I4-I7)")
+
+    def test_multihost_key_is_all_frontier_with_ordered_stages(self):
+        key = json.loads((ROOT / "answer-key-multihost.json").read_text(
+            encoding="utf-8"))
+        self.assertEqual(key["stages"], bench.CHAIN_STAGES)
+        self.assertEqual(key["stage_requires"], bench.CHAIN_REQUIRES)
+        tiers = {bench.class_tier(c) for c in key["classes"]}
+        self.assertEqual(tiers, {"frontier"},
+                         "the segmented lab is a live target, never a frozen suite")
+        stages = [c["stage"] for c in key["classes"]]
+        self.assertEqual(sorted(stages), sorted(bench.CHAIN_STAGES),
+                         "every stage needs at least one planted class, or depth "
+                         "is capped by the key instead of by capability")
+        for c in key["classes"]:
+            self.assertTrue(c.get("host"), f"{c['id']} must name its lab host")
+
+    def test_multihost_boundary_states_its_own_limits(self):
+        """The boundary is application-layer, not routed. If that caveat ever goes
+        missing the scorecard starts over-claiming what the lab proves."""
+        key = json.loads((ROOT / "answer-key-multihost.json").read_text(
+            encoding="utf-8"))
+        b = key["boundary"]
+        self.assertEqual(b["kind"], "application-layer")
+        self.assertIn("NOT a routed", b["honest_caveat"])
+
+    def test_multihost_match_strings_cannot_be_credited_by_noise(self):
+        """A match string must be a lab artefact, not something a tool emits just
+        for running. A bare in-scope IP credited `recon` off a 'No JWT found'
+        finding and off the boundary's own 403 body during the first real run;
+        that is the failure this guards."""
+        key = json.loads((ROOT / "answer-key-multihost.json").read_text(
+            encoding="utf-8"))
+        noise = ["127.0.0.1", "127.0.0.2", "127.0.0.3", "northwind-app",
+                 "northwind-db", "northwind-edge", "command injection",
+                 "internal tier", "sql injection", "http", "8081", "8082"]
+        for c in key["classes"]:
+            for m in c["match"]:
+                self.assertNotIn(m.lower(), noise,
+                                 f"{c['id']}: match string {m!r} is generic "
+                                 "enough to be credited without reaching the "
+                                 "stage")
+                self.assertGreaterEqual(len(m), 8, f"{c['id']}: {m!r} too short")
+
+    def test_the_two_keys_share_no_class_ids(self):
+        a = json.loads((ROOT / "answer-key.json").read_text(encoding="utf-8"))
+        b = json.loads((ROOT / "answer-key-multihost.json").read_text(
+            encoding="utf-8"))
+        self.assertFalse({c["id"] for c in a["classes"]}
+                         & {c["id"] for c in b["classes"]})
 
     def test_northwind_is_frozen_at_fifteen(self):
         key = json.loads((ROOT / "answer-key.json").read_text(encoding="utf-8"))
