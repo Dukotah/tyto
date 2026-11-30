@@ -18,10 +18,10 @@ toward measurement.
 
 | Axis | Measured by | Today |
 | --- | --- | --- |
-| **1. Detection coverage** | benchmark `coverage`, per tier | regression **15/15 — frozen, not progress**; frontier **0/0 (no classes planted)** |
-| **2. Proof / validation** | benchmark `validated`, per tier (no false-positive credit) | regression **15/15 — frozen**; frontier **0/0** |
-| **3. Exploitation depth** | benchmark `chain_depth` 0–3 | **3/3** (single-host proxy — weak) |
-| **4. Surface breadth** | arsenal inventory vs attack-surface map | web-deep; cloud/AD/k8s thin |
+| **1. Detection coverage** | benchmark `coverage`, per tier | regression **15/15 — frozen, not progress**; frontier **1/5** (segmented lab) |
+| **2. Proof / validation** | benchmark `validated`, per tier (no false-positive credit) | regression **15/15 — frozen**; frontier **1/5** |
+| **3. Exploitation depth** | benchmark `chain_depth_stages` 0–5, on the segmented multi-host lab | **1/5** — foothold only. The coarse 3/3 single-host proxy is **deleted** (item I4) |
+| **4. Surface breadth** | arsenal inventory vs attack-surface map | web-deep; cloud/AD/k8s thin. **1/3 lab hosts reached** |
 | **5. Autonomy / planning** | benchmark under `--planner ollama` | **unmeasured** (no local model here) |
 | **6. Safety & governance** | design review | **ahead of field** (not the gap) |
 
@@ -30,7 +30,14 @@ timestamped), floors in `proving-ground/baseline.json`, history in
 `proving-ground/trend.jsonl`. **The Northwind lab is frozen as a regression suite**
 (item I1): holding 15/15 is the requirement, not an achievement, and a loss fails the
 benchmark gate with exit 1. The only legitimate progress number is the *frontier* tier,
-which is empty until items I4–I7 plant classes in it. The benchmark is the arsenal
+which is now the **segmented multi-host lab** (item I4): `lab-multihost.py`, three
+hosts on 127.0.0.0/8 with an internal tier behind a pivot-token boundary, and five
+planted classes tagged recon → foothold → priv-esc → lateral → loot. Axis 3 is
+measured there and reads **1/5**: the engine proves the command-injection foothold
+and goes no further, because post-foothold enumeration (F4), pivot (F5) and the
+priv-esc playbook (F6) do not exist yet. That drop from a reported 3/3 to a measured
+1/5 is **not a regression — it is the first honest reading of the axis.** Items
+I5–I7 widen the frontier further. The benchmark is the arsenal
 *ceiling* (what a complete deterministic sweep detects); autonomy adds the question of
 whether a model *chooses* to run the right tools.
 
@@ -100,10 +107,12 @@ is unmeasured. Make the benchmark run under a local Ollama model (or an MCP-driv
 pass) and record a second scorecard, so planning quality becomes a tracked number, not
 a guess. Where: `proving-ground/bench.py` (+ env setup docs).
 
-### P6 — Grow the lab toward real chain-depth  `[ ]`
-**Fixes axis 3.** The single-host web lab caps `chain_depth` at a coarse 3/3. Add a
-second lab host and a privilege/lateral step so depth measures recon→foothold→
-priv-esc→lateral→loot for real. Where: `proving-ground/` (new lab targets + answer key).
+### P6 — Grow the lab toward real chain-depth  `[x]` done as item I4
+**Fixed axis 3.** Shipped as `proving-ground/lab-multihost.py` +
+`answer-key-multihost.json` + a dependency-aware `chain_depth_stages` metric: three
+hosts, an application-layer network boundary, a foothold host and a lateral target.
+Measured depth **1/5**. The engine side (F4/F5/F6) is still unbuilt, which is exactly
+what the number now says.
 
 ---
 

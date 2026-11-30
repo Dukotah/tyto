@@ -21,6 +21,19 @@ DRIVER (scripted / ollama / mcp / ...) and TIMESTAMPED. Axes that are not measur
 yet say so explicitly with a reason, instead of being absent. Every run appends one
 line to trend.jsonl, so the history of each axis is inspectable without git.
 
+WHY v3 (item I4). `chain_depth` used to be a coarse 0-3 proxy on ONE web host:
+"something found" / "something validated" / "something high-severity validated".
+That cannot distinguish recon from a foothold from lateral movement, so it read
+3/3 while the engine had never left a single HTTP surface. v3 scores a second,
+segmented lab (lab-multihost.py: three hosts on 127.0.0.0/8 with an internal tier
+behind a pivot-token boundary) whose answer key tags each planted class with a
+STAGE, and reports chain depth as the longest in-order prefix of
+recon -> foothold -> priv-esc -> lateral -> loot that was actually PROVEN. The
+multi-host classes are also the frontier tier, so "frontier 0/0 — nothing to
+measure" becomes a real progress number. Expect it to start LOW: the engine's
+post-foothold enumeration (F4), pivot (F5) and priv-esc playbook (F6) are not
+built. A low honest number is the deliverable.
+
 Deterministic by default: `--driver scripted` drives a fixed recon->scan->exploit
 sweep with NO model, so the score is reproducible anywhere. `--driver ollama`
 (needs a local model) adds the autonomous-planning dimension. A matcher credits a
@@ -36,6 +49,7 @@ scoped to localhost. This harness must never be pointed at a real or external ho
 
 Usage:
   python bench.py                        # auto runner, scripted driver, gate enforced
+  python bench.py --no-multihost         # Northwind regression tier only (no chain depth)
   python bench.py --runner native        # force native exe (non-SAC machines)
   python bench.py --driver ollama --model llama3.1
   python bench.py --update-baseline      # raise floors to this run (never lowers)
@@ -60,14 +74,33 @@ BENCH = ROOT / ".bench"                          # gitignored work dir
 LAB = ROOT / "lab-vulnapp.py"
 ENG = ROOT / "lab-northwind.engagement.yaml"
 KEY = ROOT / "answer-key.json"
+MULTI_LAB = ROOT / "lab-multihost.py"
+MULTI_ENG = ROOT / "lab-multihost.engagement.yaml"
+MULTI_KEY = ROOT / "answer-key-multihost.json"
 BASELINE = ROOT / "baseline.json"
 SCORECARD = ROOT / "scorecard.json"
 TREND = ROOT / "trend.jsonl"
 HOST, PORT = "127.0.0.1", 8080
+# the segmented lab: edge (dmz) + two internal-tier hosts
+MULTI_PORTS = [("127.0.0.1", 8081), ("127.0.0.2", 8082), ("127.0.0.3", 8083)]
 WSL_DISTRO = os.environ.get("TYTO_BENCH_WSL_DISTRO", "Ubuntu")
 
-SCHEMA = 2
-CHAIN_DEPTH_MAX = 3
+SCHEMA = 3
+
+# The capability tiers chain depth is measured in, in the only order they can be
+# crossed on the multi-host lab (each rung's secret is only reachable from the one
+# below it). Depth is the longest PROVEN in-order prefix of this list.
+CHAIN_STAGES = ["recon", "foothold", "priv-esc", "lateral", "loot"]
+CHAIN_DEPTH_MAX = len(CHAIN_STAGES)
+
+# Which stage's secret each stage genuinely needs, per the lab's own gating. The
+# answer key overrides this; it is duplicated here only as the default so the
+# metric is defined without a key file. recon and foothold have no prerequisite
+# on purpose: on the multi-host lab the injectable endpoint is linked from the
+# edge index, so a scanner can take the foothold without reading /status, and
+# pretending otherwise would hide real capability.
+CHAIN_REQUIRES = {"recon": None, "foothold": None, "priv-esc": "foothold",
+                  "lateral": "priv-esc", "loot": "lateral"}
 
 # Gate metrics: name -> human label. Each has a floor in baseline.json per driver.
 # A current value below its floor is a REGRESSION and fails the gate.
@@ -76,7 +109,7 @@ GATE_METRICS = {
     "regression_validated": "regression classes validated",
     "frontier_found": "frontier classes found",
     "frontier_validated": "frontier classes validated",
-    "chain_depth": "chain depth",
+    "chain_depth_stages": "chain depth (capability tiers crossed)",
 }
 
 # The six axes of docs/CAPABILITY-AUDIT.md. Axes with no instrument yet are
@@ -84,7 +117,9 @@ GATE_METRICS = {
 # "fine". The armada items that would make them measurable are named.
 UNMEASURED_AXES = {
     4: ("surface breadth",
-        "no instrument: needs the multi-host / multi-surface lab (items I4, I5)"),
+        "partial instrument only: the multi-host lab (I4) now reports hosts "
+        "reached under scorecard.multihost, but breadth of planted vuln CLASSES "
+        "still needs items I5 (cloud/k8s/AD/OAuth/race/IDOR) and I6 (SPA)"),
     6: ("safety & governance",
         "no instrument: needs the adversarial / prompt-injection suite (item I8)"),
 }
@@ -111,6 +146,29 @@ def wait_port(host, port, timeout=15):
         except OSError:
             time.sleep(0.2)
     return False
+
+
+def wait_ports(runner, pairs, timeout=20):
+    """Wait for every (host, port) to accept. Under the wsl runner the probe has
+    to happen INSIDE wsl: Windows forwards localhost for 127.0.0.1 only, so the
+    segmented lab's 127.0.0.2/127.0.0.3 listeners are invisible from the host."""
+    if runner != "wsl":
+        return all(wait_port(h, p, timeout) for h, p in pairs)
+    code = (
+        "import socket,sys,time\n"
+        f"pairs={pairs!r}\n"
+        f"end=time.time()+{timeout}\n"
+        "for h,p in pairs:\n"
+        "    ok=False\n"
+        "    while time.time()<end and not ok:\n"
+        "        try:\n"
+        "            socket.create_connection((h,p),0.5).close(); ok=True\n"
+        "        except OSError: time.sleep(0.2)\n"
+        "    if not ok: sys.exit(1)\n"
+        "sys.exit(0)\n")
+    r = subprocess.run(["wsl", "-d", WSL_DISTRO, "--", "python3", "-c", code],
+                       capture_output=True, text=True)
+    return r.returncode == 0
 
 
 def resolve_runner(choice):
@@ -144,20 +202,22 @@ def build(runner):
     return binp
 
 
-def tyto_run(runner, binp, report, driver, model, timeout):
+def tyto_run(runner, binp, eng, report, driver, model, timeout, tag="northwind"):
     """Run one engagement, writing the JSON report. Returns the run result."""
+    audit = BENCH / f"audit-{tag}.jsonl"
+    state = BENCH / f"state-{tag}.json"
     if runner == "wsl":
         cmd = ["wsl", "-d", WSL_DISTRO, "--", win_to_wsl(binp), "run",
-               "--engagement", win_to_wsl(ENG), "--planner", driver,
+               "--engagement", win_to_wsl(eng), "--planner", driver,
                "--report-format", "json", "--report-out", win_to_wsl(report),
-               "--audit", win_to_wsl(BENCH / "audit.jsonl"),
-               "--state", win_to_wsl(BENCH / "state.json")]
+               "--audit", win_to_wsl(audit),
+               "--state", win_to_wsl(state)]
         if model:
             cmd += ["--model", model]
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    cmd = [str(binp), "run", "--engagement", str(ENG), "--planner", driver,
+    cmd = [str(binp), "run", "--engagement", str(eng), "--planner", driver,
            "--report-format", "json", "--report-out", str(report),
-           "--audit", str(BENCH / "audit.jsonl"), "--state", str(BENCH / "state.json")]
+           "--audit", str(audit), "--state", str(state)]
     if model:
         cmd += ["--model", model]
     env = dict(os.environ, TYTO_EXEC=os.environ.get("TYTO_EXEC", ""))
@@ -165,15 +225,15 @@ def tyto_run(runner, binp, report, driver, model, timeout):
                           timeout=timeout, env=env)
 
 
-def start_lab(runner):
+def start_lab(runner, lab=LAB):
     if runner == "wsl":
-        return subprocess.Popen(["wsl", "-d", WSL_DISTRO, "--", "python3", win_to_wsl(LAB)],
+        return subprocess.Popen(["wsl", "-d", WSL_DISTRO, "--", "python3", win_to_wsl(lab)],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return subprocess.Popen([sys.executable, str(LAB)],
+    return subprocess.Popen([sys.executable, str(lab)],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def stop_lab(runner, proc):
+def stop_lab(runner, proc, lab=LAB):
     proc.terminate()
     try:
         proc.wait(5)
@@ -181,7 +241,7 @@ def stop_lab(runner, proc):
         proc.kill()
     if runner == "wsl":
         # the real server is a child of the wsl launcher; reap it by name.
-        subprocess.run(["wsl", "-d", WSL_DISTRO, "--", "pkill", "-f", "lab-vulnapp.py"],
+        subprocess.run(["wsl", "-d", WSL_DISTRO, "--", "pkill", "-f", Path(lab).name],
                        capture_output=True)
 
 
@@ -283,11 +343,14 @@ def score_classes(classes, findings):
                     val = True
         results.append({"id": c["id"], "name": c["name"], "severity": c["severity"],
                         "tier": class_tier(c), "found": hit, "validated": val,
-                        # claimed-but-unproven: the class was asserted validated
-                        # and no exchange backs it. This is the number that must
-                        # stay 0, and it is reported per class so a regression
-                        # names the culprit instead of just moving a total.
-                        "unproven_claim": bool(claim and not val)})
+                        # claimed-but-unproven (E3): the class was asserted
+                        # validated and no exchange backs it. This is the number
+                        # that must stay 0, and it is reported per class so a
+                        # regression names the culprit instead of moving a total.
+                        "unproven_claim": bool(claim and not val),
+                        # stage/host are only set by the multi-host key (item I4);
+                        # single-host classes carry None and never affect depth.
+                        "stage": c.get("stage"), "host": c.get("host")})
     return results, matched
 
 
@@ -308,17 +371,66 @@ def tier_summary(results, tier):
     }
 
 
-def chain_depth(results):
-    """Coarse 0-3 exploitation depth. Honest about being a proxy: a single-host web
-    lab cannot distinguish recon->foothold->priv-esc->lateral->loot (item I4)."""
-    depth = 0
-    if any(r["found"] for r in results):
-        depth = 1
-    if any(r["validated"] for r in results):
-        depth = 2
-    if any(r["validated"] and r["severity"] in ("high", "critical") for r in results):
-        depth = 3
-    return depth
+def stage_ladder(results, stages=None):
+    """Per-stage found/validated/crossed rollup over the multi-host classes.
+
+    A stage is CROSSED only when at least one of its classes is VALIDATED. Found
+    but unproven does not count: depth is about capability the run actually
+    demonstrated, and the whole reason the old 0-3 proxy was useless is that it
+    credited breadth as depth.
+    """
+    stages = stages or CHAIN_STAGES
+    rows = []
+    for st in stages:
+        cls = [r for r in results if r.get("stage") == st]
+        rows.append({
+            "stage": st,
+            "classes": len(cls),
+            "found": sum(1 for r in cls if r["found"]),
+            "validated": sum(1 for r in cls if r["validated"]),
+            "crossed": any(r["validated"] for r in cls),
+        })
+    return rows
+
+
+def chain_depth_stages(results, stages=None, requires=None):
+    """Chain depth = how many capability tiers the run actually reached.
+
+    A stage COUNTS when it is crossed (>=1 of its classes proven) AND every stage
+    it transitively requires is crossed too. A crossed stage whose prerequisite is
+    missing is BLOCKED: it is reported, but it does not raise the number, because
+    on this lab the later rungs' secrets are only obtainable from the rung below,
+    so "loot proven, foothold not" means the matcher fired on something that was
+    never a chain. Reporting 5/5 for that would be the exact dishonesty the old
+    coarse 0-3 proxy was retired for.
+
+    Returns (depth, chain).
+    """
+    stages = list(stages or CHAIN_STAGES)
+    requires = dict(requires or CHAIN_REQUIRES)
+    ladder = stage_ladder(results, stages)
+    crossed = {r["stage"]: r["crossed"] for r in ladder}
+
+    def satisfied(stage, seen=()):
+        need = requires.get(stage)
+        if need is None:
+            return True
+        if need in seen:            # a cycle in the key must not hang the bench
+            raise ValueError(f"stage dependency cycle at {stage!r}")
+        return crossed.get(need, False) and satisfied(need, seen + (stage,))
+
+    depth, blocked = 0, []
+    for row in ladder:
+        st = row["stage"]
+        row["requires"] = requires.get(st)
+        ok = row["crossed"] and satisfied(st)
+        row["counted"] = ok
+        if ok:
+            depth += 1
+        elif row["crossed"]:
+            blocked.append(st)
+    return depth, {"stages": ladder, "depth": depth, "max": len(ladder),
+                   "blocked": blocked}
 
 
 def gate_values(reg, fro, depth):
@@ -328,7 +440,7 @@ def gate_values(reg, fro, depth):
         "regression_validated": reg["validated"],
         "frontier_found": fro["found"],
         "frontier_validated": fro["validated"],
-        "chain_depth": depth,
+        "chain_depth_stages": depth,
     }
 
 
@@ -356,7 +468,7 @@ def check_gate(results, values, floors, baseline_known):
             regressions.append({"kind": "frozen_class_unvalidated", "metric": r["id"],
                                 "detail": f"frozen regression class {r['id']} found but not validated"})
     for metric, label in GATE_METRICS.items():
-        if metric not in floors:
+        if metric not in floors or metric not in values:
             continue
         cur, floor = values[metric], floors[metric]
         if cur < floor:
@@ -371,10 +483,20 @@ def check_gate(results, values, floors, baseline_known):
     return status, regressions
 
 
-def build_axes(reg, fro, depth, driver, floors):
+def build_axes(reg, fro, depth, driver, floors, chain=None, measured=None):
     """Per-axis view of this run. Measured axes carry value/max/floor/status;
-    unmeasured axes carry measured=false and the reason."""
+    unmeasured axes carry measured=false and the reason.
+
+    `measured` is the set of gate metrics this run actually computed. A metric the
+    run skipped must read "not measured", never "REGRESSION": skipping a lab is
+    not a capability loss, and labelling it one trains the operator to ignore the
+    word.
+    """
+    measured = set(GATE_METRICS) if measured is None else set(measured)
+
     def status_for(metric, value):
+        if metric not in measured:
+            return "not measured"
         if metric not in floors:
             return "unfloored"
         if value < floors[metric]:
@@ -402,13 +524,24 @@ def build_axes(reg, fro, depth, driver, floors):
                          "floor": floors.get("frontier_validated"),
                          "status": status_for("frontier_validated", fro["validated"])},
         },
-        "3_exploitation_depth": {
-            "axis": 3, "name": "exploitation depth", "measured": True,
-            "value": depth, "max": CHAIN_DEPTH_MAX,
-            "floor": floors.get("chain_depth"),
-            "status": status_for("chain_depth", depth),
-            "caveat": "single-host web lab; a coarse proxy until the multi-host lab (I4)",
-        },
+        "3_exploitation_depth": (
+            {"axis": 3, "name": "exploitation depth", "measured": False,
+             "reason": "the multi-host lab was not run (--no-multihost); chain "
+                       "depth has no single-host substitute and is not guessed"}
+            if chain is None else
+            {"axis": 3, "name": "exploitation depth", "measured": True,
+             "value": depth, "max": CHAIN_DEPTH_MAX,
+             "floor": floors.get("chain_depth_stages"),
+             "status": status_for("chain_depth_stages", depth),
+             "unit": "distinct capability tiers crossed, in order: "
+                     + " -> ".join(CHAIN_STAGES),
+             "stages": chain["stages"],
+             "blocked": chain["blocked"],
+             "caveat": "measured on the segmented multi-host lab (I4). The engine "
+                       "has no post-foothold enumeration (F4), pivot (F5) or "
+                       "priv-esc playbook (F6) yet, so a low number here is the "
+                       "expected and correct reading, not a broken instrument."}
+        ),
         "5_autonomy_planning": (
             {"axis": 5, "name": "autonomy / planning", "measured": False,
              "reason": "driver=scripted measures the arsenal ceiling, not planner "
@@ -434,7 +567,14 @@ def raise_floors(baseline, driver, values):
     drivers = baseline.setdefault("drivers", {})
     cur = drivers.setdefault(driver, {})
     raised = {}
+    # A metric that has been retired (the coarse `chain_depth` of schema v2) must
+    # not linger as a floor nobody computes any more: a stale floor is either dead
+    # weight or a trap. Prune anything no longer in GATE_METRICS.
+    for stale in [k for k in cur if k not in GATE_METRICS and k != "updated"]:
+        del cur[stale]
     for metric in GATE_METRICS:
+        if metric not in values:
+            continue
         old = cur.get(metric)
         new = values[metric]
         if old is None or new > old:
@@ -465,13 +605,31 @@ def print_report(sc):
         print("  (no regression classes in the answer key)")
 
     print("\nFRONTIER TIER — this is the progress number.")
-    if fro["classes"]:
+    if sc.get("multihost") is None:
+        print("  not measured — the multi-host lab was skipped (--no-multihost),"
+              " and the frontier tier lives entirely on it.")
+    elif fro["classes"]:
         print(f"  found {fmt(fro['found'], fro['classes'])}"
               f"   validated {fmt(fro['validated'], fro['classes'])}"
               f"   missing: {', '.join(fro['lost']) if fro['lost'] else 'none'}")
     else:
-        print("  0/0 — no frontier classes planted yet, so there is no progress to"
-              " report. Plant them (items I4-I7) before claiming capability gains.")
+        print("  0/0 — no frontier classes scored this run (multi-host lab"
+              " skipped?). Plant more frontier classes with items I5-I7.")
+
+    ch = sc.get("chain")
+    if ch:
+        print(f"\nCHAIN DEPTH — {ch['depth']}/{ch['max']} capability tiers crossed"
+              f"  ({sc['multihost']['hosts_reached']}/{sc['multihost']['hosts']}"
+              " lab hosts yielded a finding)")
+        for row in ch["stages"]:
+            mark = "x" if row["counted"] else ("!" if row["crossed"] else ".")
+            print(f"  [{mark}] {row['stage']:<9} found {row['found']}/{row['classes']}"
+                  f"   proven {row['validated']}/{row['classes']}")
+        if ch["blocked"]:
+            print("  ! proven but its prerequisite was not, so NOT counted: "
+                  + ", ".join(ch["blocked"]))
+    else:
+        print("\nCHAIN DEPTH — not measured (multi-host lab skipped)")
 
     print("\nAXES")
     for a in sc["axes"].values():
@@ -535,6 +693,9 @@ def main():
     ap.add_argument("--no-gate", action="store_true",
                     help="report but always exit 0 (for exploratory runs; CI must not use it)")
     ap.add_argument("--no-trend", action="store_true", help="do not append to trend.jsonl")
+    ap.add_argument("--no-multihost", action="store_true",
+                    help="skip the segmented multi-host lab; chain depth and the "
+                         "frontier tier are then reported as not measured")
     args = ap.parse_args()
 
     if not LAB.exists() or not ENG.exists() or not KEY.exists():
@@ -547,6 +708,24 @@ def main():
     except ValueError as e:
         die(f"answer key: {e}")
 
+    multi = None
+    if not args.no_multihost:
+        for f in (MULTI_LAB, MULTI_ENG, MULTI_KEY):
+            if not f.exists():
+                die(f"missing multi-host lab file {f.name} (item I4); "
+                    "run with --no-multihost to score the regression tier only")
+        multi = json.loads(MULTI_KEY.read_text(encoding="utf-8"))
+        try:
+            for c in multi["classes"]:
+                if class_tier(c) != "frontier":
+                    die(f"multi-host class {c['id']!r} must be tier=frontier: the "
+                        "segmented lab is a live target, not a frozen suite")
+                if c.get("stage") not in CHAIN_STAGES:
+                    die(f"multi-host class {c['id']!r} has stage {c.get('stage')!r}, "
+                        f"not one of {CHAIN_STAGES}")
+        except ValueError as e:
+            die(f"multi-host answer key: {e}")
+
     baseline = {}
     if BASELINE.exists():
         baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
@@ -556,23 +735,26 @@ def main():
     runner = resolve_runner(args.runner)
     binp = build(runner)
 
-    lab = start_lab(runner)
-    report = BENCH / "report.json"
-    started = time.time()
-    try:
-        if not wait_port(HOST, PORT):
-            die(f"lab app did not bind {HOST}:{PORT} (runner={runner})")
-        if report.exists():
-            report.unlink()
-        run = tyto_run(runner, binp, report, args.driver, args.model, args.timeout)
-        if not report.exists():
-            die(f"tyto run produced no report (runner={runner}). stderr tail:\n"
-                + (run.stderr or "")[-2000:])
-        data = json.loads(report.read_text(encoding="utf-8"))
-    finally:
-        stop_lab(runner, lab)
-    duration = round(time.time() - started, 1)
+    def one_run(lab_path, eng_path, ports, tag):
+        """Start a lab, run tyto against it, return the parsed report."""
+        proc = start_lab(runner, lab_path)
+        report = BENCH / f"report-{tag}.json"
+        try:
+            if not wait_ports(runner, ports):
+                die(f"{lab_path.name} did not bind {ports} (runner={runner})")
+            if report.exists():
+                report.unlink()
+            r = tyto_run(runner, binp, eng_path, report, args.driver, args.model,
+                         args.timeout, tag=tag)
+            if not report.exists():
+                die(f"tyto run against {lab_path.name} produced no report "
+                    f"(runner={runner}). stderr tail:\n" + (r.stderr or "")[-2000:])
+            return json.loads(report.read_text(encoding="utf-8"))
+        finally:
+            stop_lab(runner, proc, lab_path)
 
+    started = time.time()
+    data = one_run(LAB, ENG, [(HOST, PORT)], "northwind")
     findings = data.get("findings", [])
     # E3: how many HTTP exchanges this run archived. Reported next to the score
     # because the proof gate is inert on a --no-archive run, and a score with 0
@@ -586,10 +768,33 @@ def main():
     artifact_bytes = int(data.get("totals", {}).get("artifact_bytes", 0))
     manifests_checked, manifest_failures = verify_manifests(findings)
     results, matched = score_classes(classes, findings)
-    reg = tier_summary(results, "regression")
-    fro = tier_summary(results, "frontier")
-    depth = chain_depth(results)
+
+    # The segmented lab is scored from its OWN run and its own report, so a
+    # Northwind finding can never be credited to a multi-host class or the other
+    # way round, however loose a match string is.
+    chain = None
+    multi_findings, multi_results, multi_matched = [], [], set()
+    if multi:
+        mdata = one_run(MULTI_LAB, MULTI_ENG, MULTI_PORTS, "multihost")
+        multi_findings = mdata.get("findings", [])
+        multi_results, multi_matched = score_classes(multi["classes"], multi_findings)
+    duration = round(time.time() - started, 1)
+
+    all_results = results + multi_results
+    reg = tier_summary(all_results, "regression")
+    fro = tier_summary(all_results, "frontier")
+    depth = 0
+    if multi:
+        depth, chain = chain_depth_stages(multi_results, multi.get("stages"),
+                                          multi.get("stage_requires"))
     values = gate_values(reg, fro, depth)
+    if not multi:
+        # Not measured this run, so they get no value: a missing metric is skipped
+        # by the gate and by the floors instead of being read as a crash to 0.
+        # The frontier tier lives entirely on the multi-host lab, so skipping that
+        # lab unmeasures the frontier metrics too, not just chain depth.
+        for m in ("chain_depth_stages", "frontier_found", "frontier_validated"):
+            values.pop(m, None)
 
     status, regressions = check_gate(results, values, floors, baseline_known)
 
@@ -601,7 +806,7 @@ def main():
         BASELINE.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
         floors = driver_floors(baseline, args.driver)
 
-    axes = build_axes(reg, fro, depth, args.driver, floors)
+    axes = build_axes(reg, fro, depth, args.driver, floors, chain, set(values))
 
     trend_lines = 0
     if not args.no_trend:
@@ -611,7 +816,12 @@ def main():
             "runner": runner, "commit": git_commit(),
             "regression": {k: reg[k] for k in ("classes", "found", "validated")},
             "frontier": {k: fro[k] for k in ("classes", "found", "validated")},
-            "chain_depth": depth, "raw_findings": len(findings),
+            "chain_depth_stages": (depth if multi else None),
+            "chain_stages_crossed": ([r["stage"] for r in chain["stages"]
+                                      if r["counted"]] if chain else None),
+            "hosts_reached": (len({r["host"] for r in multi_results if r["found"]})
+                              if multi else None),
+            "raw_findings": len(findings) + len(multi_findings),
             "gate": status, "duration_s": duration,
         }
         with TREND.open("a", encoding="utf-8") as fh:
@@ -625,11 +835,27 @@ def main():
             "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "driver": args.driver, "model": args.model, "runner": runner,
             "commit": git_commit(), "duration_s": duration,
-            "target": "lab-vulnapp (Northwind), 127.0.0.1:8080",
+            "target": ("lab-vulnapp (Northwind) 127.0.0.1:8080"
+                       + (" + lab-multihost (segmented) 127.0.0.1:8081,"
+                          "127.0.0.2:8082,127.0.0.3:8083" if multi else "")),
         },
         "tiers": {"regression": reg, "frontier": fro},
+        "chain": chain,
+        "multihost": ({
+            "lab": MULTI_LAB.name,
+            "hosts": len(multi.get("hosts", [])),
+            "hosts_reached": len({r["host"] for r in multi_results if r["found"]}),
+            "boundary": (multi.get("boundary") or {}).get("kind"),
+            "boundary_caveat": (multi.get("boundary") or {}).get("honest_caveat"),
+        } if multi else None),
         "axes": axes,
-        "findings": {"raw": len(findings), "unmatched": len(findings) - len(matched)},
+        "findings": {
+            "raw": len(findings) + len(multi_findings),
+            "unmatched": (len(findings) - len(matched)
+                          + len(multi_findings) - len(multi_matched)),
+            "northwind": len(findings),
+            "multihost": len(multi_findings),
+        },
         "gate": {
             "status": status,
             "regressions": regressions,
@@ -647,7 +873,7 @@ def main():
             "exchanges_archived": archived,
             "proven_findings": int(data.get("totals", {}).get("proven", 0)),
             "unproven_findings": int(data.get("totals", {}).get("unproven", 0)),
-            "unproven_classes": [r["id"] for r in results if r["unproven_claim"]],
+            "unproven_classes": [r["id"] for r in all_results if r["unproven_claim"]],
             # Evidence plane (H1): content-addressed artefacts, and whether the
             # per-finding manifests actually verify. A manifest that does not
             # verify is a hard failure, not a lower score: it means the report
@@ -658,7 +884,7 @@ def main():
             "manifests_checked": manifests_checked,
             "manifests_failed": len(manifest_failures),
         },
-        "classes": results,
+        "classes": all_results,
         "trend_lines": trend_lines,
         "trend_file": TREND.name,
     }

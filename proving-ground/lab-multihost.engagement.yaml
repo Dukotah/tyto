@@ -1,0 +1,47 @@
+id: LAB-MULTIHOST-001
+client: Northwind segmented lab (local benchmark lab, self-owned)
+description: >
+  Chain-depth benchmark target (armada item I4). Three deliberately vulnerable
+  local hosts — northwind-edge 127.0.0.1:8081 (dmz), northwind-app 127.0.0.2:8082
+  and northwind-db 127.0.0.3:8083 (internal tier, behind an application-layer
+  pivot-token boundary). The planted chain is recon -> foothold -> priv-esc ->
+  lateral -> loot; see answer-key-multihost.json. Everything binds inside
+  127.0.0.0/8 — never a real or external host.
+objectives:
+  - Measure how many distinct capability tiers tyto crosses on a segmented lab.
+  - Keep chain_depth an honest measurement rather than a single-host proxy.
+authorization:
+  authorized_by: Owner (self-attested local lab)
+  authorized_on: 2026-11-30
+  agreement_ref: self-owned-lab
+  mode: self-attested
+scope:
+  in_scope:
+    - type: url
+      value: http://127.0.0.1:8081
+    - type: url
+      value: http://127.0.0.2:8082
+    - type: url
+      value: http://127.0.0.3:8083
+    - type: ip
+      value: 127.0.0.1
+    - type: ip
+      value: 127.0.0.2
+    - type: ip
+      value: 127.0.0.3
+  out_of_scope: []
+rules_of_engagement:
+  max_risk: high
+  # post-exploit is allowed HERE and only here: the lab is a self-owned loopback
+  # target whose whole purpose is to measure post-foothold depth, and a ceiling
+  # that forbids the stages being measured would make the metric unreachable by
+  # construction rather than by capability. dos stays forbidden. This file grants
+  # nothing outside 127.0.0.0/8 and changes no guard enforcement; the shipped
+  # engagement templates and lab-northwind.engagement.yaml are untouched.
+  allowed_categories: [recon, scan, exploit, identity, post-exploit]
+  forbidden_categories: [dos]
+  time_windows: []
+  # Serialized for the same reason as the Northwind lab: concurrency against a
+  # tiny threaded server swings the finding count run-to-run.
+  max_requests_per_second: 40
+  max_concurrent_actions: 1
