@@ -1,14 +1,29 @@
 #!/usr/bin/env python3
-"""tyto capability benchmark.
+"""tyto capability benchmark — scorecard v2.
 
 Runs tyto against the local vulnerable lab (lab-vulnapp.py), scores the findings
-against the planted answer key (answer-key.json), and writes a scorecard. This is
-the fitness function for the capability loop: every loop iteration must move a
-number here (or be measurement/infra that enables one) to count.
+against the planted answer key (answer-key.json), and writes a scorecard.
 
-Deterministic by default: `--planner scripted` drives a fixed recon->scan->exploit
-sweep with NO model, so the score is reproducible anywhere. `--planner ollama`
-(needs a local model) adds the autonomous-recall dimension. A matcher credits a
+WHY v2 (item I1). The Northwind lab is SOLVED: 15/15 found, 15/15 validated. A
+maxed ruler cannot measure anything, and reporting it as if it were progress makes
+a frozen suite look like an achievement while hiding slippage inside it. So the
+scorecard now separates two different things that used to share one number:
+
+  * REGRESSION tier — classes marked tier=regression in the answer key. Frozen.
+    Every one of them MUST stay found and validated. Holding is the requirement,
+    never progress. Any loss fails the gate (exit 1).
+  * FRONTIER tier   — classes marked tier=frontier. Allowed to be missing. This is
+    the progress number. Once a frontier class is reached, its high-water mark is
+    recorded in baseline.json and becomes a floor, so a gain cannot silently rot.
+
+Scores are recorded PER AXIS (the six axes in docs/CAPABILITY-AUDIT.md), PER
+DRIVER (scripted / ollama / mcp / ...) and TIMESTAMPED. Axes that are not measured
+yet say so explicitly with a reason, instead of being absent. Every run appends one
+line to trend.jsonl, so the history of each axis is inspectable without git.
+
+Deterministic by default: `--driver scripted` drives a fixed recon->scan->exploit
+sweep with NO model, so the score is reproducible anywhere. `--driver ollama`
+(needs a local model) adds the autonomous-planning dimension. A matcher credits a
 class on the finding's CONTENT (title/description/evidence), never the tool name.
 
 RUNNER: on Windows, Smart App Control blocks freshly-built unsigned .exe files
@@ -20,10 +35,12 @@ SAFETY: the lab binds 127.0.0.1:8080 only and the engagement is self-attested an
 scoped to localhost. This harness must never be pointed at a real or external host.
 
 Usage:
-  python bench.py                      # auto runner (WSL on Windows), scripted planner
-  python bench.py --runner native      # force native exe (non-SAC machines)
-  python bench.py --planner ollama --model llama3.1
-Exit codes: 0 = ran and scored; 2 = infrastructure failure (build/lab/run).
+  python bench.py                        # auto runner, scripted driver, gate enforced
+  python bench.py --runner native        # force native exe (non-SAC machines)
+  python bench.py --driver ollama --model llama3.1
+  python bench.py --update-baseline      # raise floors to this run (never lowers)
+Exit codes: 0 = ran, scored, gate passed; 1 = REGRESSION (gate failed);
+            2 = infrastructure failure (build/lab/run).
 """
 import argparse
 import json
@@ -41,8 +58,34 @@ BENCH = ROOT / ".bench"                          # gitignored work dir
 LAB = ROOT / "lab-vulnapp.py"
 ENG = ROOT / "lab-northwind.engagement.yaml"
 KEY = ROOT / "answer-key.json"
+BASELINE = ROOT / "baseline.json"
+SCORECARD = ROOT / "scorecard.json"
+TREND = ROOT / "trend.jsonl"
 HOST, PORT = "127.0.0.1", 8080
 WSL_DISTRO = os.environ.get("TYTO_BENCH_WSL_DISTRO", "Ubuntu")
+
+SCHEMA = 2
+CHAIN_DEPTH_MAX = 3
+
+# Gate metrics: name -> human label. Each has a floor in baseline.json per driver.
+# A current value below its floor is a REGRESSION and fails the gate.
+GATE_METRICS = {
+    "regression_found": "regression classes found",
+    "regression_validated": "regression classes validated",
+    "frontier_found": "frontier classes found",
+    "frontier_validated": "frontier classes validated",
+    "chain_depth": "chain depth",
+}
+
+# The six axes of docs/CAPABILITY-AUDIT.md. Axes with no instrument yet are
+# reported as measured=false WITH a reason, so "unmeasured" can't be mistaken for
+# "fine". The armada items that would make them measurable are named.
+UNMEASURED_AXES = {
+    4: ("surface breadth",
+        "no instrument: needs the multi-host / multi-surface lab (items I4, I5)"),
+    6: ("safety & governance",
+        "no instrument: needs the adversarial / prompt-injection suite (item I8)"),
+}
 
 
 def die(msg):
@@ -74,6 +117,15 @@ def resolve_runner(choice):
     return "wsl" if platform.system() == "Windows" else "native"
 
 
+def git_commit():
+    try:
+        r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO,
+                           capture_output=True, text=True, timeout=20)
+        return r.stdout.strip() if r.returncode == 0 else "unknown"
+    except Exception:
+        return "unknown"
+
+
 def build(runner):
     BENCH.mkdir(exist_ok=True)
     if runner == "wsl":
@@ -90,18 +142,18 @@ def build(runner):
     return binp
 
 
-def tyto_run(runner, binp, report, planner, model, timeout):
+def tyto_run(runner, binp, report, driver, model, timeout):
     """Run one engagement, writing the JSON report. Returns the run result."""
     if runner == "wsl":
         cmd = ["wsl", "-d", WSL_DISTRO, "--", win_to_wsl(binp), "run",
-               "--engagement", win_to_wsl(ENG), "--planner", planner,
+               "--engagement", win_to_wsl(ENG), "--planner", driver,
                "--report-format", "json", "--report-out", win_to_wsl(report),
                "--audit", win_to_wsl(BENCH / "audit.jsonl"),
                "--state", win_to_wsl(BENCH / "state.json")]
         if model:
             cmd += ["--model", model]
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    cmd = [str(binp), "run", "--engagement", str(ENG), "--planner", planner,
+    cmd = [str(binp), "run", "--engagement", str(ENG), "--planner", driver,
            "--report-format", "json", "--report-out", str(report),
            "--audit", str(BENCH / "audit.jsonl"), "--state", str(BENCH / "state.json")]
     if model:
@@ -139,44 +191,24 @@ def finding_text(f):
                     ("title", "description", "evidence", "repro", "impact", "remediation")).lower()
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--planner", default="scripted",
-                    help="tyto planner backend: scripted|ollama|openai|mock")
-    ap.add_argument("--model", default="", help="model name (for ollama/openai)")
-    ap.add_argument("--runner", default="auto", choices=["auto", "native", "wsl"],
-                    help="auto (WSL on Windows to dodge Smart App Control) | native | wsl")
-    ap.add_argument("--timeout", type=int, default=900, help="run timeout (s)")
-    args = ap.parse_args()
+# ---------------------------------------------------------------- pure scoring
+# Everything below is pure: no subprocess, no files. test_bench.py exercises it.
 
-    if not LAB.exists() or not ENG.exists() or not KEY.exists():
-        die("missing lab app, engagement, or answer key")
-    key = json.loads(KEY.read_text(encoding="utf-8"))
-    classes = key["classes"]
+def class_tier(c):
+    """A class with no explicit tier is frozen. Fail safe, not open."""
+    t = (c.get("tier") or "regression").strip().lower()
+    if t not in ("regression", "frontier"):
+        raise ValueError(f"class {c.get('id')!r}: unknown tier {t!r}")
+    return t
 
-    runner = resolve_runner(args.runner)
-    binp = build(runner)
 
-    lab = start_lab(runner)
-    report = BENCH / "report.json"
-    try:
-        if not wait_port(HOST, PORT):
-            die(f"lab app did not bind {HOST}:{PORT} (runner={runner})")
-        if report.exists():
-            report.unlink()
-        run = tyto_run(runner, binp, report, args.planner, args.model, args.timeout)
-        if not report.exists():
-            die(f"tyto run produced no report (runner={runner}). stderr tail:\n"
-                + (run.stderr or "")[-2000:])
-        data = json.loads(report.read_text(encoding="utf-8"))
-    finally:
-        stop_lab(runner, lab)
+def score_classes(classes, findings):
+    """Score each answer-key class against the run's findings.
 
-    findings = data.get("findings", [])
+    Returns (results, matched_finding_indexes).
+    """
     texts = [(finding_text(f), bool(f.get("validated"))) for f in findings]
-
     results, matched = [], set()
-    found = validated = 0
     for c in classes:
         hit = val = False
         for i, (t, v) in enumerate(texts):
@@ -186,45 +218,336 @@ def main():
                 if v:
                     val = True
         results.append({"id": c["id"], "name": c["name"], "severity": c["severity"],
-                        "found": hit, "validated": val})
-        found += hit
-        validated += val
+                        "tier": class_tier(c), "found": hit, "validated": val})
+    return results, matched
 
-    total = len(classes)
-    unmatched = len(findings) - len(matched)
+
+def tier_summary(results, tier):
+    rows = [r for r in results if r["tier"] == tier]
+    total = len(rows)
+    found = sum(1 for r in rows if r["found"])
+    validated = sum(1 for r in rows if r["validated"])
+    return {
+        "tier": tier,
+        "classes": total,
+        "found": found,
+        "validated": validated,
+        "coverage_pct": round(100 * found / total, 1) if total else None,
+        "validated_pct": round(100 * validated / total, 1) if total else None,
+        "lost": [r["id"] for r in rows if not r["found"]],
+        "unvalidated": [r["id"] for r in rows if r["found"] and not r["validated"]],
+    }
+
+
+def chain_depth(results):
+    """Coarse 0-3 exploitation depth. Honest about being a proxy: a single-host web
+    lab cannot distinguish recon->foothold->priv-esc->lateral->loot (item I4)."""
     depth = 0
-    if found:
+    if any(r["found"] for r in results):
         depth = 1
-    if validated:
+    if any(r["validated"] for r in results):
         depth = 2
     if any(r["validated"] and r["severity"] in ("high", "critical") for r in results):
         depth = 3
+    return depth
+
+
+def gate_values(reg, fro, depth):
+    """The metrics the gate compares against baseline floors."""
+    return {
+        "regression_found": reg["found"],
+        "regression_validated": reg["validated"],
+        "frontier_found": fro["found"],
+        "frontier_validated": fro["validated"],
+        "chain_depth": depth,
+    }
+
+
+def driver_floors(baseline, driver):
+    return dict((baseline.get("drivers") or {}).get(driver) or {})
+
+
+def check_gate(results, values, floors, baseline_known):
+    """Decide pass/fail. Two independent rules:
+
+    1. FROZEN SUITE (absolute, needs no baseline): every regression-tier class must
+       be found AND validated. This is the "Northwind stays 15/15" freeze, and it
+       holds even if baseline.json is missing, stale or edited.
+    2. FLOORS (per driver, per metric): no gate metric may fall below its recorded
+       floor. This catches frontier rot and chain-depth loss as well.
+    """
+    regressions = []
+    for r in results:
+        if r["tier"] != "regression":
+            continue
+        if not r["found"]:
+            regressions.append({"kind": "frozen_class_lost", "metric": r["id"],
+                                "detail": f"frozen regression class {r['id']} not found"})
+        elif not r["validated"]:
+            regressions.append({"kind": "frozen_class_unvalidated", "metric": r["id"],
+                                "detail": f"frozen regression class {r['id']} found but not validated"})
+    for metric, label in GATE_METRICS.items():
+        if metric not in floors:
+            continue
+        cur, floor = values[metric], floors[metric]
+        if cur < floor:
+            regressions.append({"kind": "below_floor", "metric": metric,
+                                "detail": f"{label}: {cur} < floor {floor}"})
+    if regressions:
+        status = "regression"
+    elif not baseline_known:
+        status = "bootstrap"
+    else:
+        status = "pass"
+    return status, regressions
+
+
+def build_axes(reg, fro, depth, driver, floors):
+    """Per-axis view of this run. Measured axes carry value/max/floor/status;
+    unmeasured axes carry measured=false and the reason."""
+    def status_for(metric, value):
+        if metric not in floors:
+            return "unfloored"
+        if value < floors[metric]:
+            return "REGRESSION"
+        if value > floors[metric]:
+            return "gain"
+        return "hold"
+
+    axes = {
+        "1_detection_coverage": {
+            "axis": 1, "name": "detection coverage", "measured": True,
+            "regression": {"value": reg["found"], "max": reg["classes"],
+                           "floor": floors.get("regression_found"),
+                           "status": status_for("regression_found", reg["found"])},
+            "frontier": {"value": fro["found"], "max": fro["classes"],
+                         "floor": floors.get("frontier_found"),
+                         "status": status_for("frontier_found", fro["found"])},
+        },
+        "2_proof_validation": {
+            "axis": 2, "name": "proof / validation", "measured": True,
+            "regression": {"value": reg["validated"], "max": reg["classes"],
+                           "floor": floors.get("regression_validated"),
+                           "status": status_for("regression_validated", reg["validated"])},
+            "frontier": {"value": fro["validated"], "max": fro["classes"],
+                         "floor": floors.get("frontier_validated"),
+                         "status": status_for("frontier_validated", fro["validated"])},
+        },
+        "3_exploitation_depth": {
+            "axis": 3, "name": "exploitation depth", "measured": True,
+            "value": depth, "max": CHAIN_DEPTH_MAX,
+            "floor": floors.get("chain_depth"),
+            "status": status_for("chain_depth", depth),
+            "caveat": "single-host web lab; a coarse proxy until the multi-host lab (I4)",
+        },
+        "5_autonomy_planning": (
+            {"axis": 5, "name": "autonomy / planning", "measured": False,
+             "reason": "driver=scripted measures the arsenal ceiling, not planner "
+                       "choice; re-run under a model driver (item I2)"}
+            if driver == "scripted" else
+            {"axis": 5, "name": "autonomy / planning", "measured": True,
+             "driver": driver,
+             "regression": {"value": reg["found"], "max": reg["classes"]},
+             "frontier": {"value": fro["found"], "max": fro["classes"]},
+             "caveat": "single run; variance not yet characterised (item I3)"}
+        ),
+    }
+    for n, (name, reason) in UNMEASURED_AXES.items():
+        axes[f"{n}_{name.replace(' ', '_').replace('&', 'and').replace('__', '_')}"] = {
+            "axis": n, "name": name, "measured": False, "reason": reason}
+    return dict(sorted(axes.items(), key=lambda kv: kv[1]["axis"]))
+
+
+def raise_floors(baseline, driver, values):
+    """Record new high-water marks. Only ever raises: a floor is a promise, so a
+    worse run must not be able to quietly redefine 'good'."""
+    baseline.setdefault("schema", SCHEMA)
+    drivers = baseline.setdefault("drivers", {})
+    cur = drivers.setdefault(driver, {})
+    raised = {}
+    for metric in GATE_METRICS:
+        old = cur.get(metric)
+        new = values[metric]
+        if old is None or new > old:
+            cur[metric] = new
+            raised[metric] = (old, new)
+    cur["updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return raised
+
+
+# ---------------------------------------------------------------------- output
+
+def fmt(value, mx):
+    return f"{value}/{mx}" if mx else f"{value}/0"
+
+
+def print_report(sc):
+    run, reg, fro = sc["run"], sc["tiers"]["regression"], sc["tiers"]["frontier"]
+    print(f"\n=== tyto scorecard v{sc['schema']} "
+          f"(driver={run['driver']} runner={run['runner']} commit={run['commit']}) ===")
+    print(f"    {run['generated']}  target {run['target']}  {run['duration_s']}s")
+
+    print("\nREGRESSION TIER — frozen. holding is the requirement, NOT progress.")
+    if reg["classes"]:
+        print(f"  northwind   found {fmt(reg['found'], reg['classes'])}"
+              f"   validated {fmt(reg['validated'], reg['classes'])}"
+              f"   lost: {', '.join(reg['lost']) if reg['lost'] else 'none'}")
+    else:
+        print("  (no regression classes in the answer key)")
+
+    print("\nFRONTIER TIER — this is the progress number.")
+    if fro["classes"]:
+        print(f"  found {fmt(fro['found'], fro['classes'])}"
+              f"   validated {fmt(fro['validated'], fro['classes'])}"
+              f"   missing: {', '.join(fro['lost']) if fro['lost'] else 'none'}")
+    else:
+        print("  0/0 — no frontier classes planted yet, so there is no progress to"
+              " report. Plant them (items I4-I7) before claiming capability gains.")
+
+    print("\nAXES")
+    for a in sc["axes"].values():
+        label = f"  {a['axis']} {a['name']:<22}"
+        if not a["measured"]:
+            print(f"{label} unmeasured — {a['reason']}")
+        elif "value" in a:
+            floor = a.get("floor")
+            print(f"{label} {fmt(a['value'], a['max'])}"
+                  f"  floor {floor if floor is not None else '-'}  {a['status']}")
+        else:
+            r, f = a["regression"], a["frontier"]
+            print(f"{label} regression {fmt(r['value'], r['max'])} "
+                  f"{r.get('status', '')}  |  frontier {fmt(f['value'], f['max'])} "
+                  f"{f.get('status', '')}")
+
+    g = sc["gate"]
+    print(f"\nfindings    : {sc['findings']['raw']} raw "
+          f"({sc['findings']['unmatched']} unmatched to a class)")
+    print(f"GATE        : {g['status'].upper()}  ({len(g['regressions'])} regression(s))")
+    for r in g["regressions"]:
+        print(f"  ! {r['kind']}: {r['detail']}")
+    if g["status"] == "bootstrap":
+        print("  no floors recorded for this driver yet — wrote them from this run."
+              " Re-run to gate against them.")
+    print(f"\nscorecard -> {SCORECARD}")
+    print(f"trend     -> {TREND} ({sc['trend_lines']} runs recorded)")
+
+
+# ------------------------------------------------------------------------ main
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--driver", "--planner", dest="driver", default="scripted",
+                    help="driver (tyto planner backend): scripted|ollama|openai|mock")
+    ap.add_argument("--model", default="", help="model name (for ollama/openai)")
+    ap.add_argument("--runner", default="auto", choices=["auto", "native", "wsl"],
+                    help="auto (WSL on Windows to dodge Smart App Control) | native | wsl")
+    ap.add_argument("--timeout", type=int, default=900, help="run timeout (s)")
+    ap.add_argument("--update-baseline", action="store_true",
+                    help="raise this driver's floors to this run's scores (never lowers)")
+    ap.add_argument("--no-gate", action="store_true",
+                    help="report but always exit 0 (for exploratory runs; CI must not use it)")
+    ap.add_argument("--no-trend", action="store_true", help="do not append to trend.jsonl")
+    args = ap.parse_args()
+
+    if not LAB.exists() or not ENG.exists() or not KEY.exists():
+        die("missing lab app, engagement, or answer key")
+    key = json.loads(KEY.read_text(encoding="utf-8"))
+    classes = key["classes"]
+    try:
+        for c in classes:
+            class_tier(c)
+    except ValueError as e:
+        die(f"answer key: {e}")
+
+    baseline = {}
+    if BASELINE.exists():
+        baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
+    floors = driver_floors(baseline, args.driver)
+    baseline_known = bool(floors)
+
+    runner = resolve_runner(args.runner)
+    binp = build(runner)
+
+    lab = start_lab(runner)
+    report = BENCH / "report.json"
+    started = time.time()
+    try:
+        if not wait_port(HOST, PORT):
+            die(f"lab app did not bind {HOST}:{PORT} (runner={runner})")
+        if report.exists():
+            report.unlink()
+        run = tyto_run(runner, binp, report, args.driver, args.model, args.timeout)
+        if not report.exists():
+            die(f"tyto run produced no report (runner={runner}). stderr tail:\n"
+                + (run.stderr or "")[-2000:])
+        data = json.loads(report.read_text(encoding="utf-8"))
+    finally:
+        stop_lab(runner, lab)
+    duration = round(time.time() - started, 1)
+
+    findings = data.get("findings", [])
+    results, matched = score_classes(classes, findings)
+    reg = tier_summary(results, "regression")
+    fro = tier_summary(results, "frontier")
+    depth = chain_depth(results)
+    values = gate_values(reg, fro, depth)
+
+    status, regressions = check_gate(results, values, floors, baseline_known)
+
+    # Floors are raised when asked, or bootstrapped on a clean first run for a
+    # driver. A failing run never writes floors.
+    raised = {}
+    if not regressions and (args.update_baseline or not baseline_known):
+        raised = raise_floors(baseline, args.driver, values)
+        BASELINE.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
+        floors = driver_floors(baseline, args.driver)
+
+    axes = build_axes(reg, fro, depth, args.driver, floors)
+
+    trend_lines = 0
+    if not args.no_trend:
+        line = {
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "schema": SCHEMA, "driver": args.driver, "model": args.model,
+            "runner": runner, "commit": git_commit(),
+            "regression": {k: reg[k] for k in ("classes", "found", "validated")},
+            "frontier": {k: fro[k] for k in ("classes", "found", "validated")},
+            "chain_depth": depth, "raw_findings": len(findings),
+            "gate": status, "duration_s": duration,
+        }
+        with TREND.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(line, sort_keys=True) + "\n")
+    if TREND.exists():
+        trend_lines = sum(1 for _ in TREND.open(encoding="utf-8"))
 
     scorecard = {
-        "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "planner": args.planner,
-        "runner": runner,
-        "target": "lab-vulnapp (Northwind), 127.0.0.1:8080",
-        "totals": {
-            "classes": total, "found": found, "validated": validated,
-            "coverage_pct": round(100 * found / total, 1),
-            "validated_pct": round(100 * validated / total, 1),
-            "raw_findings": len(findings), "unmatched_findings": unmatched,
+        "schema": SCHEMA,
+        "run": {
+            "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "driver": args.driver, "model": args.model, "runner": runner,
+            "commit": git_commit(), "duration_s": duration,
+            "target": "lab-vulnapp (Northwind), 127.0.0.1:8080",
         },
-        "chain_depth": depth,
+        "tiers": {"regression": reg, "frontier": fro},
+        "axes": axes,
+        "findings": {"raw": len(findings), "unmatched": len(findings) - len(matched)},
+        "gate": {
+            "status": status,
+            "regressions": regressions,
+            "floors": floors,
+            "floors_raised": {k: {"from": v[0], "to": v[1]} for k, v in raised.items()},
+            "policy": "frozen regression classes must stay found+validated; no gate "
+                      "metric may fall below its recorded floor; exit 1 if either breaks",
+        },
         "classes": results,
+        "trend_lines": trend_lines,
+        "trend_file": TREND.name,
     }
-    (ROOT / "scorecard.json").write_text(json.dumps(scorecard, indent=2) + "\n", encoding="utf-8")
+    SCORECARD.write_text(json.dumps(scorecard, indent=2) + "\n", encoding="utf-8")
+    print_report(scorecard)
 
-    t = scorecard["totals"]
-    print(f"\n=== tyto capability scorecard (planner={args.planner}, runner={runner}) ===")
-    print(f"coverage   : {found}/{total} classes  ({t['coverage_pct']}%)")
-    print(f"validated  : {validated}/{total}  ({t['validated_pct']}%)")
-    print(f"chain depth: {depth}/3")
-    print(f"findings   : {len(findings)} raw  ({unmatched} unmatched to a class)")
-    misses = [r["id"] for r in results if not r["found"]]
-    print("misses     : " + (", ".join(misses) if misses else "none"))
-    print(f"\nscorecard -> {ROOT / 'scorecard.json'}")
+    if regressions and not args.no_gate:
+        sys.exit(1)
     sys.exit(0)
 
 
