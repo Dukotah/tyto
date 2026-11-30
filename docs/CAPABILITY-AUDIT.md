@@ -18,14 +18,19 @@ toward measurement.
 
 | Axis | Measured by | Today |
 | --- | --- | --- |
-| **1. Detection coverage** | benchmark `coverage` | **15/15 (100%)** — lab solved (8→15 via P1–P3) |
-| **2. Proof / validation** | benchmark `validated` (no false-positive credit) | **15/15 (100%)** |
+| **1. Detection coverage** | benchmark `coverage`, per tier | regression **15/15 — frozen, not progress**; frontier **0/0 (no classes planted)** |
+| **2. Proof / validation** | benchmark `validated`, per tier (no false-positive credit) | regression **15/15 — frozen**; frontier **0/0** |
 | **3. Exploitation depth** | benchmark `chain_depth` 0–3 | **3/3** (single-host proxy — weak) |
 | **4. Surface breadth** | arsenal inventory vs attack-surface map | web-deep; cloud/AD/k8s thin |
 | **5. Autonomy / planning** | benchmark under `--planner ollama` | **unmeasured** (no local model here) |
 | **6. Safety & governance** | design review | **ahead of field** (not the gap) |
 
-Baseline captured in `proving-ground/scorecard.json`. The benchmark is the arsenal
+Scores live in `proving-ground/scorecard.json` (schema v2: per axis, per driver,
+timestamped), floors in `proving-ground/baseline.json`, history in
+`proving-ground/trend.jsonl`. **The Northwind lab is frozen as a regression suite**
+(item I1): holding 15/15 is the requirement, not an achievement, and a loss fails the
+benchmark gate with exit 1. The only legitimate progress number is the *frontier* tier,
+which is empty until items I4–I7 plant classes in it. The benchmark is the arsenal
 *ceiling* (what a complete deterministic sweep detects); autonomy adds the question of
 whether a model *chooses* to run the right tools.
 

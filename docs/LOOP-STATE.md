@@ -96,6 +96,17 @@ _Source: `proving-ground/scorecard.json`, 2026-11-21._
 
 _Template per entry: date · task · score before→after · committed? · notes._
 
+- **2026-11-30 · I1 scorecard v2 (retire the solved ruler)** · 15/15 → **regression 15/15
+  (frozen) + frontier 0/0** · committed on `armada/lane-I1`. `proving-ground/bench.py`
+  now scores per tier (regression = frozen Northwind, must hold; frontier = the only
+  progress number), per axis (all six, with an explicit reason on each unmeasured one),
+  per driver, timestamped. New `baseline.json` records floors that only ever rise;
+  `trend.jsonl` is the append-only history; a lost frozen class or a metric below its
+  floor now exits **1** instead of printing 100%. 22 unit tests in
+  `proving-ground/test_bench.py` cover the scoring + gate logic. **Honest reading: this
+  moved no capability number and was not supposed to — it made the old 15/15 stop
+  counting as progress.** Frontier stays 0/0 until I4–I7 plant classes.
+
 - **2026-11-21 · P3 credential pairs** · 14/15 → **15/15** (+1: admin-creds-comment) · committed
   `7a4f63e`. secretscan now detects keyword-gated `user:pass` pairs (HTML comments). **Lab
   solved; loop paused — v1 target exceeded, next steps (P5/P6) need owner decisions.**

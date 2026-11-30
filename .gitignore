@@ -50,6 +50,7 @@ vendor/
 
 # capability benchmark work dir (rebuilt binary, per-run report/audit)
 proving-ground/.bench/
+proving-ground/__pycache__/
 
 # benchmark run state snapshots (repo-root default path)
 LAB-*.state.json
