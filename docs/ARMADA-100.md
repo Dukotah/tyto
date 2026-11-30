@@ -472,7 +472,15 @@ security-critical — which makes it ideal armada work, but it must not become t
 project's centre of gravity. The console is a window onto the engine, never a second
 source of truth.*
 
-- **J1 · Reconcile the dashboard branch** — resolve `origin/feat/dashboard-and-capabilities` (2 commits ahead, deleted `server.json` + gutted `site/index.html`) into a decision: land, rebase, or abandon. *Done when:* branch merged or deleted, with the reason recorded. *Deps:* none. *S*
+- ✅ **J1 · Reconcile the dashboard branch** — resolve `origin/feat/dashboard-and-capabilities` (2 commits ahead, deleted `server.json` + gutted `site/index.html`) into a decision: land, rebase, or abandon. *Done when:* branch merged or deleted, with the reason recorded. *Deps:* none. *S*
+  **✅ INVESTIGATED (wave 13) — recommendation: ABANDON.** Reason recorded in
+  `docs/BRANCH-RECONCILIATION.md`. Both halves of the audit's claim were artefacts of
+  comparing in the wrong direction: the tip `5ea1cb8` is an **ancestor of `origin/main`**
+  (0 commits ahead, 13 behind), so there is nothing to land or rebase; `server.json` was
+  *added* and `site/index.html` *grew* on `30a48bc`, which the branch predates, and the
+  "2 commits ahead" belongs to the **local** ref, not origin. Deletion is deliberately
+  left to the owner: `git push origin --delete feat/dashboard-and-capabilities`. The doc
+  also resolves `origin/onboarding-doctor` (harvested by J11, then abandon).
 - **J2 · Console scaffold** — a real front end (Next.js or Astro — owner's call) served by `tyto serve`, with auth, reading only through the API. *Done when:* dev + production build green; no business logic in the front end. *Deps:* J1, C8. *L*
 - ✅ **J3 · API surface for the console** — versioned HTTP API over run/asset/finding/approval/evidence, the same data the MCP tools expose. *Done when:* every console view maps to a documented endpoint; contract-tested. *Deps:* C2. *L*
   **✅ LANDED (wave 12):** versioned read API for the console: **0 → 10** contract-tested `GET /api/v1/*` endpoints, read-only by design (no approve endpoint).
