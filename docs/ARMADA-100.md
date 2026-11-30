@@ -224,9 +224,19 @@ security tooling. This is the highest-leverage lane.*
 *Thesis: ARTEX's 107-file `agent/` is mostly not intelligence — it's bookkeeping that
 lets a long run survive its own context. Port the bookkeeping, not the prompts.*
 
-- **B1 · Run session object** — a durable `Run` (engagement + goals + budget + clock +
+- ✅ **B1 · Run session object** — a durable `Run` (engagement + goals + budget + clock +
   terminal reason) replacing implicit engine state, persisted and resumable.
   *Done when:* a run survives process restart with frontier + findings intact. *Deps:* C2. *M*
+  **✅ LANDED (wave 13):** new `internal/run`. `Session` = engagement + scope hash +
+  clock + resume count + budget (B7) + usage ledger + typed terminal reason + the
+  C2 state snapshot. Atomic 0600 save, versioned format. **Proven by a real second
+  process**, not an in-memory round trip: `TestSessionSurvivesProcessRestart`
+  re-executes the test binary, and the cold child reports `frontier=2 findings=2
+  completed=2 terminal=blocked_on_operator` reading only the file. The frontier is
+  RECOMPUTED from the restored assets/coverage rather than stored, so it cannot
+  disagree with the state behind it. `Resume` fails closed on an engagement
+  mismatch **or a scope-hash change** — state gathered under one authorization is
+  not carried into a run operating under another.
 - **B2 · Goal/objective decomposition** — engagement objectives become a tracked tree
   with per-node status, so "assess the API" decomposes and reports progress.
   *Done when:* lab engagement shows a goal tree; benchmark reports per-goal completion. *Deps:* B1. *M*
