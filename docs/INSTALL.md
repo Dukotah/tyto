@@ -14,6 +14,22 @@ setting up the offline data, and a quickstart.
   Exploit-DB, NetExec. These are invoked as separate processes and are never
   bundled into the binary — install only what you need.
 
+## 0. Run the doctor
+
+Before anything else, after the first build:
+
+```sh
+./bin/tyto doctor
+```
+
+`doctor` is read-only — it installs nothing, pulls nothing and touches no
+target. It reports, per check, what is ready, what each optional piece unlocks,
+and the **exact** command to close the gap, then ends with a copy-pasteable
+first lab run against your own machine. If a step below confuses you, the
+doctor's answer for your host is the authoritative one.
+
+Everything in the rest of this document is doctor's output written out long-hand.
+
 ## 1. Build
 
 From the repo root:
@@ -21,6 +37,17 @@ From the repo root:
 ```sh
 make build
 ```
+
+**If `make build` says `go: command not found`** while Go *is* installed: the
+installer drops the toolchain in `/usr/local/go/bin`, which is not on a default
+shell `PATH`. This has cost several operators ~20 minutes each.
+
+```sh
+export PATH=$PATH:/usr/local/go/bin      # and add it to ~/.bashrc to make it stick
+```
+
+`tyto doctor` detects exactly this case and prints the `export` line for the
+directory it actually found the toolchain in.
 
 This produces `./bin/tyto`. The build stamps the version from `git describe`
 into `github.com/dukotah/tyto/pkg/version.Version`.

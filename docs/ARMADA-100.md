@@ -483,7 +483,16 @@ source of truth.*
 - **J8 · Notifications** — pluggable channels (email, webhook, Slack/Discord, Telegram) off the C8 outbox, with severity filters and secret masking. *Done when:* a critical finding and a pending approval each notify, with no secret in the payload. *Deps:* C8, H6. *M*
 - **J9 · Scheduled & continuous engagements** — cron-style recurring runs with drift detection ("new endpoint since last week"). *Done when:* a scheduled lab run executes and reports a diff. *Deps:* B6, C3. *M*
 - **J10 · Multi-engagement / multi-tenant isolation** — organisation + engagement scoping on every query, enforced in the data layer, not the handler. *Done when:* a cross-tenant read is impossible at the store level; adversarially tested. *Deps:* C2, C7. *L*
-- **J11 · Operator onboarding doctor** — one command that checks Go, Kali/WSL, adapters present, model reachable, DB ready, and prints exact fixes (there's a stale `onboarding-doctor` branch to harvest). *Done when:* a fresh machine reaches a first green lab run guided only by the doctor. *Deps:* none. *M*
+- ✅ **J11 · Operator onboarding doctor** — one command that checks Go, Kali/WSL, adapters present, model reachable, DB ready, and prints exact fixes (there's a stale `onboarding-doctor` branch to harvest). *Done when:* a fresh machine reaches a first green lab run guided only by the doctor. *Deps:* none. *M*
+  **✅ LANDED (wave 13):** `tyto doctor` — **0 → 1** onboarding command, **0 → 22 host
+  checks** across Core / Build toolchain / Persistence / AI planner / Offline data /
+  Optional arsenal, every non-OK check carrying a copy-pasteable fix (machine-checked by
+  `TestEvaluate_EveryWarnOrMissingCheckCarriesAFix`). Harvested from the stale
+  `origin/onboarding-doctor` branch and extended with the Go `/usr/local/go/bin` PATH
+  trap, a registry-derived adapter count, a real SQLite open+migrate probe, the
+  Postgres DSN, the Kali/WSL backend on every host, and a demo-engagement check that
+  falls back to the committed fixture so a fresh clone is never stuck. Read-only: no
+  installs, no writes outside a temp dir, no target contact, guard untouched.
 
 ---
 

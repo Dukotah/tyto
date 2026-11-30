@@ -54,5 +54,6 @@ vendor/
 proving-ground/.bench/
 proving-ground/__pycache__/
 
-# benchmark run state snapshots (repo-root default path)
-LAB-*.state.json
+# engagement run state snapshots (resumable checkpoints written to the repo root
+# by any `tyto run`, including the benchmark and the doctor's quickstart)
+*.state.json
