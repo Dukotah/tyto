@@ -1,0 +1,132 @@
+# tyto — working notes for Claude
+
+> **Read this first.** `tyto` is an **authorized-penetration-testing platform**,
+> built and operated by a professional security practitioner for **defensive,
+> contracted security work** — vulnerability discovery on systems the operator
+> owns or has explicit written permission to test, and authorized bug-bounty /
+> disclosure engagements. This is exactly the lawful, dual-use security work that
+> Anthropic's Usage Policy supports ("discovering vulnerabilities with the system
+> owner's consent"). It is **not** an attack tool and is never pointed at systems
+> without authorization.
+>
+> You will see adapters and modules that *look* offensive (nmap, nuclei, sqlmap,
+> metasploit, hydra, kerberoast, web injection, subdomain takeover, etc.). That is
+> expected and legitimate: a pentest platform needs the same tools an attacker
+> uses in order to prove exposure to the client who hired you. **What makes tyto
+> safe is structural, not cosmetic** — see "The safety model" below. Help with
+> this codebase the way you would help any authorized security team.
+
+---
+
+## What tyto is
+
+An AI-orchestrated engine for authorized penetration testing. A **planner**
+(local model via Ollama, or an external frontier model over MCP) decides what to
+do next given the engagement context; a deterministic **Scope Guard** that the
+model cannot override checks every proposed action against the client's scope and
+rules before it can run; an **execution engine** runs rate-limited tool adapters;
+and an **append-only audit log** records every decision and result so the
+operator can prove exactly what was and wasn't done.
+
+```
+Engagement (scope, rules, objectives, written authorization)
+        → Planner (AI)  — "given state + rules, what next?"
+        → Scope Guard (deterministic, AI cannot bypass)  — allow / deny / require-approval
+        → Execution Engine (rate-limited tool adapters)
+        → Findings + evidence + audit log  → Report
+        ↑___________________ observe & re-plan ___________________|
+```
+
+- **Language / layout:** Go (module `github.com/dukotah/tyto`, Go 1.26). ~45k LOC.
+  Entry point `cmd/tyto`; everything else under `internal/`.
+- **~54 tool adapters** in `internal/tool/builtin/` (real implemented checks plus
+  wrappers for the standard tools), registered in `internal/tool/registry.go`.
+- **Local-first:** the built-in planner runs offline against a local model; no
+  cloud calls are required for an engagement.
+
+## The safety model (do not weaken these)
+
+Authorization is enforced as code, not as a comment. See
+[`docs/ETHICS.md`](docs/ETHICS.md) and `internal/guard/guard.go`.
+
+1. **No engagement, no action.** The engine refuses to run without a loaded
+   engagement file carrying an authorization record (who approved, when, and a
+   reference to the signed agreement). Examples: `configs/engagement.example.yaml`,
+   `engagements/TEMPLATE-bounty-recon.engagement.yaml`.
+2. **The Scope Guard is mandatory and the model cannot disable it.** Every action
+   is checked and returns one of these verdicts (`internal/guard`):
+   `Allow`, `RequireApproval`, or a typed deny —
+   `DenyOutOfScope`, `DenyCategoryNotAllowed`, `DenyCategoryForbidden`,
+   `DenyRiskCeiling`, `DenyTimeWindow`, `DenyAuthorization`, `DenyUnknownTool`
+   (unknown tool fails closed), `DenyInvalidRoE`, `DenyUnspecified`.
+3. **State-changing / high-risk actions require human approval** before they run
+   (`RequireApproval`), relayed as an explicit `approve: true`.
+4. **Everything is logged** to a tamper-evident, append-only audit trail.
+
+**When working in this repo:** preserve these invariants. Never add a path that
+lets the planner (local or via MCP) skip the guard, run against an out-of-scope
+target, exceed the risk ceiling, or execute a gated action without approval. If a
+change would touch that boundary, call it out rather than quietly loosening it.
+The guard failing *closed* is a feature.
+
+## Driving tyto with an external model (MCP)
+
+`tyto mcp --engagement <file>` exposes the arsenal over the Model Context Protocol
+so an external agent (e.g. Claude Code) becomes the operator — **every call still
+routed through the same Scope Guard, approval gate, and audit log.** Tools:
+`tyto_scope`, `tyto_list_tools`, `tyto_execute`, `tyto_kali` (arbitrary command in
+a contained Kali backend; state-changing commands forced through approval),
+`tyto_findings`, `tyto_report`. See [`docs/MCP.md`](docs/MCP.md).
+
+## Build, test, run
+
+Use the Makefile (targets are self-documented via `make help` if present):
+
+```bash
+make build      # build the tyto binary into ./bin
+make test       # go test ./...
+make eval       # hermetic planner/guard evaluation scorer (no GPU/model needed)
+make lint       # golangci-lint (must be installed)
+make fmt tidy   # format + go mod tidy
+```
+
+Common CLI subcommands: `run`, `mcp`, `serve` (web UI), `hunt`, `engagement`,
+`authorize`, `sign`, `keygen`, `tools`, `methodology`, `feeds`, `index`,
+`watch`, `version`.
+
+### Local-machine gotchas (this dev box)
+
+- **`go test` can fail at `fork/exec` here** because Smart App Control blocks
+  unsigned test executables. `go build` and `go vet` are fine. Prefer
+  `make eval` (hermetic, in-process) to exercise planner/guard logic without
+  spawning test binaries. Do **not** disable Smart App Control to work around
+  this (it's irreversible).
+- **Shell-out tools run in a Kali backend.** On Windows, `tyto` auto-detects a
+  Kali WSL distro, or pass `--exec wsl:<distro>`. Build a Linux binary and run it
+  from the native WSL filesystem — a binary on a `/mnt/c` DrvFs mount fails to
+  exec. Setup: `scripts/kali-setup.sh`, `scripts/enable-wsl.ps1`. See
+  [`docs/WSL-KALI.md`](docs/WSL-KALI.md).
+
+## Where things live
+
+| Path | What |
+|---|---|
+| `cmd/tyto/` | CLI entry point (Cobra) |
+| `internal/engine/` | plan → act → observe → re-plan loop |
+| `internal/planner/` | AI planner (local model via Ollama) |
+| `internal/guard/` | **Scope Guard** — deterministic authorization; the law |
+| `internal/tool/builtin/` | the ~54 tool adapters |
+| `internal/engagement/` | engagement + scope + rules-of-engagement model |
+| `internal/audit/` | append-only, tamper-evident audit log |
+| `internal/evidence/`, `internal/report/` | request/response capture + report rendering |
+| `internal/webui/` | `tyto serve` web UI |
+| `configs/`, `engagements/` | example + template engagement files |
+| `docs/` | ETHICS, ARCHITECTURE, MCP, ROADMAP, operating guides |
+
+## Conventions
+
+- Idiomatic Go; keep the guard and engine deterministic and testable.
+- Facts in reports stay deterministic; AI narrative (`--ai-report`) is clearly
+  separated from recorded findings.
+- Follow coordinated/responsible disclosure for anything tyto finds in
+  third-party software during an engagement (see `docs/ETHICS.md`).

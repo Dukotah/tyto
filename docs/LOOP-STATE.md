@@ -6,6 +6,12 @@ iterations compound instead of re-deriving. The ranked backlog lives in
 
 ---
 
+> **2026-11-30 — next backlog is [`ARMADA-100.md`](ARMADA-100.md).** The Northwind
+> ruler is maxed, so "15/15" is no longer progress. ARMADA-100 holds the measured
+> tyto-vs-ARTEX gap, the rules an armada must not break (incl. the AGPL clean-room
+> rule), and 100 ranked items across 11 parallel-safe lanes. Lane I (measurement)
+> runs first; P5/P6 below are carried forward there as I2 and I4.
+
 ## Loop doctrine (binding — this is what "a good iteration" means)
 
 1. **Measure or it didn't happen.** A commit must move a benchmark number
