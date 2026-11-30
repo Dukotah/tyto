@@ -255,13 +255,25 @@ func (s *Server) handle(ctx context.Context, line []byte, w *bufio.Writer) {
 	case "initialize":
 		s.reply(w, req.ID, map[string]any{
 			"protocolVersion": ProtocolVersion,
-			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "tyto", "version": version.Version},
+			"capabilities": map[string]any{
+				"tools": map[string]any{},
+				// Resources are the methodology: the PTES phases and the
+				// per-class playbooks (item A10). Reference material the driver
+				// READS, as against the tools it calls.
+				"resources": map[string]any{},
+			},
+			"serverInfo": map[string]any{"name": "tyto", "version": version.Version},
 		})
 	case "notifications/initialized", "notifications/cancelled":
 		// notifications: no response
 	case "ping":
 		s.reply(w, req.ID, map[string]any{})
+	case "resources/list":
+		s.reply(w, req.ID, map[string]any{"resources": ResourceManifest()})
+	case "resources/templates/list":
+		s.reply(w, req.ID, map[string]any{"resourceTemplates": []map[string]any{}})
+	case "resources/read":
+		s.handleResourceRead(req, w)
 	case "tools/list":
 		s.reply(w, req.ID, map[string]any{"tools": ToolManifest()})
 	case "tools/call":
@@ -348,6 +360,27 @@ func (s *Server) Call(ctx context.Context, name string, args map[string]any) (st
 		return "unknown tool: " + name, true
 	}
 	return h(ctx, args)
+}
+
+// handleResourceRead serves one resources/read. An unknown URI is a JSON-RPC
+// error (-32602, invalid params), not an empty document, so a driver that
+// mistyped a URI learns that rather than reading nothing.
+func (s *Server) handleResourceRead(req rpcRequest, w *bufio.Writer) {
+	var p struct {
+		URI string `json:"uri"`
+	}
+	if err := json.Unmarshal(req.Params, &p); err != nil {
+		s.write(w, &rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32602, Message: "invalid resources/read params: " + err.Error()}})
+		return
+	}
+	body, err := ReadResource(p.URI)
+	if err != nil {
+		s.write(w, &rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32602, Message: err.Error()}})
+		return
+	}
+	s.reply(w, req.ID, map[string]any{"contents": []map[string]any{
+		{"uri": p.URI, "mimeType": "text/markdown", "text": body},
+	}})
 }
 
 func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, w *bufio.Writer) {

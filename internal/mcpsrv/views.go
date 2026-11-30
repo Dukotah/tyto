@@ -33,6 +33,9 @@ func (s *Server) scopeText() string {
 		fmt.Fprintf(&b, "  - %s\n", t.Value)
 	}
 	b.WriteString("\nEvery tyto_execute / tyto_kali target is checked against this scope and these rules. Out-of-scope or over-ceiling actions are denied.\n")
+	// Point the driver at the methodology resources (item A10). A driver that
+	// never lists MCP resources would otherwise never find the playbooks.
+	b.WriteString("Operating procedures are served as MCP resources: tyto://playbook/run-loop first, then the per-class playbooks (api-recon, authz, injection, secrets, cloud-enum, ad-enum, tls-transport) and tyto://methodology/phases.\n")
 	return b.String()
 }
 
