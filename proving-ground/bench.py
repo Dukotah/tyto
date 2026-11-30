@@ -173,22 +173,47 @@ def main():
         stop_lab(runner, lab)
 
     findings = data.get("findings", [])
-    texts = [(finding_text(f), bool(f.get("validated"))) for f in findings]
+    # PROOF GATE (E3): a finding only earns "validated" credit if it cites the
+    # HTTP exchange that proves it. tyto marks a finding Validated on direct
+    # observation, so a validated finding with nothing to show is an unearned
+    # claim, and the benchmark must not pay for it. internal/report computes the
+    # flag (Totals.proven/unproven, FindingView.unproven) against the run's HTTP
+    # archive; the benchmark just refuses to credit what the report flagged.
+    #
+    # `unproven` is only ever set when the report was built against an archive.
+    # A run with --no-archive sets it nowhere, so the gate is silently inert
+    # there rather than failing every finding — which is why `archived` below is
+    # reported alongside the score: a 15/15 with 0 exchanges is not the same
+    # claim as a 15/15 with 500.
+    archived = int(data.get("totals", {}).get("exchanges", 0))
+    texts = []
+    for f in findings:
+        claimed = bool(f.get("validated"))
+        proven = claimed and not bool(f.get("unproven"))
+        texts.append((finding_text(f), claimed, proven))
 
     results, matched = [], set()
-    found = validated = 0
+    found = validated = claimed_only = 0
     for c in classes:
-        hit = val = False
-        for i, (t, v) in enumerate(texts):
+        hit = val = claim = False
+        for i, (t, v, p) in enumerate(texts):
             if any(m.lower() in t for m in c["match"]):
                 hit = True
                 matched.add(i)
                 if v:
+                    claim = True
+                if p:
                     val = True
         results.append({"id": c["id"], "name": c["name"], "severity": c["severity"],
-                        "found": hit, "validated": val})
+                        "found": hit, "validated": val,
+                        # claimed-but-unproven: the class was asserted validated
+                        # and no exchange backs it. This is the number that must
+                        # stay 0, and it is reported per class so a regression
+                        # names the culprit instead of just moving a total.
+                        "unproven_claim": bool(claim and not val)})
         found += hit
         validated += val
+        claimed_only += bool(claim and not val)
 
     total = len(classes)
     unmatched = len(findings) - len(matched)
@@ -210,6 +235,12 @@ def main():
             "coverage_pct": round(100 * found / total, 1),
             "validated_pct": round(100 * validated / total, 1),
             "raw_findings": len(findings), "unmatched_findings": unmatched,
+            # Proof plane (E3): exchanges archived this run, and how the
+            # report's own validated set splits into proof-backed and not.
+            "exchanges_archived": archived,
+            "proven_findings": int(data.get("totals", {}).get("proven", 0)),
+            "unproven_findings": int(data.get("totals", {}).get("unproven", 0)),
+            "unproven_classes": claimed_only,
         },
         "chain_depth": depth,
         "classes": results,
@@ -219,7 +250,16 @@ def main():
     t = scorecard["totals"]
     print(f"\n=== tyto capability scorecard (planner={args.planner}, runner={runner}) ===")
     print(f"coverage   : {found}/{total} classes  ({t['coverage_pct']}%)")
-    print(f"validated  : {validated}/{total}  ({t['validated_pct']}%)")
+    print(f"validated  : {validated}/{total}  ({t['validated_pct']}%)  [proof-backed only]")
+    print(f"exchanges  : {archived} archived; "
+          f"{t['proven_findings']} of {t['proven_findings'] + t['unproven_findings']} "
+          f"validated findings cite one")
+    if claimed_only:
+        names = ", ".join(r["id"] for r in results if r["unproven_claim"])
+        print(f"UNPROVEN   : {claimed_only} class(es) claimed validated with NO "
+              f"exchange — credit withheld: {names}")
+    elif archived == 0:
+        print("UNPROVEN   : no HTTP archive in this run — the proof gate did not run")
     print(f"chain depth: {depth}/3")
     print(f"findings   : {len(findings)} raw  ({unmatched} unmatched to a class)")
     misses = [r["id"] for r in results if not r["found"]]

@@ -640,8 +640,20 @@ func (e *Engine) commit(ad *admitted) (bool, error) {
 	if ad.err != nil {
 		fmt.Fprintf(e.out, "  ERROR %-12s %-22s — %v\n", a.Tool, a.Target, ad.err)
 	}
+	// Bind this action's captured exchanges to every finding it produced, so a
+	// finding's proof is the literal traffic behind it rather than a prose
+	// Evidence string. Done for duplicates too: the same finding reached a second
+	// way deserves both proofs, and Associate dedups evidence IDs. A finding with
+	// no bound exchange is flagged unproven downstream (internal/report).
+	var exchangeIDs []string
+	if e.opts.Evidence != nil && ad.cap != nil {
+		exchangeIDs = ad.cap.IDs()
+	}
 	newFinding := false
 	for _, f := range res.Findings {
+		if len(exchangeIDs) > 0 {
+			e.opts.Evidence.Associate(f.ID, exchangeIDs...)
+		}
 		if e.state.AddFinding(f) {
 			newFinding = true
 			e.emit(Event{Kind: "finding", Severity: f.Severity.String(), Title: f.Title, Target: f.Target, Tool: f.Tool})
@@ -676,6 +688,10 @@ func (e *Engine) commit(ad *admitted) (bool, error) {
 	if err := e.rec("result", map[string]any{
 		"action": a.ID, "success": res.Success, "output": res.Output,
 		"findings": len(res.Findings), "assets": len(res.Assets),
+		// How many HTTP exchanges this action archived and bound to its
+		// findings — the audit trail now records the proof count, not just the
+		// claim count.
+		"exchanges": len(exchangeIDs),
 	}); err != nil {
 		return false, err
 	}

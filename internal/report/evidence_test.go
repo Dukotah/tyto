@@ -71,8 +71,16 @@ func TestRenderWithEvidenceAttachesCapturedTraffic(t *testing.T) {
 	}
 }
 
-// A report built without an evidence store (or with a store that has no record
-// for a finding) must render exactly as the plain renderers — no regressions.
+// A report built WITHOUT an evidence store must render exactly as the plain
+// renderers — no regressions for callers that pass nil.
+//
+// Note the asymmetry between nil and empty, which is deliberate (E3): a nil
+// store means "no archive was kept, so this report makes no claim about proof",
+// while an EMPTY archive means "traffic was recorded and this finding cites
+// none of it" — which is a proof gap worth printing. An earlier version of this
+// test asserted empty was byte-identical to plain; that assertion is what the
+// unproven flag supersedes, and TestUnprovenValidatedFindingIsFlagged in
+// proof_test.go now pins the empty-archive behaviour.
 func TestRenderWithoutEvidenceMatchesPlain(t *testing.T) {
 	eng := &engagement.Engagement{ID: "E", Client: "C"}
 	st := state.New()
@@ -84,20 +92,28 @@ func TestRenderWithoutEvidenceMatchesPlain(t *testing.T) {
 	if RenderWithEvidence(eng, st, nil) != Render(eng, st) {
 		t.Errorf("RenderWithEvidence(nil) diverged from Render")
 	}
-	// An empty store (no associations) must also be byte-identical to plain.
-	if RenderWithEvidence(eng, st, evidence.NewMemStore()) != Render(eng, st) {
-		t.Errorf("RenderWithEvidence(empty store) diverged from Render")
-	}
 
 	plainJSON, err := RenderJSON(eng, st)
 	if err != nil {
 		t.Fatal(err)
 	}
-	evJSON, err := RenderJSONWithEvidence(eng, st, evidence.NewMemStore())
+	nilJSON, err := RenderJSONWithEvidence(eng, st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(plainJSON) != string(evJSON) {
-		t.Errorf("JSON with empty evidence store diverged from plain JSON")
+	if string(plainJSON) != string(nilJSON) {
+		t.Errorf("JSON with a nil evidence store diverged from plain JSON")
+	}
+
+	// An UNVALIDATED finding claims no proof, so even an empty archive must
+	// leave it byte-identical to plain: the gate only ever fires on a claim.
+	st2 := state.New()
+	st2.AddFinding(state.Finding{
+		ID: "F-2", Title: "Possible IDOR", Severity: state.SeverityMedium,
+		Target: "http://h/", Tool: "accesscontrol", Validated: false,
+	})
+	withEmpty := RenderWithEvidence(eng, st2, evidence.NewMemStore())
+	if withEmpty != Render(eng, st2) {
+		t.Errorf("an unvalidated finding diverged under an empty archive:\n%s", withEmpty)
 	}
 }

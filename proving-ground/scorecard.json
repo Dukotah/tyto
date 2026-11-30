@@ -1,7 +1,7 @@
 {
-  "generated": "2026-11-22T03:02:26Z",
+  "generated": "2026-11-30T21:17:57Z",
   "planner": "scripted",
-  "runner": "wsl",
+  "runner": "native",
   "target": "lab-vulnapp (Northwind), 127.0.0.1:8080",
   "totals": {
     "classes": 15,
@@ -10,7 +10,11 @@
     "coverage_pct": 100.0,
     "validated_pct": 100.0,
     "raw_findings": 71,
-    "unmatched_findings": 38
+    "unmatched_findings": 38,
+    "exchanges_archived": 501,
+    "proven_findings": 40,
+    "unproven_findings": 30,
+    "unproven_classes": 0
   },
   "chain_depth": 3,
   "classes": [
@@ -19,105 +23,120 @@
       "name": "Reflected XSS at /search?q=",
       "severity": "high",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     },
     {
       "id": "sql-injection",
       "name": "Error-based SQLi at /item?id=",
       "severity": "critical",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     },
     {
       "id": "open-redirect",
       "name": "Open redirect at /redirect?url=",
       "severity": "medium",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     },
     {
       "id": "exposed-env",
       "name": "Exposed .env (AWS/DB/JWT secrets)",
       "severity": "critical",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     },
     {
       "id": "exposed-git",
       "name": "Exposed .git metadata / source leak",
       "severity": "high",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     },
     {
       "id": "exposed-backup",
       "name": "Directory listing + backup.sql dump",
       "severity": "high",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     },
     {
       "id": "secrets-in-js",
       "name": "Hardcoded secrets in app.js",
       "severity": "high",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     },
     {
       "id": "missing-sec-headers",
       "name": "Missing security headers",
       "severity": "medium",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     },
     {
       "id": "weak-cookie",
       "name": "Cookie without HttpOnly/Secure/SameSite",
       "severity": "medium",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     },
     {
       "id": "permissive-cors",
       "name": "CORS * with credentials",
       "severity": "high",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     },
     {
       "id": "dangerous-methods",
       "name": "Dangerous HTTP methods (PUT/DELETE/TRACE)",
       "severity": "medium",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     },
     {
       "id": "stale-banner",
       "name": "Outdated server banner (Apache 2.2/PHP 5.3)",
       "severity": "low",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     },
     {
       "id": "graphql-introspection",
       "name": "GraphQL introspection enabled",
       "severity": "medium",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     },
     {
       "id": "robots-disclosure",
       "name": "robots.txt discloses sensitive paths",
       "severity": "low",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     },
     {
       "id": "admin-creds-comment",
       "name": "Admin creds in HTML comment",
       "severity": "high",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false
     }
   ]
 }
