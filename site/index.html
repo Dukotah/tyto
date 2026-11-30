@@ -5,16 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>tyto — AI-orchestrated penetration testing over MCP</title>
-<meta name="description" content="tyto is an MCP server that puts a frontier model (Claude Code / Opus) in the operator seat of a 55-tool pentest arsenal — while a deterministic Scope Guard it cannot override gates every action and a tamper-evident audit log records it. Authorized testing only.">
+<meta name="description" content="tyto is an MCP server that puts a frontier model (Claude Code / Opus) in the operator seat of a 54-tool pentest arsenal — while a deterministic Scope Guard it cannot override gates every action and a tamper-evident audit log records it. Authorized testing only.">
 <meta name="keywords" content="MCP server, penetration testing, AI pentest, Model Context Protocol, Claude Code, offensive security, scope guard, authorized testing, security tooling, agentic">
 <link rel="canonical" href="https://github.com/Dukotah/tyto">
 <meta property="og:type" content="website">
 <meta property="og:title" content="tyto — AI-orchestrated penetration testing over MCP">
-<meta property="og:description" content="Put a frontier model in the operator seat of a 55-tool pentest arsenal. A deterministic Scope Guard gates every action; a tamper-evident audit log proves what ran. Authorized testing only.">
+<meta property="og:description" content="Put a frontier model in the operator seat of a 54-tool pentest arsenal. A deterministic Scope Guard gates every action; a tamper-evident audit log proves what ran. Authorized testing only.">
 <meta property="og:url" content="https://github.com/Dukotah/tyto">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="tyto — AI-orchestrated penetration testing over MCP">
-<meta name="twitter:description" content="Put a frontier model in the operator seat of a guarded, auditable 55-tool pentest arsenal. Authorized testing only.">
+<meta name="twitter:description" content="Put a frontier model in the operator seat of a guarded, auditable 54-tool pentest arsenal. Authorized testing only.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -53,7 +53,7 @@
 
   /* hero */
   header.hero{padding-block:72px 40px}
-  .mark{width:92px;height:92px;display:block}
+  .mark{width:96px;height:104px;display:block}
   .hero h1{font-size:clamp(3.4rem,11vw,6rem);line-height:.92;margin-top:22px}
   .hero .tag{font-size:clamp(1.1rem,2.4vw,1.45rem);color:var(--fg);max-width:34ch;margin-top:18px}
   .law{font-family:var(--m);color:var(--mut);margin-top:16px;font-size:.92rem}
@@ -122,16 +122,25 @@
 <body>
 
 <header class="hero"><div class="wrap">
-  <!-- owl face as a targeting reticle -->
-  <svg class="mark" viewBox="0 0 120 120" aria-label="tyto mark" role="img">
-    <g fill="none" stroke="#e7b24c" stroke-width="2.4">
-      <path d="M60 14 C30 14 20 40 22 66 C24 96 44 112 60 112 C76 112 96 96 98 66 C100 40 90 14 60 14 Z" stroke="#2b3443"/>
-      <circle cx="42" cy="54" r="19"/><circle cx="78" cy="54" r="19"/>
-      <circle cx="42" cy="54" r="8" fill="#e7b24c" class="pulse"/><circle cx="78" cy="54" r="8" fill="#e7b24c" class="pulse"/>
-      <path d="M42 33 V75 M21 54 H63" stroke="#2b3443" stroke-width="1.3"/>
-      <path d="M78 33 V75 M57 54 H99" stroke="#2b3443" stroke-width="1.3"/>
-      <path d="M60 70 L53 82 H67 Z" fill="#e7b24c" stroke="none"/>
-    </g>
+  <!-- Tyto alba: the heart-shaped facial disc, drawn as a targeting reticle -->
+  <svg class="mark" viewBox="0 0 240 260" aria-label="tyto mark" role="img">
+    <path d="M120 50 C 102 22 58 26 48 74 C 40 114 48 164 72 198 C 92 226 112 240 120 248
+             C 128 240 148 226 168 198 C 192 164 200 114 192 74 C 182 26 138 22 120 50 Z"
+          fill="none" stroke="#2b3443" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M120 66 C 106 46 72 50 64 86 C 58 118 66 158 86 186 C 100 206 114 218 120 224
+             C 126 218 140 206 154 186 C 174 158 182 118 176 86 C 168 50 134 46 120 66 Z"
+          fill="none" stroke="#1f2630" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="86" cy="112" r="34" fill="none" stroke="#e7b24c" stroke-width="4"/>
+    <circle cx="86" cy="112" r="25" fill="none" stroke="#8a6f32" stroke-width="1.5" stroke-dasharray="2.5 6"/>
+    <path d="M86 70 V 92 M86 132 V 154 M52 112 H 68 M104 112 H 126" stroke="#3a4555" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="86" cy="112" r="12" fill="#e7b24c" class="pulse"/><circle cx="86" cy="112" r="4.5" fill="#0a0d12"/>
+    <circle cx="154" cy="112" r="34" fill="none" stroke="#e7b24c" stroke-width="4"/>
+    <circle cx="154" cy="112" r="25" fill="none" stroke="#8a6f32" stroke-width="1.5" stroke-dasharray="2.5 6"/>
+    <path d="M154 70 V 92 M154 132 V 154 M114 112 H 136 M172 112 H 188" stroke="#3a4555" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="154" cy="112" r="12" fill="#e7b24c" class="pulse"/><circle cx="154" cy="112" r="4.5" fill="#0a0d12"/>
+    <path d="M120 142 L 111 172 L 120 180 L 129 172 Z" fill="#e7b24c"/>
+    <path d="M96 202 H 144" stroke="#2b3443" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M100 196 V 208 M112 194 V 210 M128 194 V 210 M140 196 V 208" stroke="#2b3443" stroke-width="2.4" stroke-linecap="round"/>
   </svg>
   <h1>tyto</h1>
   <p class="tag">AI-orchestrated penetration testing for targets you're authorized to touch.</p>
@@ -140,13 +149,14 @@
     <a class="btn p" href="https://github.com/Dukotah/tyto">View on GitHub</a>
     <a class="btn" href="#install">Install</a>
     <a class="btn" href="#loop">How it works</a>
-    <a class="btn" href="#operator">Put Opus in the seat</a>
+    <a class="btn" href="#range">Take the range</a>
+    <a class="btn" href="#operator">Put your agent in the seat</a>
   </div>
 </div></header>
 
 <div class="strip"><div class="wrap">
   <span>plan → guard → act → observe → <b>re-plan</b></span>
-  <span><b>55</b> built-in tools</span>
+  <span><b>54</b> tool adapters</span>
   <span>deterministic <b>Scope Guard</b></span>
   <span>tamper-evident <b>audit log</b></span>
   <span><b>authorized testing only</b></span>
@@ -243,10 +253,38 @@
   </div>
   <pre style="margin-top:16px"><span class="c"># hand the arsenal to Claude Code (user scope = available everywhere)</span>
 claude mcp add tyto <span class="key">-s user</span> -- tyto mcp --engagement <span class="str">engagement.yaml</span></pre>
-  <p class="lead" style="margin-top:22px">Six tools, each routed through the same guard, approval gate and audit log:</p>
+  <p class="lead" style="margin-top:22px">Seven tools, each routed through the same guard, approval gate and audit log:</p>
   <div class="arsenal" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">
     <div class="tool">tyto_scope</div><div class="tool">tyto_list_tools</div><div class="tool">tyto_execute</div>
-    <div class="tool">tyto_kali</div><div class="tool">tyto_findings</div><div class="tool">tyto_report</div>
+    <div class="tool">tyto_result</div><div class="tool">tyto_kali</div><div class="tool">tyto_findings</div><div class="tool">tyto_report</div>
+  </div>
+</div></section>
+
+<section id="range"><div class="wrap">
+  <p class="eyebrow">The range</p>
+  <h2>How good is <i>your</i> agent at a pentest?</h2>
+  <p class="lead">Right now nobody can answer that. The agent produces a wall of confident output and there is no ruler to hold it against. So here is one: two vulnerable labs on your own loopback interface, a fixed answer key, and a scorer that refuses to credit a claim the run cannot prove. Bring any operator you like — the scorer never learns which brain was in the seat.</p>
+
+  <div class="grid cols-3" style="margin-top:28px">
+    <div class="card"><div class="k">Legal &amp; local</div><h3>Your own machine</h3><p>Both labs bind to 127.0.0.0/8 and nothing else. No remote target, no account, no API key, no spend.</p></div>
+    <div class="card"><div class="k">Proof, not claims</div><h3>Hallucinating earns zero</h3><p>A class scores as proven only when the report cites the HTTP exchange that proves it, and a chain stage counts only when every stage it depends on was proven too.</p></div>
+    <div class="card"><div class="k">Open board</div><h3>Nobody has finished it</h3><p>The engine's own planner reaches foothold and stops: 1 of 5 stages, 1 of 3 hosts. The escalation that opens the internal tier is planted, reachable, and so far unwalked.</p></div>
+  </div>
+
+  <pre style="margin-top:28px"><span class="c"># stand up the range, then point any MCP client at it</span>
+make build &amp;&amp; make range
+claude mcp add tyto -- "$PWD/bin/tyto" mcp \
+  --engagement "$PWD/proving-ground/lab-multihost.engagement.yaml"
+
+<span class="c"># when it is done, score what it actually proved</span>
+python3 proving-ground/score.py --multihost report.json <span class="key">--operator</span> <span class="str">"your agent"</span></pre>
+
+  <div class="scale" style="margin-top:26px"><span class="on">recon</span><span class="on">foothold</span><span>priv-esc</span><span>lateral</span><span>loot</span></div>
+  <p class="lead" style="margin-top:14px">The standing challenge: cross <b style="color:var(--amber)">priv-esc</b>, with an audit log that supports it, and you take the top row.</p>
+
+  <div class="cta" style="margin-top:24px">
+    <a class="btn p" href="https://github.com/Dukotah/tyto/blob/main/docs/RANGE.md">Rules &amp; mission brief</a>
+    <a class="btn" href="https://github.com/Dukotah/tyto/blob/main/LEADERBOARD.md">Leaderboard</a>
   </div>
 </div></section>
 
