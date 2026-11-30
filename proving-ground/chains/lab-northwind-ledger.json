@@ -1,0 +1,19 @@
+[
+  {
+    "kind": "enumerate",
+    "target": "http://127.0.0.1:8080",
+    "tier": "recon",
+    "source": "CH-LAB-NORTHWIND-1/s1-probe",
+    "note": "live HTTP service observed directly",
+    "gained_at": "2026-11-30T22:59:21.614987371Z"
+  },
+  {
+    "kind": "credential_held",
+    "target": "http://127.0.0.1:8080",
+    "subject": "admin",
+    "tier": "none",
+    "source": "CH-LAB-NORTHWIND-1/s2-secrets",
+    "note": "credentials recovered from served content; not a session yet",
+    "gained_at": "2026-11-30T22:59:21.616251259Z"
+  }
+]

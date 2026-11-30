@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/dukotah/tyto/internal/audit"
+	"github.com/dukotah/tyto/internal/chain"
 	"github.com/dukotah/tyto/internal/engagement"
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/report"
@@ -165,6 +166,7 @@ type Server struct {
 	state    *state.State
 	audit    *audit.Log
 	sessions map[string]string // host -> cookie, replayed to later actions
+	chains   []*chain.Chain    // exploitation chains recorded this session (F1)
 	actionNo atomic.Int64
 	// results holds the last N full adapter results for tyto_result drill-down,
 	// so the per-call summary can stay inside ceilingBytes without losing data.
@@ -195,6 +197,26 @@ func NewWithCeiling(eng *engagement.Engagement, reg *tool.Registry, g *guard.Gua
 
 // State exposes the shared knowledge store (assets/findings/credentials).
 func (s *Server) State() *state.State { return s.state }
+
+// Chains are the exploitation chains recorded in this session (F1). They are
+// surfaced by tyto_state and attached to the rendered report.
+func (s *Server) Chains() []*chain.Chain { return s.chains }
+
+// RecordChain appends a finished chain to the session.
+func (s *Server) RecordChain(c *chain.Chain) { s.chains = append(s.chains, c) }
+
+// Ledger is the run's capability ledger (F2): the typed facts the state store
+// already holds, plus every capability a recorded chain stage actually gained.
+// It is recomputed on each call so it can never drift from the state it reads.
+func (s *Server) Ledger() *chain.Ledger {
+	l := chain.LedgerFromState(s.state)
+	for _, c := range s.chains {
+		for _, cp := range c.LedgerCaps {
+			l.Grant(cp)
+		}
+	}
+	return l
+}
 
 // ---- JSON-RPC plumbing ----------------------------------------------------
 
@@ -317,8 +339,13 @@ func (s *Server) Handlers() map[string]ToolHandler {
 		"tyto_findings": func(context.Context, map[string]any) (string, bool) {
 			return s.findingsText(), false
 		},
+		"tyto_state": func(context.Context, map[string]any) (string, bool) {
+			return s.stateText(), false
+		},
 		"tyto_report": func(context.Context, map[string]any) (string, bool) {
-			return report.Render(s.eng, s.state), false
+			r := report.Build(s.eng, s.state)
+			r.AttachChains(s.chains)
+			return report.RenderReport(r), false
 		},
 		"tyto_execute": func(ctx context.Context, args map[string]any) (string, bool) {
 			return s.execAction(ctx, argStr(args, "tool"), argStr(args, "target"),

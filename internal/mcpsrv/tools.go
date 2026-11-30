@@ -62,6 +62,11 @@ func ToolManifest() []map[string]any {
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{
+			"name":        "tyto_state",
+			"description": "Show the CAPABILITY LEDGER: what this run can now DO (enumerate, file read, command exec, session as a user, DB read), which capability tiers it has actually crossed, and the exploitation chains recorded so far. Plan against this rather than against vuln names — a chain stage's preconditions are capabilities, so a stage you want will be skipped unless the capability it needs is listed here.",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+		},
+		{
 			"name":        "tyto_report",
 			"description": "Render the markdown penetration-test report from everything discovered so far.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},

@@ -86,3 +86,61 @@ func (s *Server) findingsText() string {
 	}
 	return b.String()
 }
+
+// stateText renders the capability ledger (F2): what the run can now DO, the
+// capability tiers it has crossed, and the chains recorded so far. Capabilities
+// are the planning vocabulary a chain's preconditions are written in, so this is
+// the view a driver should read before proposing a chain stage.
+func (s *Server) stateText() string {
+	var b strings.Builder
+	l := s.Ledger()
+	caps := l.Capabilities()
+	depth, max, rungs := l.Depth()
+
+	b.WriteString("CAPABILITY LEDGER — what this run can now do\n\n")
+	if len(caps) == 0 {
+		b.WriteString("  (nothing yet: no assets enumerated, no chain stage has gained anything)\n")
+	}
+	for _, c := range caps {
+		line := fmt.Sprintf("  %-16s tier=%-9s", c.Kind, c.Tier)
+		if c.Target != "" {
+			line += " on " + c.Target
+		}
+		if c.Subject != "" {
+			line += " as " + c.Subject
+		}
+		line += "  [" + c.Source + "]"
+		b.WriteString(line + "\n")
+		if c.Note != "" {
+			b.WriteString("      " + c.Note + "\n")
+		}
+	}
+
+	fmt.Fprintf(&b, "\nCHAIN DEPTH: %d/%d capability tiers crossed\n", depth, max)
+	for _, r := range rungs {
+		mark := "  "
+		switch {
+		case r.Counted:
+			mark = "x "
+		case r.Held:
+			mark = "! "
+		}
+		line := fmt.Sprintf("  [%s] %s", strings.TrimSpace(mark), r.Tier)
+		if r.Held && !r.Counted {
+			line += fmt.Sprintf(" — held but BLOCKED: requires %s, not crossed", r.Requires)
+		}
+		b.WriteString(line + "\n")
+	}
+
+	fmt.Fprintf(&b, "\nCHAINS RECORDED: %d\n", len(s.chains))
+	for _, c := range s.chains {
+		fmt.Fprintf(&b, "  %s (%s): %d/%d stages succeeded, depth %d/%d\n",
+			c.ID, c.Name, c.Succeeded(), len(c.Stages), c.Depth, c.MaxDepth)
+		for _, st := range c.Stages {
+			fmt.Fprintf(&b, "    %-10s %-10s %s\n", st.ID, st.Status, st.Action.Tool)
+		}
+	}
+	b.WriteString("\nPlan against the capabilities above, not finding titles: a chain stage " +
+		"whose required capability is not listed is skipped before it runs.\n")
+	return b.String()
+}

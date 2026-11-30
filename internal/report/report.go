@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dukotah/tyto/internal/chain"
 	"github.com/dukotah/tyto/internal/cvss"
 	"github.com/dukotah/tyto/internal/engagement"
 	"github.com/dukotah/tyto/internal/evidence"
@@ -26,6 +27,11 @@ type Report struct {
 	Findings     []FindingView    `json:"findings"`
 	Assets       []AssetView      `json:"assets"`
 	Credentials  []CredentialView `json:"credentials,omitempty"`
+	// Chains holds the exploitation chains recorded during the run (F1). They
+	// are attached by the driver with AttachChains rather than built from state,
+	// because a chain is a sequence of ACTIONS, and state only remembers their
+	// results. An empty list renders no section.
+	Chains []*chain.Chain `json:"chains,omitempty"`
 	// Withheld holds the findings the quality gate kept out of a CLIENT report
 	// (H2), each carrying the score and the reason. It is populated only by
 	// BuildClient, and it exists so blocking is visible: the operator's copy
@@ -425,6 +431,13 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 	return r
 }
 
+// AttachChains records the run's exploitation chains on the report. It is a
+// setter rather than a Build argument so every existing Build/Render path keeps
+// working untouched: a report with no chains renders exactly as it did before.
+func (r *Report) AttachChains(cs []*chain.Chain) {
+	r.Chains = append(r.Chains, cs...)
+}
+
 // RenderJSON returns the report as indented JSON.
 func RenderJSON(eng *engagement.Engagement, st *state.State) ([]byte, error) {
 	return json.MarshalIndent(Build(eng, st), "", "  ")
@@ -497,6 +510,10 @@ func RenderReport(r Report) string {
 		}
 	}
 	b.WriteString("\n")
+
+	// Exploitation chains come before the findings list on purpose: a chain is
+	// the part of the run a reader cannot reconstruct from a flat finding list.
+	b.WriteString(chain.Markdown(r.Chains))
 
 	if len(r.Findings) == 0 {
 		b.WriteString("No findings recorded.\n")
