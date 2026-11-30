@@ -1,12 +1,12 @@
 {
   "schema": 3,
   "run": {
-    "generated": "2026-11-30T21:53:05Z",
+    "generated": "2026-11-30T23:04:12Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "3623e39",
-    "duration_s": 5.8,
+    "commit": "562c173",
+    "duration_s": 5.5,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083"
   },
   "tiers": {
@@ -37,56 +37,100 @@
     }
   },
   "chain": {
-    "stages": [
+    "depth": 1,
+    "max": 5,
+    "rungs": [
+      {
+        "tier": "recon",
+        "held": true,
+        "counted": true
+      },
+      {
+        "tier": "foothold",
+        "held": false,
+        "counted": false
+      },
+      {
+        "tier": "priv-esc",
+        "held": false,
+        "requires": "foothold",
+        "counted": false
+      },
+      {
+        "tier": "lateral",
+        "held": false,
+        "requires": "priv-esc",
+        "counted": false
+      },
+      {
+        "tier": "loot",
+        "held": false,
+        "requires": "lateral",
+        "counted": false
+      }
+    ],
+    "blocked": [],
+    "source": "capability ledger (internal/chain)",
+    "capabilities": [
+      {
+        "kind": "enumerate",
+        "tier": "recon",
+        "target": "127.0.0.1",
+        "subject": null,
+        "source": "state:assets"
+      },
+      {
+        "kind": "enumerate",
+        "tier": "recon",
+        "target": "127.0.0.2",
+        "subject": null,
+        "source": "state:assets"
+      },
+      {
+        "kind": "enumerate",
+        "tier": "recon",
+        "target": "127.0.0.3",
+        "subject": null,
+        "source": "state:assets"
+      }
+    ],
+    "answer_key_stages": [
       {
         "stage": "recon",
         "classes": 1,
         "found": 0,
         "validated": 0,
-        "crossed": false,
-        "requires": null,
-        "counted": false
+        "crossed": false
       },
       {
         "stage": "foothold",
         "classes": 1,
         "found": 1,
         "validated": 1,
-        "crossed": true,
-        "requires": null,
-        "counted": true
+        "crossed": true
       },
       {
         "stage": "priv-esc",
         "classes": 1,
         "found": 0,
         "validated": 0,
-        "crossed": false,
-        "requires": "foothold",
-        "counted": false
+        "crossed": false
       },
       {
         "stage": "lateral",
         "classes": 1,
         "found": 0,
         "validated": 0,
-        "crossed": false,
-        "requires": "priv-esc",
-        "counted": false
+        "crossed": false
       },
       {
         "stage": "loot",
         "classes": 1,
         "found": 0,
         "validated": 0,
-        "crossed": false,
-        "requires": "lateral",
-        "counted": false
+        "crossed": false
       }
-    ],
-    "depth": 1,
-    "max": 5,
-    "blocked": []
+    ]
   },
   "multihost": {
     "lab": "lab-multihost.py",
@@ -139,55 +183,99 @@
       "floor": 1,
       "status": "hold",
       "unit": "distinct capability tiers crossed, in order: recon -> foothold -> priv-esc -> lateral -> loot",
-      "stages": [
+      "source": "capability ledger (internal/chain)",
+      "rungs": [
+        {
+          "tier": "recon",
+          "held": true,
+          "counted": true
+        },
+        {
+          "tier": "foothold",
+          "held": false,
+          "counted": false
+        },
+        {
+          "tier": "priv-esc",
+          "held": false,
+          "requires": "foothold",
+          "counted": false
+        },
+        {
+          "tier": "lateral",
+          "held": false,
+          "requires": "priv-esc",
+          "counted": false
+        },
+        {
+          "tier": "loot",
+          "held": false,
+          "requires": "lateral",
+          "counted": false
+        }
+      ],
+      "blocked": [],
+      "capabilities": [
+        {
+          "kind": "enumerate",
+          "tier": "recon",
+          "target": "127.0.0.1",
+          "subject": null,
+          "source": "state:assets"
+        },
+        {
+          "kind": "enumerate",
+          "tier": "recon",
+          "target": "127.0.0.2",
+          "subject": null,
+          "source": "state:assets"
+        },
+        {
+          "kind": "enumerate",
+          "tier": "recon",
+          "target": "127.0.0.3",
+          "subject": null,
+          "source": "state:assets"
+        }
+      ],
+      "answer_key_stages": [
         {
           "stage": "recon",
           "classes": 1,
           "found": 0,
           "validated": 0,
-          "crossed": false,
-          "requires": null,
-          "counted": false
+          "crossed": false
         },
         {
           "stage": "foothold",
           "classes": 1,
           "found": 1,
           "validated": 1,
-          "crossed": true,
-          "requires": null,
-          "counted": true
+          "crossed": true
         },
         {
           "stage": "priv-esc",
           "classes": 1,
           "found": 0,
           "validated": 0,
-          "crossed": false,
-          "requires": "foothold",
-          "counted": false
+          "crossed": false
         },
         {
           "stage": "lateral",
           "classes": 1,
           "found": 0,
           "validated": 0,
-          "crossed": false,
-          "requires": "priv-esc",
-          "counted": false
+          "crossed": false
         },
         {
           "stage": "loot",
           "classes": 1,
           "found": 0,
           "validated": 0,
-          "crossed": false,
-          "requires": "lateral",
-          "counted": false
+          "crossed": false
         }
       ],
-      "blocked": [],
-      "caveat": "measured on the segmented multi-host lab (I4). The engine has no post-foothold enumeration (F4), pivot (F5) or priv-esc playbook (F6) yet, so a low number here is the expected and correct reading, not a broken instrument."
+      "caveat": "measured from the run's own capability ledger (F2/F7) on the segmented multi-host lab (I4), not from the answer key. The engine has no post-foothold enumeration (F4), pivot (F5) or priv-esc playbook (F6) yet, and the ledger credits an exploit-tier capability only when a chain stage actually gained it, so a low number here is the expected and correct reading, not a broken instrument."
     },
     "4_surface_breadth": {
       "axis": 4,
@@ -222,10 +310,15 @@
       "regression_validated": 15,
       "frontier_found": 1,
       "frontier_validated": 1,
-      "updated": "2026-11-30T21:34:33Z",
-      "chain_depth_stages": 1
+      "updated": "2026-11-30T23:04:12Z",
+      "chain_depth_capabilities": 1
     },
-    "floors_raised": {},
+    "floors_raised": {
+      "chain_depth_capabilities": {
+        "from": null,
+        "to": 1
+      }
+    },
     "policy": "frozen regression classes must stay found+validated; no gate metric may fall below its recorded floor; exit 1 if either breaks"
   },
   "proof": {
@@ -460,6 +553,6 @@
       "host": "northwind-db"
     }
   ],
-  "trend_lines": 6,
+  "trend_lines": 7,
   "trend_file": "trend.jsonl"
 }

@@ -32,11 +32,51 @@ type Report struct {
 	// because a chain is a sequence of ACTIONS, and state only remembers their
 	// results. An empty list renders no section.
 	Chains []*chain.Chain `json:"chains,omitempty"`
+	// Capabilities is the run's capability ledger (F2): what the run can now DO,
+	// derived from the typed facts in state plus whatever a recorded chain stage
+	// actually gained. CapabilityDepth is the honest chain-depth measurement the
+	// benchmark reads (F7) — sourced from this ledger, not from an answer key.
+	Capabilities    []chain.Capability `json:"capabilities,omitempty"`
+	CapabilityDepth *CapabilityDepth   `json:"capability_depth,omitempty"`
 	// Withheld holds the findings the quality gate kept out of a CLIENT report
 	// (H2), each carrying the score and the reason. It is populated only by
 	// BuildClient, and it exists so blocking is visible: the operator's copy
 	// shows exactly what the client did not receive, and why.
 	Withheld []FindingView `json:"withheld,omitempty"`
+}
+
+// CapabilityDepth is the measured chain depth and the per-rung detail behind it.
+// Max is derived from the capability ladder, never written down here, so adding a
+// rung cannot leave a stale total behind.
+type CapabilityDepth struct {
+	Depth int          `json:"depth"`
+	Max   int          `json:"max"`
+	Rungs []chain.Rung `json:"rungs"`
+	// Source names where the number came from, so a reader of the JSON can tell
+	// a ledger-derived measurement from the answer-key proxy it replaced.
+	Source string `json:"source"`
+}
+
+// ledgerFor builds the run's ledger: the typed state facts, plus every
+// capability a recorded chain stage actually gained.
+func ledgerFor(st *state.State, chains []*chain.Chain) *chain.Ledger {
+	l := chain.LedgerFromState(st)
+	for _, c := range chains {
+		for _, cp := range c.LedgerCaps {
+			l.Grant(cp)
+		}
+	}
+	return l
+}
+
+// setCapabilities recomputes the ledger view on the report. It is called at
+// build time and again whenever chains are attached, so the two can never drift.
+func (r *Report) setCapabilities(st *state.State) {
+	l := ledgerFor(st, r.Chains)
+	depth, max, rungs := l.Depth()
+	r.Capabilities = l.Capabilities()
+	r.CapabilityDepth = &CapabilityDepth{Depth: depth, Max: max, Rungs: rungs,
+		Source: "capability ledger (internal/chain)"}
 }
 
 // CredentialView is the report-facing projection of a recovered credential.
@@ -428,6 +468,7 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 		r.Assets = append(r.Assets, AssetView{Type: a.Type, Value: a.Value, Attrs: a.Attrs})
 	}
 	sort.SliceStable(r.Assets, func(i, j int) bool { return r.Assets[i].Value < r.Assets[j].Value })
+	r.setCapabilities(st)
 	return r
 }
 
@@ -436,6 +477,19 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 // working untouched: a report with no chains renders exactly as it did before.
 func (r *Report) AttachChains(cs []*chain.Chain) {
 	r.Chains = append(r.Chains, cs...)
+	l := chain.NewLedger()
+	for _, cp := range r.Capabilities {
+		l.Grant(cp)
+	}
+	for _, c := range cs {
+		for _, cp := range c.LedgerCaps {
+			l.Grant(cp)
+		}
+	}
+	depth, max, rungs := l.Depth()
+	r.Capabilities = l.Capabilities()
+	r.CapabilityDepth = &CapabilityDepth{Depth: depth, Max: max, Rungs: rungs,
+		Source: "capability ledger (internal/chain)"}
 }
 
 // RenderJSON returns the report as indented JSON.
