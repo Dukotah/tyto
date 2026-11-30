@@ -60,6 +60,11 @@ type Session struct {
 	// instead of looking like one long clean run.
 	Resumes int `json:"resumes,omitempty"`
 
+	// Goals is the engagement's objectives as a tracked tree (B2). nil for a
+	// session started before goals existed, which renders as "no objectives
+	// stated" rather than as a failure.
+	Goals *GoalTree `json:"goals,omitempty"`
+
 	Budget   Budget   `json:"budget"`
 	Usage    Ledger   `json:"usage"`
 	Terminal Terminal `json:"terminal,omitempty"`
@@ -89,6 +94,7 @@ func NewSession(eng *engagement.Engagement, b Budget) (*Session, error) {
 		ScopeHash:    eng.ScopeHash(),
 		StartedAt:    time.Now().UTC(),
 		Budget:       b,
+		Goals:        Decompose(eng.Objectives),
 	}, nil
 }
 
@@ -107,6 +113,11 @@ func newRunID() string {
 // session, stamps the clock, and records the ending. Call it on every exit path
 // — including an interrupted one, which is the whole point.
 func (s *Session) Capture(st *state.State, completedActions []string, t Terminal) {
+	// Reconcile the goal tree against the state we are about to freeze, so a
+	// session's goals and its findings can never tell different stories.
+	if st != nil {
+		s.Goals.Reconcile(st)
+	}
 	if st != nil {
 		s.Snapshot = store.Capture(st, completedActions)
 	} else {

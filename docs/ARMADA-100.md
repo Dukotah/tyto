@@ -237,9 +237,22 @@ lets a long run survive its own context. Port the bookkeeping, not the prompts.*
   disagree with the state behind it. `Resume` fails closed on an engagement
   mismatch **or a scope-hash change** — state gathered under one authorization is
   not carried into a run operating under another.
-- **B2 · Goal/objective decomposition** — engagement objectives become a tracked tree
+- ✅ **B2 · Goal/objective decomposition** — engagement objectives become a tracked tree
   with per-node status, so "assess the API" decomposes and reports progress.
   *Done when:* lab engagement shows a goal tree; benchmark reports per-goal completion. *Deps:* B1. *M*
+  **✅ LANDED (wave 13):** `internal/run/goals.go`. Every `objectives:` entry becomes
+  a root with deterministic sub-goals from one of six templates (api / web /
+  identity / network / surface / generic), each carrying a SIGNAL evaluated against
+  run state only — an asset type exists, a coverage anchor proves a tool ran, a
+  finding came from a tool. No model judgement, no tool self-report. "Assess the
+  API" → **4 sub-goals** (discover endpoints · map the surface · authentication and
+  session handling · parameter injection). The real `lab-northwind.engagement.yaml`
+  → **a 10-node tree, 2 roots, 0/8 met** before a run and per-goal completion rows.
+  Goals gate nothing: they cannot allow, deny or steer an action. The human-owned
+  "review the deliverable" leaf is never auto-met, so `AllMet` (the condition for
+  the `goals_met` ending) cannot be claimed over a person's unfinished sign-off,
+  and an EMPTY tree is deliberately not "all met". Per-goal completion is rendered
+  in the report footer by B8; **bench.py does not yet parse it** — see wave-13 notes.
 - **B3 · Sub-agent dispatch** — `internal/orchestrator` spawns scoped sub-runs
   (one asset, one vuln class, hard budget, own context) that report findings up.
   *Done when:* a 3-host lab is swept by 3 concurrent sub-runs; no guard bypass; audit shows parentage. *Deps:* B1, I4. *L*
