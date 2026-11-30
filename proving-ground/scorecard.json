@@ -1,5 +1,5 @@
 {
-  "generated": "2026-11-30T21:32:54Z",
+  "generated": "2026-11-30T21:41:21Z",
   "planner": "scripted",
   "runner": "native",
   "target": "lab-vulnapp (Northwind), 127.0.0.1:8080",

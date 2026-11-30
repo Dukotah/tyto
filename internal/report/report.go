@@ -26,6 +26,11 @@ type Report struct {
 	Findings     []FindingView    `json:"findings"`
 	Assets       []AssetView      `json:"assets"`
 	Credentials  []CredentialView `json:"credentials,omitempty"`
+	// Withheld holds the findings the quality gate kept out of a CLIENT report
+	// (H2), each carrying the score and the reason. It is populated only by
+	// BuildClient, and it exists so blocking is visible: the operator's copy
+	// shows exactly what the client did not receive, and why.
+	Withheld []FindingView `json:"withheld,omitempty"`
 }
 
 // CredentialView is the report-facing projection of a recovered credential.
@@ -48,7 +53,7 @@ type Totals struct {
 	Proven int `json:"proven,omitempty"`
 	// Unproven counts validated findings citing no exchange. Proven + Unproven
 	// == Validated whenever an archive was supplied.
-	Unproven   int            `json:"unproven,omitempty"`
+	Unproven  int `json:"unproven,omitempty"`
 	Exchanges int `json:"exchanges,omitempty"`
 	// Artifacts counts the DISTINCT content hashes cited across every finding's
 	// manifest. Distinct, not summed: one screenshot proving three findings is
@@ -58,6 +63,19 @@ type Totals struct {
 	// shipping the full evidence set to the client costs.
 	ArtifactBytes int64          `json:"artifact_bytes,omitempty"`
 	BySeverity    map[string]int `json:"by_severity"`
+
+	// ── finding quality (H2); set only on a scored/gated report ──────────────
+	// QualityThreshold is the bar findings were scored against.
+	QualityThreshold int `json:"quality_threshold,omitempty"`
+	// ReportReady counts findings at or above the bar, Withheld those below.
+	// On a gated report ReportReady == len(Findings) and Withheld == len(Withheld).
+	ReportReady int `json:"report_ready,omitempty"`
+	Withheld    int `json:"withheld,omitempty"`
+	// MeanQuality is the mean score across every finding scored, gated or not —
+	// the single number that says whether the deliverable is improving.
+	MeanQuality int `json:"mean_quality,omitempty"`
+	// ByGrade counts findings per letter grade, over the whole scored set.
+	ByGrade map[string]int `json:"by_grade,omitempty"`
 }
 
 // FindingView is the report-facing projection of a finding.
@@ -99,6 +117,17 @@ type FindingView struct {
 	// the records are the readable transcript, the manifest is the attestation.
 	// A renderer shows the first; a verifier checks the second.
 	Manifest *evidence.Manifest `json:"evidence_manifest,omitempty"`
+	// Quality is the finding's quality score (H2), attached by BuildClient or
+	// ScoreReport. Nil on an unscored report, so existing output is unchanged.
+	Quality *Quality `json:"quality,omitempty"`
+	// ReproDerived marks a Repro that tyto reconstructed from the recorded
+	// exchange rather than one an operator wrote. ImpactDerived marks a
+	// class-level impact statement rather than a client-specific one. Both are
+	// surfaced in the report, because a reader is entitled to know which
+	// sentences are an operator's judgement and which are tyto's rendering of a
+	// recorded fact.
+	ReproDerived  bool `json:"repro_derived,omitempty"`
+	ImpactDerived bool `json:"impact_derived,omitempty"`
 }
 
 // ArtifactHashes returns the content hashes of every artefact this finding
@@ -418,7 +447,14 @@ func Render(eng *engagement.Engagement, st *state.State) string {
 // evidence (by finding ID) rendered beneath it from ev. A nil ev renders exactly
 // as Render — findings with no evidence are unchanged either way.
 func RenderWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.Store) string {
-	r := BuildWithEvidence(eng, st, ev)
+	return RenderReport(BuildWithEvidence(eng, st, ev))
+}
+
+// RenderReport formats an already-built Report as Markdown. It is the seam the
+// quality gate needs: BuildClient returns a Report, and a gated report has to
+// render through exactly the same code as an ungated one so the two cannot drift
+// into saying different things about the same findings.
+func RenderReport(r Report) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "# Engagement report — %s\n\n", r.EngagementID)
@@ -443,6 +479,17 @@ func RenderWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence
 	if r.Totals.Artifacts > 0 {
 		fmt.Fprintf(&b, "- Evidence artefacts (distinct, content-addressed): %d (%d bytes)\n",
 			r.Totals.Artifacts, r.Totals.ArtifactBytes)
+	}
+	if r.Totals.QualityThreshold != 0 {
+		fmt.Fprintf(&b, "- Finding quality: mean %d/100, bar %d/100",
+			r.Totals.MeanQuality, r.Totals.QualityThreshold)
+		if r.Totals.Withheld > 0 {
+			fmt.Fprintf(&b, "; **%d finding(s) withheld from this report** (listed at the end for the operator)",
+				r.Totals.Withheld)
+		} else {
+			b.WriteString("; every finding below clears the bar")
+		}
+		b.WriteByte('\n')
 	}
 	for _, sev := range []string{"critical", "high", "medium", "low", "info"} {
 		if n := r.Totals.BySeverity[sev]; n > 0 {
@@ -496,11 +543,20 @@ func RenderWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence
 					fmt.Fprintf(&b, "  - %s\n", f.Description)
 				}
 				if f.Impact != "" {
-					fmt.Fprintf(&b, "  - impact: %s\n", f.Impact)
+					tag := ""
+					if f.ImpactDerived {
+						tag = " _(class-level)_"
+					}
+					fmt.Fprintf(&b, "  - impact%s: %s\n", tag, f.Impact)
 				}
 				if f.Repro != "" {
-					fmt.Fprintf(&b, "  - repro: %s\n", f.Repro)
+					tag := ""
+					if f.ReproDerived {
+						tag = " _(reconstructed)_"
+					}
+					fmt.Fprintf(&b, "  - repro%s: %s\n", tag, f.Repro)
 				}
+				writeQuality(&b, f.Quality)
 				if f.Evidence != "" {
 					fmt.Fprintf(&b, "  - evidence: `%s`\n", f.Evidence)
 				}
@@ -516,6 +572,7 @@ func RenderWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence
 
 	writeFindings("Validated findings", true)
 	writeFindings("Candidate findings (unvalidated)", false)
+	writeWithheld(&b, r)
 
 	if len(r.Credentials) > 0 {
 		fmt.Fprintf(&b, "## Recovered credentials (%d)\n", len(r.Credentials))
