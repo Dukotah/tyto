@@ -390,6 +390,22 @@ func (s *mcpServer) execAction(ctx context.Context, toolName, target string, par
 	if ag, ok := t.(tool.ApprovalGater); ok && ag.NeedsApproval(params) {
 		needApproval = true
 	}
+	// Per-engagement always-allow (D5): if a human already signed this exact
+	// action shape off in the engagement file, don't prompt again. This removes
+	// the PROMPT only — guard.AlwaysAllowed re-runs the entire guard and returns
+	// false on any deny (hard-deny included) or above the entry's declared
+	// ceiling, and the entry's provenance is written to the audit so the skipped
+	// prompt is still attributable.
+	if needApproval {
+		if entry, ok := s.guard.AlwaysAllowed(a); ok {
+			_ = s.audit.Record("approval_always_allowed", map[string]any{
+				"action": id, "tool": toolName, "target": target,
+				"approver": entry.By, "allowed_at": entry.At.UTC(),
+				"reason": entry.Reason, "provenance": entry.Provenance(), "source": "mcp",
+			})
+			needApproval = false
+		}
+	}
 	if needApproval && !approved {
 		_ = s.audit.Record("approval_required", map[string]any{
 			"action": id, "tool": toolName, "target": target, "reason": dec.Reason, "source": "mcp",

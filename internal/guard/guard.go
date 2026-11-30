@@ -58,6 +58,10 @@ const (
 	DenyCategoryNotAllowed
 	DenyAuthorization
 	DenyTimeWindow
+	// DenyHardDenied: the action matched the engagement's hard-deny list. This is
+	// the floor — it is returned by the guard itself, so the action never reaches
+	// an approval gate and no `approve: true` from any driver can clear it.
+	DenyHardDenied
 )
 
 func (c DenyCode) String() string {
@@ -78,6 +82,8 @@ func (c DenyCode) String() string {
 		return "authorization_required"
 	case DenyTimeWindow:
 		return "time_window"
+	case DenyHardDenied:
+		return "hard_denied"
 	default:
 		return "unspecified"
 	}
@@ -162,7 +168,15 @@ func (g *Guard) WithClassifier(c RiskClassifier) *Guard {
 // AUTHORITATIVE tool snapshot; the model's self-declared a.Risk / a.Category are
 // never trusted for gating.
 func (g *Guard) Evaluate(a action.Action) Decision {
-	// 0. Resolve the tool authoritatively. Unknown tool => deny (fail closed).
+	// 0. Hard-deny list FIRST, so the floor is unconditional. Because this is a
+	// Deny verdict from the guard, every driver (engine, MCP, web console) refuses
+	// the action before it ever consults an approval gate — an `approve: true`
+	// relay cannot reach, let alone clear, a hard-denied action.
+	if e, ok := g.eng.RoE.HardDenied(a.Tool, a.Target, a.Params); ok {
+		return deny(DenyHardDenied, fmt.Sprintf("action is on the engagement hard-deny list and no approval can clear it (denied %s)", e.Provenance()))
+	}
+
+	// 0.5 Resolve the tool authoritatively. Unknown tool => deny (fail closed).
 	meta, ok := g.tools[a.Tool]
 	if !ok {
 		return deny(DenyUnknownTool, fmt.Sprintf("unknown tool %q (not registered)", a.Tool))
@@ -179,12 +193,7 @@ func (g *Guard) Evaluate(a action.Action) Decision {
 	if err != nil {
 		return deny(DenyInvalidRoE, "rules of engagement have an invalid max_risk")
 	}
-	effRisk := meta.MaxRisk
-	if g.classify != nil {
-		if r := g.classify(a.Tool, a.Params); r > effRisk {
-			effRisk = r
-		}
-	}
+	effRisk := g.effectiveRisk(a, meta)
 	if effRisk > maxRisk {
 		return deny(DenyRiskCeiling, fmt.Sprintf("action risk %s exceeds engagement ceiling %s", effRisk, maxRisk))
 	}
@@ -217,6 +226,45 @@ func (g *Guard) Evaluate(a action.Action) Decision {
 	}
 
 	return Allow()
+}
+
+// effectiveRisk is the AUTHORITATIVE risk for an action: the tool's registry
+// ceiling, raised (never lowered) by the per-param classifier.
+func (g *Guard) effectiveRisk(a action.Action, meta ToolMeta) action.RiskLevel {
+	eff := meta.MaxRisk
+	if g.classify != nil {
+		if r := g.classify(a.Tool, a.Params); r > eff {
+			eff = r
+		}
+	}
+	return eff
+}
+
+// AlwaysAllowed reports whether this action is covered by a per-engagement
+// always-allow entry, and returns that entry so the caller can record its
+// provenance (who allowed it, when, why).
+//
+// This exists to remove the approval PROMPT for routine, pre-authorised work —
+// not to remove enforcement. Three properties hold by construction:
+//
+//  1. It re-runs the full guard. Any deny — hard-deny, out-of-scope, risk
+//     ceiling, forbidden category, missing authorization, closed time window —
+//     makes this return false. An allow-list can never widen what may run; it
+//     only answers "has a human already signed this exact shape off?".
+//  2. It matches on the AUTHORITATIVE effective risk, and only up to the entry's
+//     own declared ceiling (default medium), so pre-authorising something
+//     intrusive must be written down explicitly in the engagement file.
+//  3. Entries are load-validated to carry provenance, so a prompt skipped here is
+//     always attributable in the audit log.
+func (g *Guard) AlwaysAllowed(a action.Action) (engagement.PolicyEntry, bool) {
+	meta, ok := g.tools[a.Tool]
+	if !ok {
+		return engagement.PolicyEntry{}, false
+	}
+	if g.Evaluate(a).Verdict == VerdictDeny {
+		return engagement.PolicyEntry{}, false
+	}
+	return g.eng.RoE.AlwaysAllowed(a.Tool, a.Target, a.Params, g.effectiveRisk(a, meta))
 }
 
 // requiresAuthorization reports whether an action is high-consequence enough to

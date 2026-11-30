@@ -49,6 +49,13 @@ type RoE struct {
 	TimeWindows         []TimeWindow `yaml:"time_windows"`
 	MaxRPS              float64      `yaml:"max_requests_per_second"`
 	MaxConcurrent       int          `yaml:"max_concurrent_actions"`
+	// AlwaysAllow lists routine, provably-safe action shapes that may run without
+	// an approval PROMPT. It does not relax a single enforcement check — see
+	// PolicyEntry. Every entry carries who/when/why.
+	AlwaysAllow []PolicyEntry `yaml:"always_allow"`
+	// HardDeny is the floor: a matching action is denied by the guard itself,
+	// before any approval gate exists to be cleared.
+	HardDeny []PolicyEntry `yaml:"hard_deny"`
 }
 
 // MaxRiskLevel parses the configured risk ceiling.
@@ -126,6 +133,18 @@ func (r RoE) validate() error {
 	}
 	if r.MaxConcurrent < 0 {
 		return fmt.Errorf("rules_of_engagement.max_concurrent_actions must be >= 0")
+	}
+	// Policy lists fail CLOSED at load: an entry missing its tool, provenance or
+	// with an unparseable ceiling is a load error, never a silently-ignored row.
+	for _, e := range r.AlwaysAllow {
+		if err := e.validate("rules_of_engagement.always_allow", true); err != nil {
+			return err
+		}
+	}
+	for _, e := range r.HardDeny {
+		if err := e.validate("rules_of_engagement.hard_deny", false); err != nil {
+			return err
+		}
 	}
 	return nil
 }

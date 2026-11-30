@@ -523,7 +523,26 @@ func (e *Engine) admit(ctx context.Context, a action.Action) (*admitted, error) 
 	if g, ok := t.(tool.ApprovalGater); ok {
 		forceApproval = g.NeedsApproval(a.Params)
 	}
-	if forceApproval || (e.opts.RequireApproval && highImpact(t)) {
+	needApproval := forceApproval || (e.opts.RequireApproval && highImpact(t))
+	// Per-engagement always-allow (D5): an action shape a human already signed off
+	// in the engagement file skips the PROMPT, not a single check.
+	// guard.AlwaysAllowed re-runs the whole guard and returns false on any deny
+	// (hard-deny included) or above the entry's declared ceiling, and the entry's
+	// provenance is recorded as the approver, so the audit trail still names the
+	// human behind the run.
+	if needApproval {
+		if entry, ok := e.guard.AlwaysAllowed(a); ok {
+			if rerr := e.audit.RecordApproval(audit.Approval{
+				Approver: entry.By, ActionID: a.ID,
+				GuardReason: fmt.Sprintf("always-allow: %s", entry.Provenance()), Approved: true,
+			}); rerr != nil {
+				return nil, rerr
+			}
+			fmt.Fprintf(e.out, "  OK    %-12s %-22s — always-allow (%s)\n", a.Tool, a.Target, entry.Provenance())
+			needApproval = false
+		}
+	}
+	if needApproval {
 		approved := false
 		var aerr error
 		if e.opts.Approver != nil {
