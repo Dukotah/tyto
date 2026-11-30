@@ -48,7 +48,21 @@ func (s *Server) denyGuidance(a action.Action, dec guard.Decision) string {
 		b.WriteString("\nThe engagement restricts operating hours; retry inside a permitted time window.\n")
 	case guard.DenyUnknownTool:
 		b.WriteString("\n" + s.didYouMean(a.Tool))
+	case guard.DenyInvalidRoE:
+		b.WriteString("\nThe engagement's rules of engagement do not parse, so the guard fails closed for every action. ")
+		b.WriteString("This is a configuration fault: stop and have the operator fix the engagement file. No retry will pass.\n")
+	default:
+		b.WriteString("\nNo specific category was attached to this denial. Call tyto_scope, re-check the target and tool ")
+		b.WriteString("against the boundary, and if it still looks in bounds, report it to the operator rather than retrying.\n")
 	}
+
+	// A5 — the machine-readable half, so the driver acts instead of retrying
+	// blind. Derived read-only from the engagement the guard just enforced; it
+	// cannot contradict the verdict because it never participates in making one.
+	b.WriteString("\n\nremediation (machine-readable):\n")
+	b.WriteString(s.remediationFor(a, dec).JSON())
+	b.WriteByte('\n')
+
 	return strings.TrimRight(b.String(), "\n")
 }
 

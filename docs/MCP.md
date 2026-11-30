@@ -107,6 +107,45 @@ raw), and `tyto_result {id, path:"output"}` returns all 1,048,576 bytes.
 produced, so it adds no new action and changes no verdict. Credentials and
 session cookies are redacted on the way out, as in the summary.
 
+### Denials carry a machine-readable remediation
+
+A denial is final — `approve: true` relays human sign-off for a `RequireApproval`
+verdict and has **never** overridden a deny. What used to be missing was a
+structured answer to "so what do I do now?", which is why a refused call tended to
+be followed by a blind retry. Every one of the 9 `guard.DenyCode` values now
+appends a `remediation` object to the denial reply:
+
+```
+DENIED by Scope Guard [out_of_scope]: target "evil.example.com" is not in scope
+...
+remediation (machine-readable):
+{
+  "deny_code": "out_of_scope",
+  "change": "target",
+  "fix": "Re-call with `target` set to one of allowed_targets, or a host or path under one of them. Widening the scope needs the operator and fresh written authorization.",
+  "approve_clears": false,
+  "driver_retryable": true,
+  "operator_action_required": false,
+  "allowed_targets": ["http://127.0.0.1:8080", "127.0.0.1"]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `change` | the one input to change: `target`, `tool`, `wait`, or an `engagement.*` path when only the operator can act |
+| `fix` | the imperative one-liner |
+| `approve_clears` | whether `approve: true` would clear it — **false for all 9 codes** |
+| `driver_retryable` | whether the agent can fix it itself and re-call |
+| `operator_action_required` | whether clearing it needs a human to amend (and re-authorize) the engagement |
+| `allowed_targets` / `allowed_tools` / `allowed_categories` / `forbidden_categories` / `risk_ceiling` / `attempted_risk` / `time_windows_utc` | the substitutions, derived from the live engagement + registry |
+
+This is friction reduction, **not** an enforcement change. The remediation is
+computed read-only *after* the guard has decided, from the same engagement the
+guard enforces, and alters no verdict: the same actions are denied, the agent is
+just told what to do about it. Offered substitutes are filtered through the same
+scope, ceiling and category rules, so following the advice cannot produce a second
+denial.
+
 ### Human kill-switch
 
 Two independent gates stand between the agent and a dangerous action:

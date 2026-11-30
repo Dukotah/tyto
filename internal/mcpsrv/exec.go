@@ -23,12 +23,27 @@ func (s *Server) execAction(ctx context.Context, toolName, target string, params
 		params = map[string]string{}
 	}
 
+	id := fmt.Sprintf("mcp-%03d", s.actionNo.Add(1))
+
 	t, ok := s.reg.Get(toolName)
 	if !ok {
-		return fmt.Sprintf("DENIED: unknown tool %q (not registered). %s", toolName, s.didYouMean(toolName)), true
+		// Unknown tool fails closed, exactly as the guard would (its step 0 emits
+		// the same DenyUnknownTool). Routed through denyGuidance so the driver gets
+		// the same remediation shape as every other denial (A5), and audited so an
+		// unknown-tool attempt leaves a record like any other refused action.
+		dec := guard.Decision{
+			Verdict: guard.VerdictDeny,
+			Code:    guard.DenyUnknownTool,
+			Reason:  fmt.Sprintf("unknown tool %q (not registered)", toolName),
+		}
+		_ = s.audit.Record("decision", map[string]any{
+			"action": id, "tool": toolName, "target": target,
+			"verdict": dec.Verdict.String(), "allowed": false, "reason": dec.Reason,
+			"deny_code": dec.Code.String(), "source": "mcp",
+		})
+		return s.denyGuidance(action.Action{ID: id, Tool: toolName, Target: target, Params: params}, dec), true
 	}
 
-	id := fmt.Sprintf("mcp-%03d", s.actionNo.Add(1))
 	a := action.Action{
 		ID:        id,
 		Tool:      toolName,
