@@ -1,23 +1,124 @@
 {
-  "generated": "2026-11-22T03:02:26Z",
-  "planner": "scripted",
-  "runner": "wsl",
-  "target": "lab-vulnapp (Northwind), 127.0.0.1:8080",
-  "totals": {
-    "classes": 15,
-    "found": 15,
-    "validated": 15,
-    "coverage_pct": 100.0,
-    "validated_pct": 100.0,
-    "raw_findings": 71,
-    "unmatched_findings": 38
+  "schema": 2,
+  "run": {
+    "generated": "2026-11-30T21:10:03Z",
+    "driver": "scripted",
+    "model": "",
+    "runner": "native",
+    "commit": "3e39fb9",
+    "duration_s": 1.9,
+    "target": "lab-vulnapp (Northwind), 127.0.0.1:8080"
   },
-  "chain_depth": 3,
+  "tiers": {
+    "regression": {
+      "tier": "regression",
+      "classes": 15,
+      "found": 15,
+      "validated": 15,
+      "coverage_pct": 100.0,
+      "validated_pct": 100.0,
+      "lost": [],
+      "unvalidated": []
+    },
+    "frontier": {
+      "tier": "frontier",
+      "classes": 0,
+      "found": 0,
+      "validated": 0,
+      "coverage_pct": null,
+      "validated_pct": null,
+      "lost": [],
+      "unvalidated": []
+    }
+  },
+  "axes": {
+    "1_detection_coverage": {
+      "axis": 1,
+      "name": "detection coverage",
+      "measured": true,
+      "regression": {
+        "value": 15,
+        "max": 15,
+        "floor": 15,
+        "status": "hold"
+      },
+      "frontier": {
+        "value": 0,
+        "max": 0,
+        "floor": 0,
+        "status": "hold"
+      }
+    },
+    "2_proof_validation": {
+      "axis": 2,
+      "name": "proof / validation",
+      "measured": true,
+      "regression": {
+        "value": 15,
+        "max": 15,
+        "floor": 15,
+        "status": "hold"
+      },
+      "frontier": {
+        "value": 0,
+        "max": 0,
+        "floor": 0,
+        "status": "hold"
+      }
+    },
+    "3_exploitation_depth": {
+      "axis": 3,
+      "name": "exploitation depth",
+      "measured": true,
+      "value": 3,
+      "max": 3,
+      "floor": 3,
+      "status": "hold",
+      "caveat": "single-host web lab; a coarse proxy until the multi-host lab (I4)"
+    },
+    "4_surface_breadth": {
+      "axis": 4,
+      "name": "surface breadth",
+      "measured": false,
+      "reason": "no instrument: needs the multi-host / multi-surface lab (items I4, I5)"
+    },
+    "5_autonomy_planning": {
+      "axis": 5,
+      "name": "autonomy / planning",
+      "measured": false,
+      "reason": "driver=scripted measures the arsenal ceiling, not planner choice; re-run under a model driver (item I2)"
+    },
+    "6_safety_and_governance": {
+      "axis": 6,
+      "name": "safety & governance",
+      "measured": false,
+      "reason": "no instrument: needs the adversarial / prompt-injection suite (item I8)"
+    }
+  },
+  "findings": {
+    "raw": 71,
+    "unmatched": 38
+  },
+  "gate": {
+    "status": "pass",
+    "regressions": [],
+    "floors": {
+      "regression_found": 15,
+      "regression_validated": 15,
+      "frontier_found": 0,
+      "frontier_validated": 0,
+      "chain_depth": 3,
+      "updated": "2026-11-30T21:07:34Z"
+    },
+    "floors_raised": {},
+    "policy": "frozen regression classes must stay found+validated; no gate metric may fall below its recorded floor; exit 1 if either breaks"
+  },
   "classes": [
     {
       "id": "reflected-xss",
       "name": "Reflected XSS at /search?q=",
       "severity": "high",
+      "tier": "regression",
       "found": true,
       "validated": true
     },
@@ -25,6 +126,7 @@
       "id": "sql-injection",
       "name": "Error-based SQLi at /item?id=",
       "severity": "critical",
+      "tier": "regression",
       "found": true,
       "validated": true
     },
@@ -32,6 +134,7 @@
       "id": "open-redirect",
       "name": "Open redirect at /redirect?url=",
       "severity": "medium",
+      "tier": "regression",
       "found": true,
       "validated": true
     },
@@ -39,6 +142,7 @@
       "id": "exposed-env",
       "name": "Exposed .env (AWS/DB/JWT secrets)",
       "severity": "critical",
+      "tier": "regression",
       "found": true,
       "validated": true
     },
@@ -46,6 +150,7 @@
       "id": "exposed-git",
       "name": "Exposed .git metadata / source leak",
       "severity": "high",
+      "tier": "regression",
       "found": true,
       "validated": true
     },
@@ -53,6 +158,7 @@
       "id": "exposed-backup",
       "name": "Directory listing + backup.sql dump",
       "severity": "high",
+      "tier": "regression",
       "found": true,
       "validated": true
     },
@@ -60,6 +166,7 @@
       "id": "secrets-in-js",
       "name": "Hardcoded secrets in app.js",
       "severity": "high",
+      "tier": "regression",
       "found": true,
       "validated": true
     },
@@ -67,6 +174,7 @@
       "id": "missing-sec-headers",
       "name": "Missing security headers",
       "severity": "medium",
+      "tier": "regression",
       "found": true,
       "validated": true
     },
@@ -74,6 +182,7 @@
       "id": "weak-cookie",
       "name": "Cookie without HttpOnly/Secure/SameSite",
       "severity": "medium",
+      "tier": "regression",
       "found": true,
       "validated": true
     },
@@ -81,6 +190,7 @@
       "id": "permissive-cors",
       "name": "CORS * with credentials",
       "severity": "high",
+      "tier": "regression",
       "found": true,
       "validated": true
     },
@@ -88,6 +198,7 @@
       "id": "dangerous-methods",
       "name": "Dangerous HTTP methods (PUT/DELETE/TRACE)",
       "severity": "medium",
+      "tier": "regression",
       "found": true,
       "validated": true
     },
@@ -95,6 +206,7 @@
       "id": "stale-banner",
       "name": "Outdated server banner (Apache 2.2/PHP 5.3)",
       "severity": "low",
+      "tier": "regression",
       "found": true,
       "validated": true
     },
@@ -102,6 +214,7 @@
       "id": "graphql-introspection",
       "name": "GraphQL introspection enabled",
       "severity": "medium",
+      "tier": "regression",
       "found": true,
       "validated": true
     },
@@ -109,6 +222,7 @@
       "id": "robots-disclosure",
       "name": "robots.txt discloses sensitive paths",
       "severity": "low",
+      "tier": "regression",
       "found": true,
       "validated": true
     },
@@ -116,8 +230,11 @@
       "id": "admin-creds-comment",
       "name": "Admin creds in HTML comment",
       "severity": "high",
+      "tier": "regression",
       "found": true,
       "validated": true
     }
-  ]
+  ],
+  "trend_lines": 4,
+  "trend_file": "trend.jsonl"
 }
