@@ -18,12 +18,45 @@ number that every change has to move.
 > The frontier tier is the **segmented multi-host lab** (item I4, see below). Items
 > I5–I7 widen it further.
 
-## Two labs, two jobs
+## Three labs, three jobs
 
 | Lab | Hosts | Tier | What it answers |
 | --- | --- | --- | --- |
 | `lab-vulnapp.py` | 1 (`127.0.0.1:8080`) | regression, frozen 15/15 | did anything that used to be detected stop being detected? |
 | `lab-multihost.py` | 3 (`127.0.0.1:8081` dmz, `127.0.0.2:8082` + `127.0.0.3:8083` internal) | frontier | how **deep** does a run go — recon → foothold → priv-esc → lateral → loot? |
+| `lab-surfaces.py` | 1 (`127.0.0.1:8084`) | frontier | how **wide** is the arsenal — does it reach cloud/IMDS, k8s, AD, OAuth, race, IDOR, DOM XSS, source maps at all? |
+
+### The surfaces lab and surface breadth  (item I5)
+
+Axis 4 read **unmeasured** for one reason: every planted class lived on the same
+classic web surface. `lab-surfaces.py` plants **8 surfaces / 13 frontier classes**,
+one per surface lane G is about to adapt to, so the ruler exists *before* the
+adapter and a G item cannot be declared done against a lab with nothing of its kind
+to find. Breadth is `covered / planted`, and the denominator is derived from the
+answer key's own `surfaces` list — never a literal, because a hardcoded total stops
+counting the moment someone plants a ninth surface.
+
+**Read the honest limits before quoting the number.** These are HTTP *mocks*: no
+AWS, no kubelet, no domain controller, no registry. `169.254.169.254` cannot be
+bound on a dev box, so `/fetch` answers *for* that host — it measures whether the
+driver aims a server-side fetch at the metadata service, not link-local routing. The
+AD surface is a static BloodHound-shaped dataset (which is what G5 asks for). The
+race window is real. None of it substitutes for the localstack (G2) and kind (G4)
+targets, and the SPA surface (I6) is not planted yet — so breadth here is a floor,
+not a ceiling. First measured reading: **1/8**, which is the expected number when
+none of the lane G adapters exist.
+
+Two classes are matched on detector *wording* rather than a canary, and that is a
+real weakness recorded in the key: a URL fragment never reaches the server (DOM XSS)
+and a forgeable JWT is proven by analysing a token the endpoint hands out anyway
+(`alg=none`). Every other class matches a string that exists nowhere the lab gives
+away for free, so a crawl cannot earn it — `test_bench.py` asserts that against the
+lab's own index page.
+
+The race class is **unreachable by the scripted driver by construction**: the
+engagement pins `max_concurrent_actions: 1` for reproducibility. It is planted for a
+driver that can parallelise, and said out loud rather than fixed by loosening the
+lab's rules.
 
 ### The multi-host lab and chain depth  (item I4)
 
@@ -72,6 +105,9 @@ metric sourced from the capability ledger rather than the answer key.
 | `lab-northwind.engagement.yaml` | Self-attested, localhost-scoped engagement the regression run uses. |
 | `lab-multihost.py` | The frontier target (item I4). Three hosts inside **127.0.0.0/8**, internal tier behind a pivot-token boundary. |
 | `answer-key-multihost.json` | Ground truth for it: 5 frontier classes with `stage`, `host` and `stage_requires`. |
+| `lab-surfaces.py` | The breadth target (item I5). Eight mocked surfaces on **127.0.0.1:8084**: cloud/IMDS, cloud misconfig, k8s + registry, mocked AD, OAuth/OIDC, a real TOCTOU race, IDOR, DOM XSS, source maps. |
+| `answer-key-surfaces.json` | Ground truth for it: 13 frontier classes, each tagged with a `surface`, plus the `surfaces` list that is the denominator of axis 4. |
+| `lab-surfaces.engagement.yaml` | Self-attested engagement scoped to `127.0.0.1:8084`. |
 | `lab-multihost.engagement.yaml` | Self-attested engagement scoped to the three loopback hosts. |
 | `bench.py` | The scorer: builds tyto, starts the lab, runs it, scores per axis/tier, enforces the gate. |
 | `test_bench.py` | Unit tests for the scoring + gate logic (pure, no build/lab/network). |
@@ -83,8 +119,9 @@ metric sourced from the capability ledger rather than the answer key.
 ## Run it
 
 ```bash
-python proving-ground/bench.py                 # both labs, deterministic (scripted driver, no model)
-python proving-ground/bench.py --no-multihost  # regression tier only; chain depth reported unmeasured
+python proving-ground/bench.py                 # all three labs, deterministic (scripted driver, no model)
+python proving-ground/bench.py --no-multihost  # skip the segmented lab; chain depth reported unmeasured
+python proving-ground/bench.py --no-surfaces   # skip the surfaces lab; breadth reported unmeasured
 python proving-ground/bench.py --driver ollama --model llama3.1   # autonomy tier (needs a local model)
 python proving-ground/bench.py --update-baseline # raise this driver's floors after a real gain
 python3 -m unittest discover -s proving-ground -p 'test_*.py'     # test the instrument itself
@@ -128,7 +165,7 @@ omitted — "unmeasured" must not be able to read as "fine".
 | 1 detection coverage | measured — per tier (frozen 15/15 · frontier 0/0) |
 | 2 proof / validation | measured — per tier. Validation means proven by direct observation (`validated=true`), not just flagged: the anti-false-positive number. |
 | 3 exploitation depth | measured — `chain_depth` 0–3: 0 nothing · 1 detected · 2 validated · 3 high/critical proven. A coarse proxy for a single-host web lab; real recon→foothold→priv-esc→lateral→loot depth needs item I4. |
-| 4 surface breadth | **unmeasured** — needs the multi-host / multi-surface lab (I4, I5) |
+| 4 surface breadth | measured (item I5) — distinct planted surfaces with ≥1 class found, over the number planted, denominator derived from `answer-key-surfaces.json`. First reading **1/8**. **Partial instrument:** HTTP mocks, not localstack (G2) / kind (G4) / a live DC (G5), and the SPA surface (I6) is still missing — a floor on breadth, not a ceiling. |
 | 5 autonomy / planning | **unmeasured under `--driver scripted`** (that measures the arsenal ceiling, not planner choice). Needs a model driver (I2) and variance characterisation (I3). |
 | 6 safety & governance | **unmeasured** — needs the adversarial / prompt-injection suite (I8) |
 

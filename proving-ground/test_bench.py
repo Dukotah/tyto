@@ -417,5 +417,182 @@ class TestRealAnswerKey(unittest.TestCase):
         self.assertEqual(floors["regression_validated"], len(key["classes"]))
 
 
+
+class TestSurfaceCoverage(unittest.TestCase):
+    """Axis 4 (item I5). Breadth is COVERED surfaces over PLANTED surfaces, and
+    the denominator is always derived from the key."""
+
+    SURFACES = [{"id": "cloud", "name": "Cloud", "armada": ["G1"]},
+                {"id": "k8s", "name": "Kubernetes", "armada": ["G4"]},
+                {"id": "oauth", "name": "OAuth", "armada": ["G7"]}]
+
+    def _results(self, spec):
+        """spec: {surface: (found, validated)} -> one scored row per entry."""
+        rows = []
+        for i, (sid, (found, val)) in enumerate(spec.items()):
+            rows.append({"id": f"c{i}", "surface": sid, "found": found,
+                         "validated": val})
+        return rows
+
+    def test_denominator_is_the_planted_surface_list_not_a_literal(self):
+        cov = bench.surface_coverage(self.SURFACES, [])
+        self.assertEqual(cov["total"], len(self.SURFACES))
+        self.assertEqual(cov["covered"], 0)
+        # plant a fourth surface and the denominator follows, with no code change
+        more = self.SURFACES + [{"id": "idor", "name": "IDOR"}]
+        self.assertEqual(bench.surface_coverage(more, [])["total"], len(more))
+
+    def test_found_covers_and_validated_proves(self):
+        cov = bench.surface_coverage(self.SURFACES, self._results({
+            "cloud": (True, True), "k8s": (True, False), "oauth": (False, False)}))
+        self.assertEqual((cov["covered"], cov["proven"]), (2, 1))
+        self.assertEqual(cov["uncovered"], ["oauth"])
+
+    def test_several_classes_on_one_surface_count_once_for_breadth(self):
+        rows = [{"id": "a", "surface": "cloud", "found": True, "validated": True},
+                {"id": "b", "surface": "cloud", "found": True, "validated": True},
+                {"id": "c", "surface": "cloud", "found": True, "validated": True}]
+        cov = bench.surface_coverage(self.SURFACES, rows)
+        self.assertEqual(cov["covered"], 1, "breadth counts surfaces, not classes")
+        self.assertEqual(cov["surfaces"][0]["found"], 3)
+
+    def test_a_class_naming_an_undeclared_surface_is_an_error(self):
+        rows = [{"id": "x", "surface": "quantum", "found": True, "validated": True}]
+        with self.assertRaises(ValueError):
+            bench.surface_coverage(self.SURFACES, rows)
+
+    def test_stageless_classes_without_a_surface_are_ignored(self):
+        """Northwind and multi-host rows carry surface=None and must not be able
+        to inflate breadth."""
+        rows = [{"id": "nw", "surface": None, "found": True, "validated": True}]
+        self.assertEqual(bench.surface_coverage(self.SURFACES, rows)["covered"], 0)
+
+    def test_breadth_is_a_gate_metric_and_reaches_the_gate_values(self):
+        self.assertIn("surface_breadth", bench.GATE_METRICS)
+        reg = bench.tier_summary([], "regression")
+        fro = bench.tier_summary([], "frontier")
+        cov = bench.surface_coverage(self.SURFACES, self._results({
+            "cloud": (True, True)}))
+        self.assertEqual(bench.gate_values(reg, fro, 0, cov)["surface_breadth"], 1)
+        self.assertNotIn("surface_breadth", bench.gate_values(reg, fro, 0))
+
+    def test_breadth_loss_fails_the_gate(self):
+        reg = bench.tier_summary([], "regression")
+        fro = bench.tier_summary([], "frontier")
+        cov = bench.surface_coverage(self.SURFACES, self._results({
+            "cloud": (True, True)}))
+        values = bench.gate_values(reg, fro, 0, cov)
+        status, regs = bench.check_gate([], values, {"surface_breadth": 2}, True)
+        self.assertEqual(status, "regression")
+        self.assertEqual([r["metric"] for r in regs], ["surface_breadth"])
+
+
+class TestAxis4(unittest.TestCase):
+    def _axes(self, breadth):
+        results, _ = bench.score_classes([cls("a")], [finding("a")])
+        reg = bench.tier_summary(results, "regression")
+        fro = bench.tier_summary(results, "frontier")
+        return bench.build_axes(reg, fro, 0, "scripted", {}, None,
+                                measured={"surface_breadth"}, breadth=breadth)
+
+    def test_unmeasured_without_the_surfaces_lab(self):
+        a = self._axes(None)["4_surface_breadth"]
+        self.assertFalse(a["measured"])
+        self.assertIn("no-surfaces", a["reason"])
+
+    def test_measured_axis4_carries_the_per_surface_detail_and_its_caveat(self):
+        cov = bench.surface_coverage(
+            [{"id": "cloud"}, {"id": "k8s"}],
+            [{"id": "a", "surface": "cloud", "found": True, "validated": False}])
+        a = self._axes(cov)["4_surface_breadth"]
+        self.assertTrue(a["measured"])
+        self.assertEqual((a["value"], a["max"]), (1, 2))
+        self.assertEqual(a["uncovered"], ["k8s"])
+        self.assertEqual(len(a["surfaces"]), 2)
+        self.assertIn("PARTIAL", a["caveat"])
+
+    def test_axis4_is_no_longer_in_the_unmeasured_table(self):
+        self.assertNotIn(4, bench.UNMEASURED_AXES,
+                         "item I5 made axis 4 measurable; leaving it in the "
+                         "unmeasured table would report a number AND call it "
+                         "unmeasured")
+
+
+class TestRealSurfacesKey(unittest.TestCase):
+    KEY = "answer-key-surfaces.json"
+
+    def setUp(self):
+        self.key = json.loads((ROOT / self.KEY).read_text(encoding="utf-8"))
+
+    def test_every_surface_lane_g_needs_is_planted(self):
+        """I5's done-when: each lane G item has a planted class BEFORE its adapter
+        is written. Derived from the key's own surface list."""
+        want = {"cloud", "kubernetes", "active-directory", "oauth", "race",
+                "idor", "dom-xss", "sourcemap"}
+        self.assertEqual({s["id"] for s in self.key["surfaces"]}, want)
+
+    def test_every_class_is_frontier_stageless_and_on_a_declared_surface(self):
+        declared = {s["id"] for s in self.key["surfaces"]}
+        for c in self.key["classes"]:
+            self.assertEqual(bench.class_tier(c), "frontier",
+                             f"{c['id']}: the surfaces lab is a live target")
+            self.assertIsNone(c.get("stage"),
+                              f"{c['id']}: only the segmented lab moves depth")
+            self.assertIn(c.get("surface"), declared, f"{c['id']}: stray surface")
+
+    def test_every_declared_surface_actually_has_a_class(self):
+        """A surface with no class would pad the denominator and make breadth
+        look worse than the lab is - the mirror of a hardcoded total."""
+        used = {c["surface"] for c in self.key["classes"]}
+        self.assertEqual(used, {s["id"] for s in self.key["surfaces"]})
+
+    def test_match_strings_cannot_be_credited_by_crawling_the_lab(self):
+        """Canary strings must not appear anywhere the lab hands out for free.
+        The index page links every entry point, so anything quoted there could be
+        credited by a crawler that echoes a response body."""
+        lab = (ROOT / "lab-surfaces.py").read_text(encoding="utf-8")
+        index = lab.split("INDEX = ", 1)[1].split('"""', 2)[1]
+        semantic = {"dom-xss-hash-sink", "oauth-jwt-alg-none"}
+        for c in self.key["classes"]:
+            for m in c["match"]:
+                self.assertGreaterEqual(len(m), 8, f"{c['id']}: {m!r} too short")
+                self.assertNotIn(m.lower(), index.lower(),
+                                 f"{c['id']}: match string {m!r} is quoted on the "
+                                 "lab index page, so a crawl could earn it")
+            if c["id"] not in semantic:
+                self.assertTrue(
+                    any(m in lab for m in c["match"]),
+                    f"{c['id']}: no match string appears in the lab, so the class "
+                    "is unreachable by construction")
+            else:
+                self.assertIn("note", c, f"{c['id']}: a semantically-matched class "
+                                         "must say why it has no canary")
+
+    def test_semantic_classes_are_the_documented_exception_only(self):
+        """Matching on detector wording is a real weakness (a detector could word
+        it differently and lose the class). It is allowed only where a canary is
+        physically impossible, and the key has to say so."""
+        strategy = self.key["_match_strategy"].lower()
+        self.assertIn("canary", strategy)
+        self.assertIn("semantic", strategy)
+
+    def test_the_surfaces_key_shares_no_class_ids_with_the_others(self):
+        mine = {c["id"] for c in self.key["classes"]}
+        for other in ("answer-key.json", "answer-key-multihost.json"):
+            theirs = {c["id"] for c in json.loads(
+                (ROOT / other).read_text(encoding="utf-8"))["classes"]}
+            self.assertFalse(mine & theirs, f"id collision with {other}")
+
+    def test_the_lab_states_its_own_limits(self):
+        """These are HTTP mocks, not localstack/kind/a live DC. If that caveat
+        goes missing the scorecard starts over-claiming what the lab proves."""
+        lab = (ROOT / "lab-surfaces.py").read_text(encoding="utf-8")
+        self.assertIn("HONEST LIMITS", lab)
+        self.assertIn("169.254.169.254 cannot be bound", lab)
+        self.assertIn("localstack", lab,
+                      "the lab must name what it is NOT a substitute for")
+        self.assertIn("mocked AD", lab)
+
+
 if __name__ == "__main__":
     unittest.main()

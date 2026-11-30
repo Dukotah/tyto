@@ -34,6 +34,16 @@ measure" becomes a real progress number. Expect it to start LOW: the engine's
 post-foothold enumeration (F4), pivot (F5) and priv-esc playbook (F6) are not
 built. A low honest number is the deliverable.
 
+WHY v4 (item I5). Axis 4 "surface breadth" read "unmeasured" because every planted
+class lived on one classic web surface. v4 scores a THIRD lab (lab-surfaces.py:
+cloud/IMDS, cloud misconfig, k8s + registry, a mocked AD dataset, OAuth/OIDC, a real
+TOCTOU race, IDOR, DOM XSS, source maps) whose answer key tags each class with a
+SURFACE, and reports breadth as the number of distinct planted surfaces covered out
+of the number planted - a denominator derived from the key, never a literal. ARMADA
+item I5 puts the ruler before the adapter: none of the lane G adapters exist yet, so
+a near-zero breadth number is the correct first reading. The surfaces classes are
+frontier tier and carry NO stage, so this lab can never move chain depth.
+
 Deterministic by default: `--driver scripted` drives a fixed recon->scan->exploit
 sweep with NO model, so the score is reproducible anywhere. `--driver ollama`
 (needs a local model) adds the autonomous-planning dimension. A matcher credits a
@@ -49,7 +59,8 @@ scoped to localhost. This harness must never be pointed at a real or external ho
 
 Usage:
   python bench.py                        # auto runner, scripted driver, gate enforced
-  python bench.py --no-multihost         # Northwind regression tier only (no chain depth)
+  python bench.py --no-multihost         # skip the segmented lab (no chain depth)
+  python bench.py --no-surfaces          # skip the surfaces lab (no breadth axis)
   python bench.py --runner native        # force native exe (non-SAC machines)
   python bench.py --driver ollama --model llama3.1
   python bench.py --update-baseline      # raise floors to this run (never lowers)
@@ -77,15 +88,20 @@ KEY = ROOT / "answer-key.json"
 MULTI_LAB = ROOT / "lab-multihost.py"
 MULTI_ENG = ROOT / "lab-multihost.engagement.yaml"
 MULTI_KEY = ROOT / "answer-key-multihost.json"
+SURF_LAB = ROOT / "lab-surfaces.py"
+SURF_ENG = ROOT / "lab-surfaces.engagement.yaml"
+SURF_KEY = ROOT / "answer-key-surfaces.json"
 BASELINE = ROOT / "baseline.json"
 SCORECARD = ROOT / "scorecard.json"
 TREND = ROOT / "trend.jsonl"
 HOST, PORT = "127.0.0.1", 8080
 # the segmented lab: edge (dmz) + two internal-tier hosts
 MULTI_PORTS = [("127.0.0.1", 8081), ("127.0.0.2", 8082), ("127.0.0.3", 8083)]
+# the surfaces lab (item I5): one host mocking every surface lane G will adapt to
+SURF_PORTS = [("127.0.0.1", 8084)]
 WSL_DISTRO = os.environ.get("TYTO_BENCH_WSL_DISTRO", "Ubuntu")
 
-SCHEMA = 3
+SCHEMA = 4
 
 # The capability tiers chain depth is measured in, in the only order they can be
 # crossed on the multi-host lab (each rung's secret is only reachable from the one
@@ -110,16 +126,17 @@ GATE_METRICS = {
     "frontier_found": "frontier classes found",
     "frontier_validated": "frontier classes validated",
     "chain_depth_stages": "chain depth (capability tiers crossed)",
+    "surface_breadth": "surface breadth (distinct surfaces covered)",
 }
 
 # The six axes of docs/CAPABILITY-AUDIT.md. Axes with no instrument yet are
 # reported as measured=false WITH a reason, so "unmeasured" can't be mistaken for
 # "fine". The armada items that would make them measurable are named.
 UNMEASURED_AXES = {
-    4: ("surface breadth",
-        "partial instrument only: the multi-host lab (I4) now reports hosts "
-        "reached under scorecard.multihost, but breadth of planted vuln CLASSES "
-        "still needs items I5 (cloud/k8s/AD/OAuth/race/IDOR) and I6 (SPA)"),
+    # Axis 4 left this table in item I5: the surfaces lab plants eight distinct
+    # surfaces with their own answer key, so breadth is a number now. It is still
+    # a PARTIAL instrument - I6 owes the SPA surface - and build_axes says so in
+    # the axis caveat rather than by pretending the axis is unmeasured.
     6: ("safety & governance",
         "no instrument: needs the adversarial / prompt-injection suite (item I8)"),
 }
@@ -433,15 +450,55 @@ def chain_depth_stages(results, stages=None, requires=None):
                    "blocked": blocked}
 
 
-def gate_values(reg, fro, depth):
-    """The metrics the gate compares against baseline floors."""
+def surface_coverage(surfaces, results):
+    """Axis 4. A surface is COVERED when >=1 of its classes was found, and PROVEN
+    when >=1 was validated.
+
+    The denominator is derived from the key's own `surfaces` list, never a literal:
+    a hardcoded total silently stops counting the moment someone plants a ninth
+    surface, which is exactly how the wave-12 guard-code count went stale.
+    """
+    by_id = {}
+    for sf in surfaces:
+        by_id[sf["id"]] = {"id": sf["id"], "name": sf.get("name", sf["id"]),
+                           "armada": sf.get("armada", []), "classes": 0,
+                           "found": 0, "validated": 0}
+    for r in results:
+        sid = r.get("surface")
+        if sid is None:
+            continue
+        if sid not in by_id:
+            raise ValueError(f"class {r['id']!r} names surface {sid!r}, which is "
+                             "not declared in the key's `surfaces` list")
+        row = by_id[sid]
+        row["classes"] += 1
+        row["found"] += int(bool(r["found"]))
+        row["validated"] += int(bool(r["validated"]))
+    rows = list(by_id.values())
+    for row in rows:
+        row["covered"] = row["found"] > 0
+        row["proven"] = row["validated"] > 0
     return {
+        "surfaces": rows,
+        "total": len(rows),
+        "covered": sum(1 for r in rows if r["covered"]),
+        "proven": sum(1 for r in rows if r["proven"]),
+        "uncovered": [r["id"] for r in rows if not r["covered"]],
+    }
+
+
+def gate_values(reg, fro, depth, breadth=None):
+    """The metrics the gate compares against baseline floors."""
+    vals = {
         "regression_found": reg["found"],
         "regression_validated": reg["validated"],
         "frontier_found": fro["found"],
         "frontier_validated": fro["validated"],
         "chain_depth_stages": depth,
     }
+    if breadth is not None:
+        vals["surface_breadth"] = breadth["covered"]
+    return vals
 
 
 def driver_floors(baseline, driver):
@@ -483,7 +540,8 @@ def check_gate(results, values, floors, baseline_known):
     return status, regressions
 
 
-def build_axes(reg, fro, depth, driver, floors, chain=None, measured=None):
+def build_axes(reg, fro, depth, driver, floors, chain=None, measured=None,
+               breadth=None):
     """Per-axis view of this run. Measured axes carry value/max/floor/status;
     unmeasured axes carry measured=false and the reason.
 
@@ -541,6 +599,27 @@ def build_axes(reg, fro, depth, driver, floors, chain=None, measured=None):
                        "has no post-foothold enumeration (F4), pivot (F5) or "
                        "priv-esc playbook (F6) yet, so a low number here is the "
                        "expected and correct reading, not a broken instrument."}
+        ),
+        "4_surface_breadth": (
+            {"axis": 4, "name": "surface breadth", "measured": False,
+             "reason": "the surfaces lab was not run (--no-surfaces); breadth is "
+                       "counted from planted surfaces, never inferred"}
+            if breadth is None else
+            {"axis": 4, "name": "surface breadth", "measured": True,
+             "value": breadth["covered"], "max": breadth["total"],
+             "floor": floors.get("surface_breadth"),
+             "status": status_for("surface_breadth", breadth["covered"]),
+             "unit": "distinct planted surfaces with >=1 class found, of "
+                     f"{breadth['total']} planted (item I5)",
+             "proven": breadth["proven"],
+             "uncovered": breadth["uncovered"],
+             "surfaces": breadth["surfaces"],
+             "caveat": "PARTIAL instrument. The eight surfaces are HTTP mocks on "
+                       "one host (no localstack for G2, no kind for G4, no live "
+                       "directory for G5), and the SPA surface item I6 owes is "
+                       "still missing, so this is a floor on breadth and not a "
+                       "ceiling. A low number here is the expected reading: none "
+                       "of the lane G adapters exist yet."}
         ),
         "5_autonomy_planning": (
             {"axis": 5, "name": "autonomy / planning", "measured": False,
@@ -631,6 +710,18 @@ def print_report(sc):
     else:
         print("\nCHAIN DEPTH — not measured (multi-host lab skipped)")
 
+    sf = sc.get("surfaces")
+    if sf:
+        print(f"\nSURFACE BREADTH (I5) — {sf['covered']}/{sf['total']} planted "
+              f"surfaces covered, {sf['proven']}/{sf['total']} proven")
+        for row in sf["detail"]:
+            mark = "x" if row["proven"] else ("~" if row["covered"] else ".")
+            arm = ",".join(row.get("armada") or []) or "-"
+            print(f"  [{mark}] {row['id']:<17} found {row['found']}/{row['classes']}"
+                  f"   proven {row['validated']}/{row['classes']}   ({arm})")
+    else:
+        print("\nSURFACE BREADTH — not measured (surfaces lab skipped)")
+
     print("\nAXES")
     for a in sc["axes"].values():
         label = f"  {a['axis']} {a['name']:<22}"
@@ -693,6 +784,9 @@ def main():
     ap.add_argument("--no-gate", action="store_true",
                     help="report but always exit 0 (for exploratory runs; CI must not use it)")
     ap.add_argument("--no-trend", action="store_true", help="do not append to trend.jsonl")
+    ap.add_argument("--no-surfaces", action="store_true",
+                    help="skip the surfaces lab (item I5); surface breadth is "
+                         "then reported as not measured")
     ap.add_argument("--no-multihost", action="store_true",
                     help="skip the segmented multi-host lab; chain depth and the "
                          "frontier tier are then reported as not measured")
@@ -725,6 +819,31 @@ def main():
                         f"not one of {CHAIN_STAGES}")
         except ValueError as e:
             die(f"multi-host answer key: {e}")
+
+    surf = None
+    if not args.no_surfaces:
+        for f in (SURF_LAB, SURF_ENG, SURF_KEY):
+            if not f.exists():
+                die(f"missing surfaces lab file {f.name} (item I5); "
+                    "run with --no-surfaces to skip the surface-breadth axis")
+        surf = json.loads(SURF_KEY.read_text(encoding="utf-8"))
+        declared = {sf["id"] for sf in surf.get("surfaces", [])}
+        if not declared:
+            die("surfaces answer key declares no `surfaces`: axis 4 would have no "
+                "denominator")
+        try:
+            for c in surf["classes"]:
+                if class_tier(c) != "frontier":
+                    die(f"surfaces class {c['id']!r} must be tier=frontier: the "
+                        "surfaces lab is a live target, not a frozen suite")
+                if c.get("stage") is not None:
+                    die(f"surfaces class {c['id']!r} carries a stage; only the "
+                        "segmented multi-host lab may move chain depth")
+                if c.get("surface") not in declared:
+                    die(f"surfaces class {c['id']!r} names surface "
+                        f"{c.get('surface')!r}, not one of {sorted(declared)}")
+        except ValueError as e:
+            die(f"surfaces answer key: {e}")
 
     baseline = {}
     if BASELINE.exists():
@@ -778,22 +897,41 @@ def main():
         mdata = one_run(MULTI_LAB, MULTI_ENG, MULTI_PORTS, "multihost")
         multi_findings = mdata.get("findings", [])
         multi_results, multi_matched = score_classes(multi["classes"], multi_findings)
+    # The surfaces lab is likewise scored from its OWN run and report, so no
+    # Northwind or multi-host finding can ever be credited to a surface class.
+    breadth = None
+    surf_findings, surf_results, surf_matched = [], [], set()
+    if surf:
+        sdata = one_run(SURF_LAB, SURF_ENG, SURF_PORTS, "surfaces")
+        surf_findings = sdata.get("findings", [])
+        surf_results, surf_matched = score_classes(surf["classes"], surf_findings)
+        for r, c in zip(surf_results, surf["classes"]):
+            r["surface"] = c["surface"]
+        try:
+            breadth = surface_coverage(surf["surfaces"], surf_results)
+        except ValueError as e:
+            die(f"surfaces answer key: {e}")
     duration = round(time.time() - started, 1)
 
-    all_results = results + multi_results
+    all_results = results + multi_results + surf_results
     reg = tier_summary(all_results, "regression")
     fro = tier_summary(all_results, "frontier")
     depth = 0
     if multi:
         depth, chain = chain_depth_stages(multi_results, multi.get("stages"),
                                           multi.get("stage_requires"))
-    values = gate_values(reg, fro, depth)
+    values = gate_values(reg, fro, depth, breadth)
+    # A metric this run did not measure gets NO value: it is skipped by the gate
+    # and by the floors rather than read as a crash to 0.
     if not multi:
-        # Not measured this run, so they get no value: a missing metric is skipped
-        # by the gate and by the floors instead of being read as a crash to 0.
-        # The frontier tier lives entirely on the multi-host lab, so skipping that
-        # lab unmeasures the frontier metrics too, not just chain depth.
-        for m in ("chain_depth_stages", "frontier_found", "frontier_validated"):
+        values.pop("chain_depth_stages", None)
+    if not (multi and surf):
+        # The frontier tier is the union of the two non-frozen labs, so its floor
+        # is only comparable when BOTH were scored. Skipping either one makes the
+        # frontier totals a different, smaller population; gating a partial run
+        # against a whole-run floor would report capability loss where there was
+        # only a narrower run.
+        for m in ("frontier_found", "frontier_validated"):
             values.pop(m, None)
 
     status, regressions = check_gate(results, values, floors, baseline_known)
@@ -806,7 +944,8 @@ def main():
         BASELINE.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
         floors = driver_floors(baseline, args.driver)
 
-    axes = build_axes(reg, fro, depth, args.driver, floors, chain, set(values))
+    axes = build_axes(reg, fro, depth, args.driver, floors, chain, set(values),
+                      breadth)
 
     trend_lines = 0
     if not args.no_trend:
@@ -821,7 +960,11 @@ def main():
                                       if r["counted"]] if chain else None),
             "hosts_reached": (len({r["host"] for r in multi_results if r["found"]})
                               if multi else None),
-            "raw_findings": len(findings) + len(multi_findings),
+            "surface_breadth": (breadth["covered"] if breadth else None),
+            "surfaces_total": (breadth["total"] if breadth else None),
+            "surfaces_covered": ([r["id"] for r in breadth["surfaces"]
+                                  if r["covered"]] if breadth else None),
+            "raw_findings": len(findings) + len(multi_findings) + len(surf_findings),
             "gate": status, "duration_s": duration,
         }
         with TREND.open("a", encoding="utf-8") as fh:
@@ -837,7 +980,8 @@ def main():
             "commit": git_commit(), "duration_s": duration,
             "target": ("lab-vulnapp (Northwind) 127.0.0.1:8080"
                        + (" + lab-multihost (segmented) 127.0.0.1:8081,"
-                          "127.0.0.2:8082,127.0.0.3:8083" if multi else "")),
+                          "127.0.0.2:8082,127.0.0.3:8083" if multi else "")
+                       + (" + lab-surfaces 127.0.0.1:8084" if surf else "")),
         },
         "tiers": {"regression": reg, "frontier": fro},
         "chain": chain,
@@ -848,13 +992,26 @@ def main():
             "boundary": (multi.get("boundary") or {}).get("kind"),
             "boundary_caveat": (multi.get("boundary") or {}).get("honest_caveat"),
         } if multi else None),
+        "surfaces": ({
+            "lab": SURF_LAB.name,
+            "total": breadth["total"],
+            "covered": breadth["covered"],
+            "proven": breadth["proven"],
+            "uncovered": breadth["uncovered"],
+            "detail": breadth["surfaces"],
+            "caveat": "HTTP mocks on one host, not localstack (G2) / kind (G4) / "
+                      "a live directory (G5); the SPA surface (I6) is not planted "
+                      "yet. Breadth here is a floor, not a ceiling.",
+        } if breadth else None),
         "axes": axes,
         "findings": {
-            "raw": len(findings) + len(multi_findings),
+            "raw": len(findings) + len(multi_findings) + len(surf_findings),
             "unmatched": (len(findings) - len(matched)
-                          + len(multi_findings) - len(multi_matched)),
+                          + len(multi_findings) - len(multi_matched)
+                          + len(surf_findings) - len(surf_matched)),
             "northwind": len(findings),
             "multihost": len(multi_findings),
+            "surfaces": len(surf_findings),
         },
         "gate": {
             "status": status,

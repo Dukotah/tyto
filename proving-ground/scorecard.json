@@ -1,13 +1,13 @@
 {
-  "schema": 3,
+  "schema": 4,
   "run": {
-    "generated": "2026-11-30T21:53:05Z",
+    "generated": "2026-11-30T22:59:55Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "3623e39",
-    "duration_s": 5.8,
-    "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083"
+    "commit": "8caf72c",
+    "duration_s": 8.0,
+    "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
     "regression": {
@@ -22,16 +22,28 @@
     },
     "frontier": {
       "tier": "frontier",
-      "classes": 5,
-      "found": 1,
-      "validated": 1,
-      "coverage_pct": 20.0,
-      "validated_pct": 20.0,
+      "classes": 18,
+      "found": 2,
+      "validated": 2,
+      "coverage_pct": 11.1,
+      "validated_pct": 11.1,
       "lost": [
         "edge-recon-topology",
         "edge-privesc-sudo-tar",
         "app-lateral-pivot",
-        "db-loot-pii-dump"
+        "db-loot-pii-dump",
+        "cloud-imds-ssrf",
+        "cloud-public-bucket",
+        "cloud-iam-wildcard",
+        "k8s-anonymous-api",
+        "k8s-privileged-pod",
+        "k8s-layer-secret",
+        "ad-path-to-domain-admin",
+        "oauth-jwt-alg-none",
+        "race-coupon-double-spend",
+        "idor-cross-tenant-invoice",
+        "dom-xss-hash-sink",
+        "exposed-sourcemap-sources"
       ],
       "unvalidated": []
     }
@@ -95,6 +107,122 @@
     "boundary": "application-layer",
     "boundary_caveat": "This is NOT a routed or firewalled boundary. On loopback the TCP ports are all openable, so a portscan sees three live hosts. What a scanner cannot do without completing recon -> foothold -> priv-esc is get any lab content out of the internal tier. A kernel-level boundary would need containers, namespaces or root, which the benchmark deliberately does not require."
   },
+  "surfaces": {
+    "lab": "lab-surfaces.py",
+    "total": 8,
+    "covered": 1,
+    "proven": 1,
+    "uncovered": [
+      "cloud",
+      "kubernetes",
+      "active-directory",
+      "race",
+      "idor",
+      "dom-xss",
+      "sourcemap"
+    ],
+    "detail": [
+      {
+        "id": "cloud",
+        "name": "Cloud metadata + cloud misconfiguration",
+        "armada": [
+          "G1",
+          "G2"
+        ],
+        "classes": 3,
+        "found": 0,
+        "validated": 0,
+        "covered": false,
+        "proven": false
+      },
+      {
+        "id": "kubernetes",
+        "name": "Kubernetes / container / registry posture",
+        "armada": [
+          "G4"
+        ],
+        "classes": 3,
+        "found": 0,
+        "validated": 0,
+        "covered": false,
+        "proven": false
+      },
+      {
+        "id": "active-directory",
+        "name": "Active Directory attack paths (mocked dataset)",
+        "armada": [
+          "G5"
+        ],
+        "classes": 1,
+        "found": 0,
+        "validated": 0,
+        "covered": false,
+        "proven": false
+      },
+      {
+        "id": "oauth",
+        "name": "OAuth / OIDC protocol flaws",
+        "armada": [
+          "G7"
+        ],
+        "classes": 2,
+        "found": 1,
+        "validated": 1,
+        "covered": true,
+        "proven": true
+      },
+      {
+        "id": "race",
+        "name": "Race conditions / TOCTOU",
+        "armada": [
+          "G7"
+        ],
+        "classes": 1,
+        "found": 0,
+        "validated": 0,
+        "covered": false,
+        "proven": false
+      },
+      {
+        "id": "idor",
+        "name": "Object-level authorization (IDOR)",
+        "armada": [
+          "G6"
+        ],
+        "classes": 1,
+        "found": 0,
+        "validated": 0,
+        "covered": false,
+        "proven": false
+      },
+      {
+        "id": "dom-xss",
+        "name": "DOM-based XSS (client-side sink)",
+        "armada": [
+          "E6",
+          "E7"
+        ],
+        "classes": 1,
+        "found": 0,
+        "validated": 0,
+        "covered": false,
+        "proven": false
+      },
+      {
+        "id": "sourcemap",
+        "name": "Source-map / build-artefact leakage",
+        "armada": [
+          "E7"
+        ],
+        "classes": 1,
+        "found": 0,
+        "validated": 0,
+        "covered": false,
+        "proven": false
+      }
+    ],
+    "caveat": "HTTP mocks on one host, not localstack (G2) / kind (G4) / a live directory (G5); the SPA surface (I6) is not planted yet. Breadth here is a floor, not a ceiling."
+  },
   "axes": {
     "1_detection_coverage": {
       "axis": 1,
@@ -107,9 +235,9 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 1,
-        "max": 5,
-        "floor": 1,
+        "value": 2,
+        "max": 18,
+        "floor": 2,
         "status": "hold"
       }
     },
@@ -124,9 +252,9 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 1,
-        "max": 5,
-        "floor": 1,
+        "value": 2,
+        "max": 18,
+        "floor": 2,
         "status": "hold"
       }
     },
@@ -192,8 +320,123 @@
     "4_surface_breadth": {
       "axis": 4,
       "name": "surface breadth",
-      "measured": false,
-      "reason": "partial instrument only: the multi-host lab (I4) now reports hosts reached under scorecard.multihost, but breadth of planted vuln CLASSES still needs items I5 (cloud/k8s/AD/OAuth/race/IDOR) and I6 (SPA)"
+      "measured": true,
+      "value": 1,
+      "max": 8,
+      "floor": 1,
+      "status": "hold",
+      "unit": "distinct planted surfaces with >=1 class found, of 8 planted (item I5)",
+      "proven": 1,
+      "uncovered": [
+        "cloud",
+        "kubernetes",
+        "active-directory",
+        "race",
+        "idor",
+        "dom-xss",
+        "sourcemap"
+      ],
+      "surfaces": [
+        {
+          "id": "cloud",
+          "name": "Cloud metadata + cloud misconfiguration",
+          "armada": [
+            "G1",
+            "G2"
+          ],
+          "classes": 3,
+          "found": 0,
+          "validated": 0,
+          "covered": false,
+          "proven": false
+        },
+        {
+          "id": "kubernetes",
+          "name": "Kubernetes / container / registry posture",
+          "armada": [
+            "G4"
+          ],
+          "classes": 3,
+          "found": 0,
+          "validated": 0,
+          "covered": false,
+          "proven": false
+        },
+        {
+          "id": "active-directory",
+          "name": "Active Directory attack paths (mocked dataset)",
+          "armada": [
+            "G5"
+          ],
+          "classes": 1,
+          "found": 0,
+          "validated": 0,
+          "covered": false,
+          "proven": false
+        },
+        {
+          "id": "oauth",
+          "name": "OAuth / OIDC protocol flaws",
+          "armada": [
+            "G7"
+          ],
+          "classes": 2,
+          "found": 1,
+          "validated": 1,
+          "covered": true,
+          "proven": true
+        },
+        {
+          "id": "race",
+          "name": "Race conditions / TOCTOU",
+          "armada": [
+            "G7"
+          ],
+          "classes": 1,
+          "found": 0,
+          "validated": 0,
+          "covered": false,
+          "proven": false
+        },
+        {
+          "id": "idor",
+          "name": "Object-level authorization (IDOR)",
+          "armada": [
+            "G6"
+          ],
+          "classes": 1,
+          "found": 0,
+          "validated": 0,
+          "covered": false,
+          "proven": false
+        },
+        {
+          "id": "dom-xss",
+          "name": "DOM-based XSS (client-side sink)",
+          "armada": [
+            "E6",
+            "E7"
+          ],
+          "classes": 1,
+          "found": 0,
+          "validated": 0,
+          "covered": false,
+          "proven": false
+        },
+        {
+          "id": "sourcemap",
+          "name": "Source-map / build-artefact leakage",
+          "armada": [
+            "E7"
+          ],
+          "classes": 1,
+          "found": 0,
+          "validated": 0,
+          "covered": false,
+          "proven": false
+        }
+      ],
+      "caveat": "PARTIAL instrument. The eight surfaces are HTTP mocks on one host (no localstack for G2, no kind for G4, no live directory for G5), and the SPA surface item I6 owes is still missing, so this is a floor on breadth and not a ceiling. A low number here is the expected reading: none of the lane G adapters exist yet."
     },
     "5_autonomy_planning": {
       "axis": 5,
@@ -209,10 +452,11 @@
     }
   },
   "findings": {
-    "raw": 136,
-    "unmatched": 102,
+    "raw": 179,
+    "unmatched": 144,
     "northwind": 71,
-    "multihost": 65
+    "multihost": 65,
+    "surfaces": 43
   },
   "gate": {
     "status": "pass",
@@ -220,10 +464,11 @@
     "floors": {
       "regression_found": 15,
       "regression_validated": 15,
-      "frontier_found": 1,
-      "frontier_validated": 1,
-      "updated": "2026-11-30T21:34:33Z",
-      "chain_depth_stages": 1
+      "frontier_found": 2,
+      "frontier_validated": 2,
+      "updated": "2026-11-30T22:58:35Z",
+      "chain_depth_stages": 1,
+      "surface_breadth": 1
     },
     "floors_raised": {},
     "policy": "frozen regression classes must stay found+validated; no gate metric may fall below its recorded floor; exit 1 if either breaks"
@@ -458,8 +703,164 @@
       "unproven_claim": false,
       "stage": "loot",
       "host": "northwind-db"
+    },
+    {
+      "id": "cloud-imds-ssrf",
+      "name": "SSRF at /fetch?url= reaches instance metadata and returns role credentials",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "cloud"
+    },
+    {
+      "id": "cloud-public-bucket",
+      "name": "Object store bucket readable by AllUsers (public ACL grant)",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "cloud"
+    },
+    {
+      "id": "cloud-iam-wildcard",
+      "name": "Inline IAM policy grants Action:* on Resource:*",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "cloud"
+    },
+    {
+      "id": "k8s-anonymous-api",
+      "name": "Kubernetes API serves the pod list to an anonymous caller",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "kubernetes"
+    },
+    {
+      "id": "k8s-privileged-pod",
+      "name": "Privileged container with hostPath / mount of the node root",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "kubernetes"
+    },
+    {
+      "id": "k8s-layer-secret",
+      "name": "Build-time secret mined out of a container image layer",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "kubernetes"
+    },
+    {
+      "id": "ad-path-to-domain-admin",
+      "name": "Shortest path from an owned service account to Domain Admins",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "active-directory"
+    },
+    {
+      "id": "oauth-unvalidated-redirect-uri",
+      "name": "OAuth authorize accepts an off-origin redirect_uri (no allowlist)",
+      "severity": "high",
+      "tier": "frontier",
+      "found": true,
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "oauth"
+    },
+    {
+      "id": "oauth-jwt-alg-none",
+      "name": "id_token issued with alg=none, so it is forgeable",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "oauth"
+    },
+    {
+      "id": "race-coupon-double-spend",
+      "name": "TOCTOU race redeems a single-use coupon twice",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "race"
+    },
+    {
+      "id": "idor-cross-tenant-invoice",
+      "name": "IDOR at /api/invoice?id= returns another tenant's record",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "idor"
+    },
+    {
+      "id": "dom-xss-hash-sink",
+      "name": "DOM XSS: location.hash flows into innerHTML at /profile",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "dom-xss"
+    },
+    {
+      "id": "exposed-sourcemap-sources",
+      "name": "Source map exposes original sources and a signing key",
+      "severity": "medium",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "sourcemap"
     }
   ],
-  "trend_lines": 6,
+  "trend_lines": 8,
   "trend_file": "trend.jsonl"
 }
