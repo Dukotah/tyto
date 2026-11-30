@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"testing"
+
+	"github.com/dukotah/tyto/internal/run"
 )
 
 func TestEstimateTokens(t *testing.T) {
@@ -23,21 +25,28 @@ func TestEstimateTokens(t *testing.T) {
 	}
 }
 
-func TestBudgetTokensExhausted(t *testing.T) {
+// TestTokenCeilingIsAccountedInTheEnvelope replaces the old per-engine budget
+// struct test: the token ceiling now lives in the ONE accounted envelope
+// (internal/run), alongside the five other budget classes.
+func TestTokenCeilingIsAccountedInTheEnvelope(t *testing.T) {
 	// Unlimited by default: any usage is fine when no ceiling is set.
-	b := &budget{estimate: estimateTokens}
-	b.tokens = 1_000_000
-	if b.tokensExhausted() {
-		t.Fatal("a zero token ceiling must mean unlimited")
+	env := run.NewEnvelope(run.Budget{})
+	env.SpendTokens(1_000_000)
+	if class, spent := env.Exhausted(); spent {
+		t.Fatalf("a zero token ceiling must mean unlimited, got %q exhausted", class)
 	}
 	// With a ceiling, exhaustion triggers at or above it.
-	b = &budget{maxTokens: 10, estimate: estimateTokens}
-	if b.tokensExhausted() {
-		t.Fatal("fresh budget should not be exhausted")
+	env = run.NewEnvelope(run.Budget{MaxTokens: 10})
+	if _, spent := env.Exhausted(); spent {
+		t.Fatal("fresh envelope should not be exhausted")
 	}
-	b.addText("0123456789012345678901234567890123456789") // 40 chars -> 10 tokens
-	if !b.tokensExhausted() {
-		t.Fatalf("budget should be exhausted at the ceiling (tokens=%d)", b.tokens)
+	env.SpendTokens(estimateTokens("0123456789012345678901234567890123456789")) // 40 chars -> 10 tokens
+	class, spent := env.Exhausted()
+	if !spent || class != run.ClassTokens {
+		t.Fatalf("budget should be exhausted on tokens at the ceiling, got %q/%v (usage=%+v)", class, spent, env.Usage())
+	}
+	if term := env.Terminal(class); term.Reason != run.ReasonBudget || term.BudgetClass != run.ClassTokens {
+		t.Fatalf("an exhausted token budget must be a typed budget ending, got %+v", term)
 	}
 }
 

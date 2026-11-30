@@ -266,11 +266,27 @@ lets a long run survive its own context. Port the bookkeeping, not the prompts.*
 - **B6 · Deferred / scheduled work queue** — "retry after the WAF cools down", "re-check
   after the deploy" as durable deferred tasks with a clock, not a loop that forgets.
   *Done when:* a deferred action fires after its delay across a restart. *Deps:* B1. *M*
-- **B7 · Run budgets that bite, and a terminal-reason taxonomy** — unify time,
+- ✅ **B7 · Run budgets that bite, and a terminal-reason taxonomy** — unify time,
   action-count, request-rate, model-call and wall-clock budgets into one accounted
   envelope (a queryable per-run usage ledger), and give every run a typed ending:
   goals-met · budget · blocked-on-approval · blocked-on-operator · guard-wall · error.
   *Done when:* each budget class triggers a clean terminal reason + partial report, never a hang; benchmark asserts the expected reason for 6 scripted scenarios; report footer shows the ledger. *Deps:* B1, C2. *M*
+  **✅ LANDED (wave 13):** `internal/run.Envelope` is ONE accounted envelope over
+  six classes (cycles · actions · requests · model_calls · tokens · wall_clock)
+  with a queryable `Ledger`. The engine asks one question — `Exhausted()` — at the
+  top of every cycle, so a seventh class needs no new check. **10 scripted
+  scenarios drive the real engine and cover all 6 terminal reasons**, with the
+  totality derived from `AllTerminalReasons()` rather than a hardcoded count, and
+  each scenario asserts the run RETURNS (a 20s bound fails a hang): budget/cycles ·
+  budget/tokens · budget/actions · budget/model_calls · budget/wall_clock ·
+  blocked_on_operator · guard_wall · blocked_on_approval · error · goals_met. New
+  CLI ceilings `--max-actions`, `--max-model-calls`, `--max-time` (which is also a
+  context deadline, so a long adapter cannot outlive the budget), and the md /
+  submission / bounty report footer now carries the ending, the ledger and per-goal
+  completion. Two existing endings are now typed instead of spending the
+  no-progress limit: a cycle where the guard allowed NOTHING ends as `guard_wall`
+  (all refused) or `blocked_on_approval` (a person owes a decision). **The scenario
+  assertions are Go tests, not `bench.py`** — see wave-13 notes.
 - **B8 · Wrap-up pass** — on termination, a mandatory pass that dedups findings, fills
   missing evidence, scores quality and writes the report, so an interrupted run still
   produces a defensible deliverable.

@@ -78,6 +78,11 @@ func (t *throttle) acquire(ctx context.Context, target string) (func(), error) {
 	return t.auth.Wait(ctx, target)
 }
 
+// granted reports how many requests the rate authority has released, so the
+// run's ledger can account requests from the component that actually issues
+// them rather than keeping a second, drifting count.
+func (t *throttle) granted() int64 { return t.auth.Granted() }
+
 // observe feeds one tool result to the noise governor. A trouble signal raises the
 // target's pressure (slowing its limiter); a clean result decays it one step back
 // toward calm. With no trouble ever seen, pressure stays 0 and the target keeps
