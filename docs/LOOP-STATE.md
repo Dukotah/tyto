@@ -37,9 +37,11 @@ scorecard is how we chase it honestly.
 
 ---
 
-## Current scorecard  (planner: scripted · runner: wsl)
+## Current scorecard  (driver: scripted · runner: native)
 
-_Source: `proving-ground/scorecard.json`, 2026-11-21._
+_Source: `proving-ground/scorecard.json`, regenerated 2026-11-30 on
+`armada/wave12-integration` (commit of record: the wave-12 integration merge).
+Gate: **PASS**, exit 0, 0 regressions._
 
 | Metric | Value |
 | --- | --- |
@@ -47,7 +49,10 @@ _Source: `proving-ground/scorecard.json`, 2026-11-21._
 | **validated** | **15 / 15 (100%)** |
 | **chain_depth_stages** | **1 / 5** (segmented multi-host lab, item I4 — replaces the coarse 3/3 proxy) |
 | **frontier tier** | 1 / 5 found, 1 / 5 proven · **1 / 3 lab hosts reached** |
-| raw findings | ~71 |
+| **exchanges archived** | **501** (E1) · 40 of 70 validated findings cite one (E3) |
+| **evidence artefacts** | **433** content-addressed, 157,991 bytes · **40 / 40 manifests VERIFIED** (H1) |
+| **finding quality** | mean **46 / 100**, bar 60 · **31 withheld**, min shipped **70** (H2) |
+| raw findings | 136 raw (102 unmatched to a class) |
 | autonomous recall (ollama) | **unmeasured** — no local model in this env |
 
 - **Found (15):** all planted classes — reflected-xss · sql-injection · open-redirect ·
@@ -100,6 +105,39 @@ _Source: `proving-ground/scorecard.json`, 2026-11-21._
 ## Iteration log (newest first)
 
 _Template per entry: date · task · score before→after · committed? · notes._
+
+- **2026-11-30 · WAVE 12 INTEGRATION (8 lanes)** · branch `armada/wave12-integration`
+  off `feat/loop-capability` (7068e19) · **not pushed, main untouched, owner review
+  pending**. Merged in order: `lane-I1`, `lane-c`, `lane-a`, `lane-d`, `lane-e`,
+  `lane-h`, `lane-j`, `lane-lab`. **11 items landed:** A1, A4, A5, C1, C2, D5, E1, E3,
+  H1, H2, I1, I4, J3.
+  **Gates on the integrated tree:** `go build ./...` clean · `go vet ./...` clean ·
+  `go test ./...` **86 packages ok, 0 failures** (incl. `cmd/tyto`) · `make eval`
+  TestHermeticDemoSuite PASS · `proving-ground/test_bench.py` **41 tests OK** ·
+  benchmark **GATE PASS, exit 0, 0 regressions**. gofmt clean on every file the wave
+  touched. `go test` ran natively in WSL — the Smart App Control fork/exec failure did
+  not reproduce this session.
+  **Three merge conflicts, all resolved keeping BOTH lanes' intent, none needing an
+  owner decision:** (1) `cmd/tyto/mcp.go` — A1 had moved the MCP body to
+  `internal/mcpsrv` while D5 patched the old approval gate in place; D5's always-allow
+  block was ported into `internal/mcpsrv/exec.go` at the same point in the admit order.
+  (2+3) `proving-ground/bench.py` — lanes E, H and lab all branched before I1's
+  scorecard-v2 restructure; I1's tiers/axes/gate structure is kept and E3's proof gate,
+  H1's evidence plane and I4's stage/host keys were ported into it, so one scorecard now
+  carries all four lanes' numbers.
+  **One integration defect found and fixed that no single lane could see:** D5 added a
+  10th `guard.DenyCode` (`hard_denied`) *after* A5 froze its remediation table at 9, and
+  A5's totality test asserted a hardcoded `9` — so the new code silently fell to the
+  generic default arm, whose advice ("call tyto_scope, pick an in-scope target") is
+  actively wrong for a floor nothing can clear. `hard_denied` now has its own
+  remediation, and the test derives totality from the guard instead of a literal, so the
+  next appended code fails the test instead of passing blind.
+  **Guard verdict: no lane weakened enforcement.** `internal/audit` has a zero-line
+  diff. `internal/guard/guard.go` is +62/-7 and strictly additive: a new `DenyHardDenied`
+  verdict as step 0 of `Evaluate`, a behaviour-identical `effectiveRisk()` extraction,
+  and `AlwaysAllowed()` which re-runs the whole guard and returns false on any deny.
+  Nothing was softened, no override parameter exists, and no `approve: true` path was
+  widened.
 
 - **2026-11-30 · I4 multi-host lab + real chain depth** · chain depth **3/3 (coarse,
   single-host proxy) → 1/5 (measured)** · frontier **0/0 → 1/5** · committed on

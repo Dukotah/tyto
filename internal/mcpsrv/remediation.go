@@ -39,6 +39,12 @@ var AllDenyCodes = []guard.DenyCode{
 	guard.DenyCategoryNotAllowed,
 	guard.DenyAuthorization,
 	guard.DenyTimeWindow,
+	// DenyHardDenied arrived with D5 after A5's table was first written. It is
+	// listed here (and covered below) so the table stays provably total rather
+	// than degrading this code to the generic default arm, whose advice — "call
+	// tyto_scope and pick an in-scope target" — is actively wrong for a floor
+	// that no target, risk level or approval can clear.
+	guard.DenyHardDenied,
 }
 
 // Remediation is the machine-readable "what to do about it" for one denial.
@@ -162,6 +168,20 @@ func (s *Server) remediationFor(a action.Action, dec guard.Decision) Remediation
 		r.Fix = "The engagement file's rules of engagement do not parse (max_risk is invalid), so the guard fails closed for " +
 			"every action — this is a configuration fault, not a scope decision. Stop and tell the operator to fix the engagement YAML. " +
 			"No retry of any tool or target will pass."
+
+	case guard.DenyHardDenied:
+		// The one denial where there is nothing for the driver to change. Say so
+		// plainly: the whole point of the hard-deny floor (D5) is that it is not
+		// negotiable by target, risk, category or approval, and a remediation
+		// that implied otherwise would invite exactly the wasted retry loop A5
+		// exists to stop.
+		r.Change = ""
+		r.DriverRetryable = false
+		r.OperatorActionRequired = true
+		r.Fix = "This action shape is on the engagement's hard-deny list. It is a floor, not a scope decision: no target, " +
+			"no lower risk level, no category and no approve=true will clear it, and re-calling this tool will deny again. " +
+			"Do not retry. Pick a different objective, or tell the operator that the engagement's hard_deny list forbids this " +
+			"and only they can change the engagement file."
 
 	default: // DenyUnspecified, and any code added after this table was written.
 		r.Change = ""

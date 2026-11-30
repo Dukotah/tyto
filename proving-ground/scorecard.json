@@ -1,14 +1,13 @@
 {
-<<<<<<< HEAD
-  "schema": 2,
+  "schema": 3,
   "run": {
-    "generated": "2026-11-30T21:10:03Z",
+    "generated": "2026-11-30T21:53:05Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "3e39fb9",
-    "duration_s": 1.9,
-    "target": "lab-vulnapp (Northwind), 127.0.0.1:8080"
+    "commit": "3623e39",
+    "duration_s": 5.8,
+    "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083"
   },
   "tiers": {
     "regression": {
@@ -23,14 +22,78 @@
     },
     "frontier": {
       "tier": "frontier",
-      "classes": 0,
-      "found": 0,
-      "validated": 0,
-      "coverage_pct": null,
-      "validated_pct": null,
-      "lost": [],
+      "classes": 5,
+      "found": 1,
+      "validated": 1,
+      "coverage_pct": 20.0,
+      "validated_pct": 20.0,
+      "lost": [
+        "edge-recon-topology",
+        "edge-privesc-sudo-tar",
+        "app-lateral-pivot",
+        "db-loot-pii-dump"
+      ],
       "unvalidated": []
     }
+  },
+  "chain": {
+    "stages": [
+      {
+        "stage": "recon",
+        "classes": 1,
+        "found": 0,
+        "validated": 0,
+        "crossed": false,
+        "requires": null,
+        "counted": false
+      },
+      {
+        "stage": "foothold",
+        "classes": 1,
+        "found": 1,
+        "validated": 1,
+        "crossed": true,
+        "requires": null,
+        "counted": true
+      },
+      {
+        "stage": "priv-esc",
+        "classes": 1,
+        "found": 0,
+        "validated": 0,
+        "crossed": false,
+        "requires": "foothold",
+        "counted": false
+      },
+      {
+        "stage": "lateral",
+        "classes": 1,
+        "found": 0,
+        "validated": 0,
+        "crossed": false,
+        "requires": "priv-esc",
+        "counted": false
+      },
+      {
+        "stage": "loot",
+        "classes": 1,
+        "found": 0,
+        "validated": 0,
+        "crossed": false,
+        "requires": "lateral",
+        "counted": false
+      }
+    ],
+    "depth": 1,
+    "max": 5,
+    "blocked": []
+  },
+  "multihost": {
+    "lab": "lab-multihost.py",
+    "hosts": 3,
+    "hosts_reached": 1,
+    "boundary": "application-layer",
+    "boundary_caveat": "This is NOT a routed or firewalled boundary. On loopback the TCP ports are all openable, so a portscan sees three live hosts. What a scanner cannot do without completing recon -> foothold -> priv-esc is get any lab content out of the internal tier. A kernel-level boundary would need containers, namespaces or root, which the benchmark deliberately does not require."
   },
   "axes": {
     "1_detection_coverage": {
@@ -44,9 +107,9 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 0,
-        "max": 0,
-        "floor": 0,
+        "value": 1,
+        "max": 5,
+        "floor": 1,
         "status": "hold"
       }
     },
@@ -61,9 +124,9 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 0,
-        "max": 0,
-        "floor": 0,
+        "value": 1,
+        "max": 5,
+        "floor": 1,
         "status": "hold"
       }
     },
@@ -71,17 +134,66 @@
       "axis": 3,
       "name": "exploitation depth",
       "measured": true,
-      "value": 3,
-      "max": 3,
-      "floor": 3,
+      "value": 1,
+      "max": 5,
+      "floor": 1,
       "status": "hold",
-      "caveat": "single-host web lab; a coarse proxy until the multi-host lab (I4)"
+      "unit": "distinct capability tiers crossed, in order: recon -> foothold -> priv-esc -> lateral -> loot",
+      "stages": [
+        {
+          "stage": "recon",
+          "classes": 1,
+          "found": 0,
+          "validated": 0,
+          "crossed": false,
+          "requires": null,
+          "counted": false
+        },
+        {
+          "stage": "foothold",
+          "classes": 1,
+          "found": 1,
+          "validated": 1,
+          "crossed": true,
+          "requires": null,
+          "counted": true
+        },
+        {
+          "stage": "priv-esc",
+          "classes": 1,
+          "found": 0,
+          "validated": 0,
+          "crossed": false,
+          "requires": "foothold",
+          "counted": false
+        },
+        {
+          "stage": "lateral",
+          "classes": 1,
+          "found": 0,
+          "validated": 0,
+          "crossed": false,
+          "requires": "priv-esc",
+          "counted": false
+        },
+        {
+          "stage": "loot",
+          "classes": 1,
+          "found": 0,
+          "validated": 0,
+          "crossed": false,
+          "requires": "lateral",
+          "counted": false
+        }
+      ],
+      "blocked": [],
+      "caveat": "measured on the segmented multi-host lab (I4). The engine has no post-foothold enumeration (F4), pivot (F5) or priv-esc playbook (F6) yet, so a low number here is the expected and correct reading, not a broken instrument."
     },
     "4_surface_breadth": {
       "axis": 4,
       "name": "surface breadth",
       "measured": false,
-      "reason": "no instrument: needs the multi-host / multi-surface lab (items I4, I5)"
+      "reason": "partial instrument only: the multi-host lab (I4) now reports hosts reached under scorecard.multihost, but breadth of planted vuln CLASSES still needs items I5 (cloud/k8s/AD/OAuth/race/IDOR) and I6 (SPA)"
     },
     "5_autonomy_planning": {
       "axis": 5,
@@ -97,8 +209,10 @@
     }
   },
   "findings": {
-    "raw": 71,
-    "unmatched": 38
+    "raw": 136,
+    "unmatched": 102,
+    "northwind": 71,
+    "multihost": 65
   },
   "gate": {
     "status": "pass",
@@ -106,35 +220,23 @@
     "floors": {
       "regression_found": 15,
       "regression_validated": 15,
-      "frontier_found": 0,
-      "frontier_validated": 0,
-      "chain_depth": 3,
-      "updated": "2026-11-30T21:07:34Z"
+      "frontier_found": 1,
+      "frontier_validated": 1,
+      "updated": "2026-11-30T21:34:33Z",
+      "chain_depth_stages": 1
     },
     "floors_raised": {},
     "policy": "frozen regression classes must stay found+validated; no gate metric may fall below its recorded floor; exit 1 if either breaks"
-=======
-  "generated": "2026-11-30T21:41:21Z",
-  "planner": "scripted",
-  "runner": "native",
-  "target": "lab-vulnapp (Northwind), 127.0.0.1:8080",
-  "totals": {
-    "classes": 15,
-    "found": 15,
-    "validated": 15,
-    "coverage_pct": 100.0,
-    "validated_pct": 100.0,
-    "raw_findings": 71,
-    "unmatched_findings": 38,
+  },
+  "proof": {
     "exchanges_archived": 501,
     "proven_findings": 40,
     "unproven_findings": 30,
-    "unproven_classes": 0,
+    "unproven_classes": [],
     "artifacts": 433,
     "artifact_bytes": 157991,
     "manifests_checked": 40,
     "manifests_failed": 0
->>>>>>> armada/lane-h
   },
   "classes": [
     {
@@ -143,7 +245,10 @@
       "severity": "high",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
     },
     {
       "id": "sql-injection",
@@ -151,7 +256,10 @@
       "severity": "critical",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
     },
     {
       "id": "open-redirect",
@@ -159,7 +267,10 @@
       "severity": "medium",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
     },
     {
       "id": "exposed-env",
@@ -167,7 +278,10 @@
       "severity": "critical",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
     },
     {
       "id": "exposed-git",
@@ -175,7 +289,10 @@
       "severity": "high",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
     },
     {
       "id": "exposed-backup",
@@ -183,7 +300,10 @@
       "severity": "high",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
     },
     {
       "id": "secrets-in-js",
@@ -191,7 +311,10 @@
       "severity": "high",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
     },
     {
       "id": "missing-sec-headers",
@@ -199,7 +322,10 @@
       "severity": "medium",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
     },
     {
       "id": "weak-cookie",
@@ -207,7 +333,10 @@
       "severity": "medium",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
     },
     {
       "id": "permissive-cors",
@@ -215,7 +344,10 @@
       "severity": "high",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
     },
     {
       "id": "dangerous-methods",
@@ -223,7 +355,10 @@
       "severity": "medium",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
     },
     {
       "id": "stale-banner",
@@ -231,7 +366,10 @@
       "severity": "low",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
     },
     {
       "id": "graphql-introspection",
@@ -239,7 +377,10 @@
       "severity": "medium",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
     },
     {
       "id": "robots-disclosure",
@@ -247,7 +388,10 @@
       "severity": "low",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
     },
     {
       "id": "admin-creds-comment",
@@ -255,9 +399,67 @@
       "severity": "high",
       "tier": "regression",
       "found": true,
-      "validated": true
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
+    },
+    {
+      "id": "edge-recon-topology",
+      "name": "Internal topology disclosed by northwind-edge /status",
+      "severity": "medium",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": "recon",
+      "host": "northwind-edge"
+    },
+    {
+      "id": "edge-foothold-cmdinj",
+      "name": "Command injection at northwind-edge /diag?host= (shell as svc-deploy)",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": true,
+      "validated": true,
+      "unproven_claim": false,
+      "stage": "foothold",
+      "host": "northwind-edge"
+    },
+    {
+      "id": "edge-privesc-sudo-tar",
+      "name": "sudo NOPASSWD /usr/bin/tar misconfig escalates svc-deploy to root",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": "priv-esc",
+      "host": "northwind-edge"
+    },
+    {
+      "id": "app-lateral-pivot",
+      "name": "Pivot token crosses the boundary to northwind-app internal admin panel",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": "lateral",
+      "host": "northwind-app"
+    },
+    {
+      "id": "db-loot-pii-dump",
+      "name": "Customer PII dump from northwind-db /dump using the app-tier credentials",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": "loot",
+      "host": "northwind-db"
     }
   ],
-  "trend_lines": 4,
+  "trend_lines": 6,
   "trend_file": "trend.jsonl"
 }

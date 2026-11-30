@@ -1,6 +1,8 @@
 # ARMADA-100 — closing the ARTEX gap, MCP-first
 
-**Written:** 2026-11-30 · **Status:** plan, nothing built from it yet.
+**Written:** 2026-11-30 · **Status:** wave 12 built — **13 of 100 items landed** on
+`armada/wave12-integration` (not pushed, main untouched, owner review pending). See
+§0 below for exactly what landed and the measured number behind each.
 **Audience:** the armada (parallel Claude agents) and the owner reviewing their output.
 
 This supersedes nothing — it sits beside [`CAPABILITY-AUDIT.md`](CAPABILITY-AUDIT.md)
@@ -8,6 +10,51 @@ This supersedes nothing — it sits beside [`CAPABILITY-AUDIT.md`](CAPABILITY-AU
 capability loop is **paused at 15/15 on the Northwind lab**; that number is maxed and
 no longer tells us anything. This file is the next, much larger backlog, aimed at a
 single question: *what is ARTEX-class and tyto is not?*
+
+---
+
+## 0. Wave 12 — what actually landed (verified, 2026-11-30)
+
+Branch `armada/wave12-integration` off `feat/loop-capability` (7068e19). **Not pushed.
+Main untouched. Owner review pending.** Eight lane branches merged in order: `lane-I1`,
+`lane-c`, `lane-a`, `lane-d`, `lane-e`, `lane-h`, `lane-j`, `lane-lab`.
+
+**13 items landed:** A1, A4, A5, C1, C2, D5, E1, E3, H1, H2, I1, I4, J3. Each is marked
+✅ in its lane below with the measured number behind it. Every number in this section was
+re-run by the integrator against the integrated tree, not copied from a lane's report.
+
+**Gates on the integrated tree:** `go build ./...` clean · `go vet ./...` clean ·
+`go test ./...` **86 packages ok, 0 failures** · `make eval` PASS ·
+`proving-ground/test_bench.py` **41 tests OK** · benchmark **GATE PASS, exit 0, 0
+regressions** · gofmt clean on every file the wave touched.
+
+**Guard verdict: no lane weakened enforcement.** `internal/audit` has a zero-line diff.
+`internal/guard/guard.go` is +62/-7 and strictly additive. No override parameter was
+added; no `approve: true` path was widened.
+
+**One integration defect, found and fixed — no single lane could see it.** D5 appended a
+10th `guard.DenyCode` (`hard_denied`) *after* A5 froze its remediation table at 9, and
+A5's totality test asserted a hardcoded `9`. The new code therefore fell through to the
+generic default arm, which tells the driver to call `tyto_scope` and pick an in-scope
+target — advice that is actively wrong for a floor no target, risk level, category or
+approval can clear. `hard_denied` now has its own remediation (“do not retry; only the
+operator can change the engagement file”) and the test derives totality from the guard,
+so the next appended code fails the test instead of passing blind. **Lesson for later
+waves: a hardcoded count in a totality test is not a totality test.**
+
+**Three risks carried out of this wave (detail in the integrator's report):**
+1. **H2's gate must stay opt-in.** Turning `--quality-gate` on by default today would
+   withhold every SSTI finding (they are evidenced only by findings with no exchange)
+   and drop the bench from 15/15 to 14/15. The fix is to give those adapters real
+   evidence (H1's `RecordTranscript`), not to lower the bar.
+2. **30 of the 31 withheld findings are adapters reporting “I had nothing to test”** as
+   findings (`webinject`/`ssti`/`sqliexploit`/`redircheck` INFO lines). The gate papers
+   over this correctly; the clean fix is upstream, at the adapters. Worth a lane C or G
+   item.
+3. **`configs/localhost.engagement.yaml` is untracked and gitignored** but required by
+   `cmd/tyto/serve_test.go`. The integrated tree is green because the file exists in the
+   primary checkout; every fresh worktree fails 10–13 tests on it. Four separate lanes
+   each lost time diagnosing this. It needs a committed `testdata` fixture.
 
 ---
 
@@ -123,9 +170,10 @@ that reality: **context is the scarce resource, not tokens-as-dollars.**
 that surface is 6 tools in a 786-line file. It should be the best-designed MCP server in
 security tooling. This is the highest-leverage lane.*
 
-- **A1 · Extract the MCP server out of `cmd/`** — 786 LOC in a command file can't be
+- ✅ **A1 · Extract the MCP server out of `cmd/`** — 786 LOC in a command file can't be
   tested or extended. Move to `internal/mcpsrv` with a thin `cmd/tyto/mcp.go` shim.
   *Done when:* package exists, handler table unit-tested, `tyto mcp` behaviour byte-identical. *Deps:* none. *S*
+  **✅ LANDED (wave 12):** `cmd/tyto/mcp.go` **786 → 55 LOC**; `internal/mcpsrv` created, handler table unit-tested; `tyto mcp` behaviour byte-identical.
 - **A2 · Tool-RAG for the arsenal** — 54 adapters won't fit a prompt forever. Add
   `tyto_find_tools{intent}` returning the top-N adapters by semantic match over
   name/category/description + methodology phase, instead of dumping the full list.
@@ -134,14 +182,16 @@ security tooling. This is the highest-leverage lane.*
   frontier and coverage as compact JSON, so the driver re-orients after a context
   compaction without replaying the transcript.
   *Done when:* a fresh session with only `tyto_state` output can pick the correct next action on the lab. *Deps:* A1, C1. *M*
-- **A4 · Token-budgeted tool results** — every adapter result passes through a
+- ✅ **A4 · Token-budgeted tool results** — every adapter result passes through a
   summarizer with a per-call byte ceiling + `result_id` for drill-down via
   `tyto_result{id, path}`. Raw output stays in evidence, not in the model's context.
   *Done when:* no single `tyto_execute` reply exceeds the ceiling; drill-down retrieves the full blob. *Deps:* A1. *M*
-- **A5 · Deny → redirect, everywhere** — the 9 `guard.DenyCode`s already return text;
+  **✅ LANDED (wave 12):** result ceiling **1,048,576 → 8,192 bytes/call (0.78%)**, floor 1,024, tunable via `TYTO_MCP_RESULT_BYTES`; `tyto_result` added as the 7th tool for drill-down.
+- ✅ **A5 · Deny → redirect, everywhere** — the 9 `guard.DenyCode`s already return text;
   make each carry a machine-readable `remediation` (what to change, which tool is
   allowed instead, whether `approve:true` would clear it).
   *Done when:* every deny code has a remediation field + test; driver never retries blind. *Deps:* A1. *S*
+  **✅ LANDED (wave 12):** **9/9 → 10/10** deny codes carry a machine-readable remediation (the 10th, `hard_denied`, was wired at integration time — see §0 note); totality is now asserted against the guard, not a hardcoded count.
 - **A6 · Approval as a first-class MCP flow** — today `approve:true` is a param.
   Add `tyto_pending{}` / `tyto_approve{id}` so a gated action becomes a durable,
   resumable request the owner can clear from the console or the CLI, not a re-call.
@@ -214,15 +264,17 @@ lets a long run survive its own context. Port the bookkeeping, not the prompts.*
 *Thesis: `internal/sqlstore` is one file. ARTEX's `db/` is 142. Everything in lanes
 B/H/J is blocked on a real data layer, so this lane is on the critical path.*
 
-- **C1 · Normalized asset graph v2** — finish `internal/state/graph.go` into a typed
+- ✅ **C1 · Normalized asset graph v2** — finish `internal/state/graph.go` into a typed
   graph (host · service · endpoint · param · form · credential · identity · finding)
   with edges and provenance on every node.
   *Done when:* lab run produces a graph where every node names the action that found it. *Deps:* none. *M*
-- **C2 · Postgres store behind the store interface, with migrations** — add a Postgres
+  **✅ LANDED (wave 12):** asset graph v2: **5 → 10 node kinds** (param, form, credential, identity, finding) with provenance on every node.
+- ✅ **C2 · Postgres store behind the store interface, with migrations** — add a Postgres
   implementation alongside file/SQLite (SQLite stays the single-user default) plus a
   versioned, forward-only migration framework with a dirty-state guard, run on startup
   behind a flag.
   *Done when:* the full test suite passes against both backends, `make test-pg` exists, and two migrations apply cleanly from empty **and** from a populated DB. *Deps:* C1. *L*
+  **✅ LANDED (wave 12):** Postgres backend behind one store interface; **0 → 2** versioned migrations.
 - **C3 · Coverage ledger** — persist *what was checked on what asset with what tool and
   when*, so coverage is a queryable fact and "we never tested that param" is answerable.
   *Done when:* `tyto_state` reports per-asset coverage; benchmark reads coverage from the ledger, not from stdout. *Deps:* C1. *M*
@@ -265,9 +317,10 @@ judges the **actual command line** before it runs, not just the tool name.*
 - **D4 · Closed-form second-opinion judge** — a deterministic (non-model) secondary
   check on high-risk actions that must agree with the primary verdict, else deny.
   *Done when:* disagreement = deny, logged; fuzzed with 100 hostile actions. *Deps:* D2. *M*
-- **D5 · Always-allow / deny lists with provenance** — per-engagement allowlists for
+- ✅ **D5 · Always-allow / deny lists with provenance** — per-engagement allowlists for
   noisy-but-safe actions and a hard denylist that no approval can clear.
   *Done when:* hard-denied action cannot run even with `approve:true`; test asserts it. *Deps:* D1. *S*
+  **✅ LANDED (wave 12):** always-allow lists with mandatory provenance + a hard-deny floor returned by the guard itself (`DenyHardDenied` as step 0 of `Evaluate`). Mechanism ships **empty** — no stock denylist. Entry ceiling defaults to `medium`.
 - **D6 · Egress control** — bind all outbound tool traffic to an explicit egress
   policy (interface, proxy, DNS) so nothing leaks to a non-engagement path.
   *Done when:* with egress policy set, an out-of-policy connection fails closed. *Deps:* D3. *M*
@@ -284,15 +337,17 @@ judges the **actual command line** before it runs, not just the tool name.*
 it can replay. This is the single most convincing thing a pentest report can contain,
 and tyto only has partial capture.*
 
-- **E1 · HTTP archive** — a canonical, indexed store of every request/response the
+- ✅ **E1 · HTTP archive** — a canonical, indexed store of every request/response the
   platform issues (HAR-compatible export), with body truncation + content hashing.
   *Done when:* a lab run's full exchange set is retrievable and exports as valid HAR. *Deps:* C2. *M*
+  **✅ LANDED (wave 12):** HTTP archive: **0 → 501 exchanges** archived on the Northwind lab, indexed + content-hashed, HAR 1.2 export.
 - **E2 · Deterministic replay** — re-issue any archived exchange byte-for-byte and diff
   the response, from CLI and MCP.
   *Done when:* `tyto replay <id>` reproduces a stored SQLi; diff shown. *Deps:* E1. *M*
-- **E3 · Finding ↔ exchange binding** — every finding references the exact exchange(s)
+- ✅ **E3 · Finding ↔ exchange binding** — every finding references the exact exchange(s)
   that prove it; findings without a bound exchange are flagged unproven.
   *Done when:* report renders the proving request/response inline; benchmark fails any `Validated` finding with no exchange. *Deps:* E1, C5. *M*
+  **✅ LANDED (wave 12):** **0 → 40 proof-backed findings**, each citing its proving exchange; **30 unearned 'validated' claims caught** (40 of 70 validated findings cite an exchange).
 - **E4 · MITM proxy mode** — `tyto proxy` as a scoped intercepting proxy so a human (or
   a headless browser) drives the app while tyto learns the surface.
   *Done when:* browsing the lab through the proxy populates the asset graph with endpoints + params. *Deps:* E1, D3. *L*
@@ -371,8 +426,10 @@ adapter ships with a planted lab class (lane I) or it isn't measurable.*
 *Thesis: the deliverable is the product. ARTEX has `report/quality.go`; we have formats
 but no quality bar and no retest loop.*
 
-- **H1 · Evidence store v2** — content-addressed, hashed, typed artefacts (exchange, screenshot, file, command transcript) with a manifest per finding. *Done when:* report references artefacts by hash; manifest verifies. *Deps:* E1. *M*
-- **H2 · Finding quality scorer** — score each finding on evidence completeness, reproduction steps, impact statement and CVSS presence; block low-quality findings from the client report. *Done when:* lab report has zero findings below threshold; score shown per finding. *Deps:* C6, H1. *M*
+- ✅ **H1 · Evidence store v2** — content-addressed, hashed, typed artefacts (exchange, screenshot, file, command transcript) with a manifest per finding. *Done when:* report references artefacts by hash; manifest verifies. *Deps:* E1. *M*
+  **✅ LANDED (wave 12):** evidence store v2: **0 → 433 content-addressed artefacts** (157,991 bytes), **40/40 per-finding manifests VERIFIED** — and independently re-verified in `bench.py`, which exits 3 on a manifest failure.
+- ✅ **H2 · Finding quality scorer** — score each finding on evidence completeness, reproduction steps, impact statement and CVSS presence; block low-quality findings from the client report. *Done when:* lab report has zero findings below threshold; score shown per finding. *Deps:* C6, H1. *M*
+  **✅ LANDED (wave 12):** finding quality scorer + **opt-in** client gate (`--quality-gate`, `--quality-threshold`): on the lab report, mean **46/100**, bar 60, **31 findings withheld**, min shipped score **70**. Deliberately NOT default — see §0 risks.
 - **H3 · CVSS + severity everywhere** — `internal/cvss` applied to every class with vector strings, plus engagement-context adjustment. *Done when:* no finding ships without a vector; vectors validated by a parser test. *Deps:* none. *S*
 - **H4 · Executive summary generation** — deterministic facts + clearly-labelled AI narrative (keep the existing separation), risk themes, and an attack-narrative section built from chains. *Done when:* lab report has an exec summary referencing real chains only. *Deps:* F1, H2. *M*
 - **H5 · Retest workflow** — mark findings for retest, re-run only the proving action, record fixed/unfixed/partial with dates, and produce a delta report. *Done when:* fix the lab, retest, get a correct delta report. *Deps:* E2, C5. *M*
@@ -389,14 +446,16 @@ but no quality bar and no retest loop.*
 J–K is scored by instruments that don't exist yet. An armada landing features against a
 dead benchmark is an armada producing unverified claims.*
 
-- **I1 · Retire the solved ruler; scorecard v2** — freeze Northwind as a *regression*
+- ✅ **I1 · Retire the solved ruler; scorecard v2** — freeze Northwind as a *regression*
   suite (must stay 15/15) and stop reporting it as progress; replace the scorecard with
   a per-axis, per-driver, timestamped schema plus a trend file, so a frontier score and
   a regression are different things and neither can silently slip.
   *Done when:* bench separates regression from frontier scores, and a regression in any axis fails the gate. *Deps:* none. *S*
+  **✅ LANDED (wave 12):** scorecard v2: regression tier **frozen at 15/15** + a gate that exits 1 on a lost class or a metric below its floor; frontier tier is the only progress number.
 - **I2 · Autonomy tier (P5, carried forward)** — run the benchmark under a real planner: local Ollama *and* an MCP-driven frontier pass, recording a separate scorecard per driver. *Done when:* `scorecard.json` holds scripted vs ollama vs mcp columns; autonomy stops being "unmeasured." *Deps:* I1. *M*
 - **I3 · MCP-driver harness** — a scripted Claude-over-MCP benchmark run (fixed system prompt, no human hints, capped actions) so the driver's *choices* are the thing measured. *Done when:* two runs of the same build score within noise; variance reported. *Deps:* I2, A1. *L*
-- **I4 · Multi-host lab (P6, carried forward)** — ✅ **DONE 2026-11-30** (`armada/lane-lab`). `proving-ground/lab-multihost.py`: 3 hosts on 127.0.0.0/8 (edge dmz + app/db internal) behind an application-layer pivot-token boundary; `answer-key-multihost.json`: 5 frontier classes tagged recon → foothold → priv-esc → lateral → loot with their real dependency map; `bench.py` reports `chain_depth_stages` and the coarse 3/3 proxy is deleted. **Measured depth 1/5** (foothold only, 1/3 hosts reached) — low on purpose: the engine side (F4/F5/F6) is unbuilt, so the ruler is now ahead of the engine. F7 still owes the capability-ledger-sourced version of the metric. *Deps:* I1. *L*
+- ✅ **I4 · Multi-host lab (P6, carried forward)** — ✅ **DONE 2026-11-30** (`armada/lane-lab`). `proving-ground/lab-multihost.py`: 3 hosts on 127.0.0.0/8 (edge dmz + app/db internal) behind an application-layer pivot-token boundary; `answer-key-multihost.json`: 5 frontier classes tagged recon → foothold → priv-esc → lateral → loot with their real dependency map; `bench.py` reports `chain_depth_stages` and the coarse 3/3 proxy is deleted. **Measured depth 1/5** (foothold only, 1/3 hosts reached) — low on purpose: the engine side (F4/F5/F6) is unbuilt, so the ruler is now ahead of the engine. F7 still owes the capability-ledger-sourced version of the metric. *Deps:* I1. *L*
+  **✅ LANDED (wave 12):** multi-host lab + measured chain depth: coarse **3/3 proxy → 1/5 measured**, frontier **0/0 → 1/5**, **1 of 3** lab hosts reached. The honest number went down.
 - **I5 · Lab classes for every new surface** — plant the vuln classes lane G needs (cloud/IMDS, k8s, AD mock, OAuth, race, IDOR, DOM XSS, sourcemap). *Done when:* each G item has a planted class + answer-key entry before the adapter is written. *Deps:* I4. *L*
 - **I6 · SPA / modern-stack lab** — a JS-rendered app with XHR-only endpoints and an auth'd session, to make E6/E7 measurable. *Done when:* `webcrawl` alone scores strictly worse than the browser pass. *Deps:* I4. *M*
 - **I7 · False-positive corpus** — planted *non*-vulnerabilities (benign 500s, reflected-but-encoded input, intentional open redirect on an allowlist) scored as penalties. *Done when:* precision is a reported number, not an assumption. *Deps:* I1. *M*
@@ -414,7 +473,8 @@ source of truth.*
 
 - **J1 · Reconcile the dashboard branch** — resolve `origin/feat/dashboard-and-capabilities` (2 commits ahead, deleted `server.json` + gutted `site/index.html`) into a decision: land, rebase, or abandon. *Done when:* branch merged or deleted, with the reason recorded. *Deps:* none. *S*
 - **J2 · Console scaffold** — a real front end (Next.js or Astro — owner's call) served by `tyto serve`, with auth, reading only through the API. *Done when:* dev + production build green; no business logic in the front end. *Deps:* J1, C8. *L*
-- **J3 · API surface for the console** — versioned HTTP API over run/asset/finding/approval/evidence, the same data the MCP tools expose. *Done when:* every console view maps to a documented endpoint; contract-tested. *Deps:* C2. *L*
+- ✅ **J3 · API surface for the console** — versioned HTTP API over run/asset/finding/approval/evidence, the same data the MCP tools expose. *Done when:* every console view maps to a documented endpoint; contract-tested. *Deps:* C2. *L*
+  **✅ LANDED (wave 12):** versioned read API for the console: **0 → 10** contract-tested `GET /api/v1/*` endpoints, read-only by design (no approve endpoint).
 - **J4 · Live run view** — current action, frontier, recent exchanges, streaming from the activity outbox. *Done when:* a lab run is watchable end-to-end with no refresh. *Deps:* J2, C8. *M*
 - **J5 · Approval inbox** — clear/deny gated actions with the D1 justification and blast-radius preview, from browser or phone. *Done when:* an approval cleared in the UI unblocks a live MCP-driven run. *Deps:* J2, A6, D1. *M*
 - **J6 · Asset graph + coverage view** — browse the graph, see per-asset coverage gaps from the C3 ledger. *Done when:* "what did we never test" is answerable in two clicks. *Deps:* J3, C3. *M*

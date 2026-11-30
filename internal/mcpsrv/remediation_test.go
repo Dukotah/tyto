@@ -48,12 +48,21 @@ func extractRemediation(t *testing.T, reply string) Remediation {
 	return r
 }
 
-// ---- A5: the table is total over all 9 codes -----------------------------
+// ---- A5: the table is total over every code ------------------------------
 
 func TestEveryDenyCodeHasARemediation(t *testing.T) {
-	if len(AllDenyCodes) != 9 {
-		t.Fatalf("AllDenyCodes has %d entries, want the 9 guard.DenyCode values", len(AllDenyCodes))
+	// Totality is checked against the guard, not against a number typed here.
+	// guard.DenyCode is a contiguous iota from DenyUnspecified, so the first
+	// value PAST the table must still render as the guard's out-of-range
+	// "unspecified". The moment a lane appends a new DenyCode (as D5 did with
+	// DenyHardDenied, which this table originally missed), that stops being true
+	// and this test fails — instead of a hardcoded count passing blind while the
+	// new code silently falls through to the generic default arm.
+	if next := guard.DenyCode(len(AllDenyCodes)); next.String() != "unspecified" {
+		t.Fatalf("guard has a DenyCode (%s) that AllDenyCodes does not list — add it to "+
+			"AllDenyCodes and give it a case in remediationFor", next)
 	}
+	want := len(AllDenyCodes)
 	seen := map[string]bool{}
 	srv, _ := serverFor(t, testEngagement(), probeTool())
 	a := action.Action{Tool: "httpprobe", Target: "127.0.0.1", Risk: action.RiskHigh}
@@ -99,8 +108,8 @@ func TestEveryDenyCodeHasARemediation(t *testing.T) {
 			t.Errorf("%s: JSON() is not decodable: %v", code, err)
 		}
 	}
-	if len(seen) != 9 {
-		t.Errorf("covered %d distinct codes, want 9", len(seen))
+	if len(seen) != want {
+		t.Errorf("covered %d distinct codes, want %d", len(seen), want)
 	}
 }
 
