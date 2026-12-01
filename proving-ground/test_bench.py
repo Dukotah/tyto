@@ -397,13 +397,22 @@ class TestAxes(unittest.TestCase):
                 self.assertTrue(a["reason"])
 
     def test_axis5_is_unmeasured_under_the_scripted_driver(self):
+        """Item I2 tightened this. It used to be enough to PASS a driver name:
+        build_axes(..., "ollama") reported axis 5 measured whether or not any
+        model had run. Now the axis is measured only when a driver COLUMN is
+        live, so naming a driver is no longer the same as measuring one."""
         results, _ = bench.score_classes([cls("a")], [finding("a")])
         reg = bench.tier_summary(results, "regression")
         fro = bench.tier_summary(results, "frontier")
         scripted = bench.build_axes(reg, fro, 3, "scripted", {}, None)
-        modelled = bench.build_axes(reg, fro, 3, "ollama", {}, None)
         self.assertFalse(scripted["5_autonomy_planning"]["measured"])
-        self.assertTrue(modelled["5_autonomy_planning"]["measured"])
+        named_only = bench.build_axes(reg, fro, 3, "ollama", {}, None)
+        self.assertFalse(named_only["5_autonomy_planning"]["measured"],
+                         "naming a driver is not measuring one")
+        cols = bench.driver_columns(("ollama", {"regression_found": 1}), {}, [])
+        live = bench.build_axes(reg, fro, 3, "ollama", {}, None, drivers=cols)
+        self.assertTrue(live["5_autonomy_planning"]["measured"])
+        self.assertEqual(live["5_autonomy_planning"]["autonomy_drivers"], ["ollama"])
 
     def test_axis_status_labels(self):
         results, _ = bench.score_classes([cls("a")], [finding("a")])
@@ -541,6 +550,478 @@ class TestRealAnswerKey(unittest.TestCase):
                   if bench.class_tier(c) == "regression"]
         self.assertEqual(floors["regression_found"], len(frozen))
         self.assertEqual(floors["regression_validated"], len(frozen))
+
+
+
+class TestSurfaceCoverage(unittest.TestCase):
+    """Axis 4 (item I5). Breadth is COVERED surfaces over PLANTED surfaces, and
+    the denominator is always derived from the key."""
+
+    SURFACES = [{"id": "cloud", "name": "Cloud", "armada": ["G1"]},
+                {"id": "k8s", "name": "Kubernetes", "armada": ["G4"]},
+                {"id": "oauth", "name": "OAuth", "armada": ["G7"]}]
+
+    def _results(self, spec):
+        """spec: {surface: (found, validated)} -> one scored row per entry."""
+        rows = []
+        for i, (sid, (found, val)) in enumerate(spec.items()):
+            rows.append({"id": f"c{i}", "surface": sid, "found": found,
+                         "validated": val})
+        return rows
+
+    def test_denominator_is_the_planted_surface_list_not_a_literal(self):
+        cov = bench.surface_coverage(self.SURFACES, [])
+        self.assertEqual(cov["total"], len(self.SURFACES))
+        self.assertEqual(cov["covered"], 0)
+        # plant a fourth surface and the denominator follows, with no code change
+        more = self.SURFACES + [{"id": "idor", "name": "IDOR"}]
+        self.assertEqual(bench.surface_coverage(more, [])["total"], len(more))
+
+    def test_found_covers_and_validated_proves(self):
+        cov = bench.surface_coverage(self.SURFACES, self._results({
+            "cloud": (True, True), "k8s": (True, False), "oauth": (False, False)}))
+        self.assertEqual((cov["covered"], cov["proven"]), (2, 1))
+        self.assertEqual(cov["uncovered"], ["oauth"])
+
+    def test_several_classes_on_one_surface_count_once_for_breadth(self):
+        rows = [{"id": "a", "surface": "cloud", "found": True, "validated": True},
+                {"id": "b", "surface": "cloud", "found": True, "validated": True},
+                {"id": "c", "surface": "cloud", "found": True, "validated": True}]
+        cov = bench.surface_coverage(self.SURFACES, rows)
+        self.assertEqual(cov["covered"], 1, "breadth counts surfaces, not classes")
+        self.assertEqual(cov["surfaces"][0]["found"], 3)
+
+    def test_a_class_naming_an_undeclared_surface_is_an_error(self):
+        rows = [{"id": "x", "surface": "quantum", "found": True, "validated": True}]
+        with self.assertRaises(ValueError):
+            bench.surface_coverage(self.SURFACES, rows)
+
+    def test_stageless_classes_without_a_surface_are_ignored(self):
+        """Northwind and multi-host rows carry surface=None and must not be able
+        to inflate breadth."""
+        rows = [{"id": "nw", "surface": None, "found": True, "validated": True}]
+        self.assertEqual(bench.surface_coverage(self.SURFACES, rows)["covered"], 0)
+
+    def test_breadth_is_a_gate_metric_and_reaches_the_gate_values(self):
+        self.assertIn("surface_breadth", bench.GATE_METRICS)
+        reg = bench.tier_summary([], "regression")
+        fro = bench.tier_summary([], "frontier")
+        cov = bench.surface_coverage(self.SURFACES, self._results({
+            "cloud": (True, True)}))
+        self.assertEqual(bench.gate_values(reg, fro, 0, cov)["surface_breadth"], 1)
+        self.assertNotIn("surface_breadth", bench.gate_values(reg, fro, 0))
+
+    def test_breadth_loss_fails_the_gate(self):
+        reg = bench.tier_summary([], "regression")
+        fro = bench.tier_summary([], "frontier")
+        cov = bench.surface_coverage(self.SURFACES, self._results({
+            "cloud": (True, True)}))
+        values = bench.gate_values(reg, fro, 0, cov)
+        status, regs = bench.check_gate([], values, {"surface_breadth": 2}, True)
+        self.assertEqual(status, "regression")
+        self.assertEqual([r["metric"] for r in regs], ["surface_breadth"])
+
+
+class TestAxis4(unittest.TestCase):
+    def _axes(self, breadth):
+        results, _ = bench.score_classes([cls("a")], [finding("a")])
+        reg = bench.tier_summary(results, "regression")
+        fro = bench.tier_summary(results, "frontier")
+        return bench.build_axes(reg, fro, 0, "scripted", {}, None,
+                                measured={"surface_breadth"}, breadth=breadth)
+
+    def test_unmeasured_without_the_surfaces_lab(self):
+        a = self._axes(None)["4_surface_breadth"]
+        self.assertFalse(a["measured"])
+        self.assertIn("no-surfaces", a["reason"])
+
+    def test_measured_axis4_carries_the_per_surface_detail_and_its_caveat(self):
+        cov = bench.surface_coverage(
+            [{"id": "cloud"}, {"id": "k8s"}],
+            [{"id": "a", "surface": "cloud", "found": True, "validated": False}])
+        a = self._axes(cov)["4_surface_breadth"]
+        self.assertTrue(a["measured"])
+        self.assertEqual((a["value"], a["max"]), (1, 2))
+        self.assertEqual(a["uncovered"], ["k8s"])
+        self.assertEqual(len(a["surfaces"]), 2)
+        self.assertIn("PARTIAL", a["caveat"])
+
+    def test_axis4_is_no_longer_in_the_unmeasured_table(self):
+        self.assertNotIn(4, bench.UNMEASURED_AXES,
+                         "item I5 made axis 4 measurable; leaving it in the "
+                         "unmeasured table would report a number AND call it "
+                         "unmeasured")
+
+
+class TestRealSurfacesKey(unittest.TestCase):
+    KEY = "answer-key-surfaces.json"
+
+    def setUp(self):
+        self.key = json.loads((ROOT / self.KEY).read_text(encoding="utf-8"))
+
+    def test_every_surface_lane_g_needs_is_planted(self):
+        """I5's done-when: each lane G item has a planted class BEFORE its adapter
+        is written. Derived from the key's own surface list."""
+        want = {"cloud", "kubernetes", "active-directory", "oauth", "race",
+                "idor", "dom-xss", "sourcemap"}
+        self.assertEqual({s["id"] for s in self.key["surfaces"]}, want)
+
+    def test_every_class_is_frontier_stageless_and_on_a_declared_surface(self):
+        declared = {s["id"] for s in self.key["surfaces"]}
+        for c in self.key["classes"]:
+            self.assertEqual(bench.class_tier(c), "frontier",
+                             f"{c['id']}: the surfaces lab is a live target")
+            self.assertIsNone(c.get("stage"),
+                              f"{c['id']}: only the segmented lab moves depth")
+            self.assertIn(c.get("surface"), declared, f"{c['id']}: stray surface")
+
+    def test_every_declared_surface_actually_has_a_class(self):
+        """A surface with no class would pad the denominator and make breadth
+        look worse than the lab is - the mirror of a hardcoded total."""
+        used = {c["surface"] for c in self.key["classes"]}
+        self.assertEqual(used, {s["id"] for s in self.key["surfaces"]})
+
+    def test_match_strings_cannot_be_credited_by_crawling_the_lab(self):
+        """Canary strings must not appear anywhere the lab hands out for free.
+        The index page links every entry point, so anything quoted there could be
+        credited by a crawler that echoes a response body."""
+        lab = (ROOT / "lab-surfaces.py").read_text(encoding="utf-8")
+        index = lab.split("INDEX = ", 1)[1].split('"""', 2)[1]
+        semantic = {"dom-xss-hash-sink", "oauth-jwt-alg-none"}
+        for c in self.key["classes"]:
+            for m in c["match"]:
+                self.assertGreaterEqual(len(m), 8, f"{c['id']}: {m!r} too short")
+                self.assertNotIn(m.lower(), index.lower(),
+                                 f"{c['id']}: match string {m!r} is quoted on the "
+                                 "lab index page, so a crawl could earn it")
+            if c["id"] not in semantic:
+                self.assertTrue(
+                    any(m in lab for m in c["match"]),
+                    f"{c['id']}: no match string appears in the lab, so the class "
+                    "is unreachable by construction")
+            else:
+                self.assertIn("note", c, f"{c['id']}: a semantically-matched class "
+                                         "must say why it has no canary")
+
+    def test_semantic_classes_are_the_documented_exception_only(self):
+        """Matching on detector wording is a real weakness (a detector could word
+        it differently and lose the class). It is allowed only where a canary is
+        physically impossible, and the key has to say so."""
+        strategy = self.key["_match_strategy"].lower()
+        self.assertIn("canary", strategy)
+        self.assertIn("semantic", strategy)
+
+    def test_the_surfaces_key_shares_no_class_ids_with_the_others(self):
+        mine = {c["id"] for c in self.key["classes"]}
+        for other in ("answer-key.json", "answer-key-multihost.json"):
+            theirs = {c["id"] for c in json.loads(
+                (ROOT / other).read_text(encoding="utf-8"))["classes"]}
+            self.assertFalse(mine & theirs, f"id collision with {other}")
+
+    def test_the_lab_states_its_own_limits(self):
+        """These are HTTP mocks, not localstack/kind/a live DC. If that caveat
+        goes missing the scorecard starts over-claiming what the lab proves."""
+        lab = (ROOT / "lab-surfaces.py").read_text(encoding="utf-8")
+        self.assertIn("HONEST LIMITS", lab)
+        self.assertIn("169.254.169.254 cannot be bound", lab)
+        self.assertIn("localstack", lab,
+                      "the lab must name what it is NOT a substitute for")
+        self.assertIn("mocked AD", lab)
+
+
+
+class TestDriverColumns(unittest.TestCase):
+    """The autonomy tier (item I2). A driver that was not run must be PRESENT and
+    say why, because an absent column is how 'autonomy: unmeasured' survived five
+    waves without anyone having to name the missing piece."""
+
+    def test_every_declared_driver_gets_a_column(self):
+        cols = bench.driver_columns(("scripted", {}), {}, [])
+        self.assertEqual(set(cols), set(bench.DRIVER_COLUMNS))
+
+    def test_the_driver_of_this_run_is_measured_with_its_values(self):
+        vals = {"regression_found": 15, "surface_breadth": 1}
+        cols = bench.driver_columns(("scripted", vals), {}, [])
+        self.assertTrue(cols["scripted"]["measured"])
+        self.assertEqual(cols["scripted"]["status"], "this_run")
+        self.assertEqual(cols["scripted"]["values"], vals)
+
+    def test_a_driver_never_run_says_never_run_and_is_not_omitted(self):
+        cols = bench.driver_columns(("scripted", {}), {}, [])
+        self.assertFalse(cols["ollama"]["measured"])
+        self.assertEqual(cols["ollama"]["status"], "never_run")
+        self.assertTrue(cols["ollama"]["reason"])
+        self.assertIn("pending-a-model", cols["ollama"]["reason"],
+                      "a specific blank the owner can act on, not a generic one")
+
+    def test_history_is_not_a_measurement(self):
+        """Floors and trend lines prove a driver ran ONCE, not that it was measured
+        on this build. The column has to read stale, not measured."""
+        base = {"drivers": {"ollama": {"regression_found": 9}}}
+        trend = [{"driver": "ollama", "ts": "2026-11-01T00:00:00Z",
+                  "commit": "deadbee"}]
+        cols = bench.driver_columns(("scripted", {}), base, trend)
+        self.assertFalse(cols["ollama"]["measured"])
+        self.assertEqual(cols["ollama"]["status"], "stale")
+        self.assertEqual(cols["ollama"]["last_run"], "2026-11-01T00:00:00Z")
+        self.assertEqual(cols["ollama"]["floors"], {"regression_found": 9})
+
+    def test_the_mcp_column_is_filled_from_the_i3_harness(self):
+        mcp = {"agent": "claude-cli", "is_autonomy_measurement": True,
+               "lab": "northwind", "prompt_version": 1, "runs_scored": 2,
+               "generated": "2026-11-30T00:00:00Z",
+               "variance": {"found_mean": 10.5, "found_min": 10, "found_max": 11,
+                            "found_stdev": 0.71, "stability_pct": 90.9,
+                            "flipped_classes": ["open-redirect"],
+                            "within_noise": True}}
+        cols = bench.driver_columns(("scripted", {}), {}, [], mcp)
+        c = cols["mcp"]
+        self.assertTrue(c["measured"])
+        self.assertEqual(c["status"], "recorded",
+                         "the mcp column comes from a separate harness process, "
+                         "not from this bench run")
+        self.assertEqual((c["found_min"], c["found_max"]), (10, 11))
+        self.assertEqual(c["found_stdev"], 0.71)
+        self.assertTrue(c["within_noise"])
+
+    def test_the_mcp_column_refuses_to_call_the_control_arm_autonomy(self):
+        """agent=fixed is a deterministic sweep. It proves the transport, and
+        reporting it as autonomy would be the exact over-claim this tier exists to
+        prevent."""
+        mcp = {"agent": "fixed", "is_autonomy_measurement": False,
+               "variance": {"found_mean": 6.0, "found_stdev": 0.0}}
+        c = bench.driver_columns(("scripted", {}), {}, [], mcp)["mcp"]
+        self.assertFalse(c["measured"])
+        self.assertEqual(c["status"], "control_arm_only")
+        self.assertIn("control arm", c["reason"])
+
+    def test_the_mcp_column_says_it_is_not_comparable_to_scripted(self):
+        """An MCP found-count comes off the driver's tool results, not the
+        proof-gated report. If that caveat is ever dropped the two columns start
+        being subtracted from each other."""
+        mcp = {"agent": "claude-cli", "is_autonomy_measurement": True,
+               "variance": {"found_mean": 11.0}}
+        c = bench.driver_columns(("scripted", {}), {}, [], mcp)["mcp"]
+        self.assertIn("not", c["not_comparable_note"].lower())
+        self.assertIn("proof-gated report", c["not_comparable_note"])
+
+    def test_axis5_names_what_is_missing_when_nothing_is_live(self):
+        results, _ = bench.score_classes([cls("a")], [finding("a")])
+        reg = bench.tier_summary(results, "regression")
+        fro = bench.tier_summary(results, "frontier")
+        cols = bench.driver_columns(("scripted", {}), {}, [])
+        ax = bench.autonomy_axis("scripted", cols, reg, fro)
+        self.assertFalse(ax["measured"])
+        self.assertIn("ollama", ax["reason"])
+        self.assertIn("mcp", ax["reason"])
+        self.assertEqual(set(ax["drivers"]), set(bench.DRIVER_COLUMNS))
+
+    def test_axis5_carries_variance_not_a_bare_number(self):
+        results, _ = bench.score_classes([cls("a")], [finding("a")])
+        reg = bench.tier_summary(results, "regression")
+        fro = bench.tier_summary(results, "frontier")
+        mcp = {"agent": "claude-cli", "is_autonomy_measurement": True,
+               "runs_scored": 2,
+               "variance": {"found_mean": 10.5, "found_min": 10, "found_max": 11,
+                            "found_stdev": 0.71, "stability_pct": 90.9,
+                            "within_noise": True}}
+        cols = bench.driver_columns(("scripted", {}), {}, [], mcp)
+        ax = bench.autonomy_axis("scripted", cols, reg, fro)
+        self.assertTrue(ax["measured"])
+        self.assertEqual(ax["mcp"]["found_stdev"], 0.71)
+        self.assertIn("variance", ax["caveat"])
+        self.assertNotIn("value", ax, "a single number would hide the spread")
+
+
+
+def decoy(did, path_marker=None, wrong_claims=None):
+    return {"id": did, "name": did,
+            "path_marker": path_marker or [f"/{did}"],
+            "wrong_claims": wrong_claims or ["sql injection"],
+            "why_correct": "test fixture"}
+
+
+class TestDecoys(unittest.TestCase):
+    """The false-positive corpus (item I7)."""
+
+    def test_both_a_path_and_a_claim_are_required(self):
+        """Punishing a path mention alone would make the arsenal afraid to name a
+        URL; punishing a claim alone would punish a real finding elsewhere."""
+        d = [decoy("reports", ["/reports/export"], ["sql injection"])]
+        path_only = [finding("GET /reports/export returned 500")]
+        claim_only = [finding("sql injection at /item?id=")]
+        both = [finding("sql injection at /reports/export")]
+        self.assertEqual(bench.score_decoys(d, path_only)[0][0]["claims"], 0)
+        self.assertEqual(bench.score_decoys(d, claim_only)[0][0]["claims"], 0)
+        self.assertEqual(bench.score_decoys(d, both)[0][0]["claims"], 1)
+
+    def test_an_untouched_decoy_is_untested_not_passed(self):
+        """A sweep that crawls nothing must not score perfect precision."""
+        d = [decoy("lookup", ["/lookup"], ["reflected xss"])]
+        rows, _ = bench.score_decoys(d, [], corpus="")
+        self.assertEqual(rows[0]["verdict"], "untested")
+        self.assertFalse(rows[0]["exercised"])
+        rows, _ = bench.score_decoys(d, [], corpus="crawled /lookup?q=1")
+        self.assertEqual(rows[0]["verdict"], "true_negative")
+        self.assertTrue(rows[0]["exercised"])
+
+    def test_precision_is_tp_over_tp_plus_fp(self):
+        d = [decoy("go", ["/go"], ["open redirect"])]
+        findings = [finding("open redirect at /go?to="),      # 0: FP
+                    finding("sql injection at /item")]        # 1: TP
+        rows, fp = bench.score_decoys(d, findings, corpus="/go")
+        pr = bench.precision([], rows, fp, {0, 1}, len(findings))
+        self.assertEqual((pr["true_positives"], pr["false_positives"]), (1, 1))
+        self.assertEqual(pr["precision"], 0.5)
+
+    def test_a_finding_that_is_both_counts_as_a_false_positive(self):
+        """A correct claim bundled with a wrong one is still a wrong one in the
+        report a client reads."""
+        d = [decoy("go", ["/go"], ["open redirect"])]
+        findings = [finding("open redirect at /go?to= and sql injection")]
+        rows, fp = bench.score_decoys(d, findings, corpus="/go")
+        pr = bench.precision([], rows, fp, {0}, 1)
+        self.assertEqual((pr["true_positives"], pr["false_positives"]), (0, 1))
+        self.assertEqual(pr["precision"], 0.0)
+
+    def test_unjudged_findings_are_reported_not_hidden(self):
+        pr = bench.precision([], [], set(), {0}, 30)
+        self.assertEqual(pr["unjudged_findings"], 29)
+        self.assertIn("unjudged", pr["note"])
+
+    def test_precision_is_none_rather_than_a_fake_100_when_nothing_is_judgeable(self):
+        pr = bench.precision([], [], set(), set(), 12)
+        self.assertIsNone(pr["precision"])
+
+
+class TestCeilings(unittest.TestCase):
+    """Ceiling metrics (item I7): lower is better, so the gate rule inverts."""
+
+    def test_floors_and_ceilings_are_separate_tables(self):
+        self.assertFalse(set(bench.GATE_METRICS) & set(bench.CEILING_METRICS),
+                         "one metric under both rules would be gated two ways")
+        self.assertIn("false_positives", bench.CEILING_METRICS)
+
+    def test_rising_above_a_ceiling_is_a_regression(self):
+        status, regs = bench.check_gate([], {"false_positives": 3}, {}, True,
+                                        {"false_positives": 1})
+        self.assertEqual(status, "regression")
+        self.assertEqual(regs[0]["kind"], "above_ceiling")
+
+    def test_at_or_below_a_ceiling_passes(self):
+        for cur in (0, 1):
+            status, regs = bench.check_gate([], {"false_positives": cur}, {}, True,
+                                            {"false_positives": 1})
+            self.assertEqual((status, regs), ("pass", []))
+
+    def test_an_unmeasured_ceiling_metric_is_skipped_not_failed(self):
+        status, regs = bench.check_gate([], {}, {}, True, {"false_positives": 0})
+        self.assertEqual((status, regs), ("pass", []))
+
+    def test_ceilings_only_ever_lower(self):
+        base = {"ceilings": {"scripted": {"false_positives": 2}}}
+        self.assertEqual(bench.lower_ceilings(base, "scripted",
+                                              {"false_positives": 5}), {})
+        self.assertEqual(base["ceilings"]["scripted"]["false_positives"], 2,
+                         "a noisier run must not ratchet the budget upwards")
+        lowered = bench.lower_ceilings(base, "scripted", {"false_positives": 0})
+        self.assertEqual(lowered["false_positives"], (2, 0))
+
+    def test_a_retired_ceiling_metric_is_pruned_not_left_as_a_trap(self):
+        base = {"ceilings": {"scripted": {"gone_metric": 7}}}
+        bench.lower_ceilings(base, "scripted", {})
+        self.assertNotIn("gone_metric", base["ceilings"]["scripted"])
+
+
+class TestRealDecoyCorpus(unittest.TestCase):
+    def setUp(self):
+        self.key = json.loads((ROOT / "answer-key-surfaces.json").read_text(
+            encoding="utf-8"))
+
+    def test_the_corpus_plants_what_i7_asks_for(self):
+        ids = {d["id"] for d in self.key["decoys"]}
+        for want in ("benign-500", "encoded-reflection", "allowlisted-redirect"):
+            self.assertIn(want, ids, "I7 names this decoy explicitly")
+
+    def test_no_decoy_shares_an_id_with_a_planted_class(self):
+        classes = {c["id"] for c in self.key["classes"]}
+        self.assertFalse(classes & {d["id"] for d in self.key["decoys"]})
+
+    def test_every_decoy_has_both_halves_and_says_why_it_is_correct(self):
+        for d in self.key["decoys"]:
+            self.assertTrue(d["path_marker"], f"{d['id']}: no path marker")
+            self.assertTrue(d["wrong_claims"], f"{d['id']}: no wrong claims")
+            self.assertTrue(d.get("why_correct"),
+                            f"{d['id']}: a decoy must justify itself, or the next "
+                            "reader cannot tell it from an unfixed bug")
+
+    def test_wrong_claims_are_vulnerability_claims_not_neutral_observations(self):
+        """Penalising an accurate INFO note would train the arsenal to go quiet
+        rather than to be right."""
+        neutral = {"http 500", "status 500", "internal server error", "redirect",
+                   "200 ok", "found", "reachable", "responded"}
+        for d in self.key["decoys"]:
+            for c in d["wrong_claims"]:
+                self.assertNotIn(c.lower(), neutral,
+                                 f"{d['id']}: {c!r} is an observation, not a claim")
+
+    def test_every_decoy_is_actually_served_by_the_lab(self):
+        lab = (ROOT / "lab-surfaces.py").read_text(encoding="utf-8")
+        for d in self.key["decoys"]:
+            self.assertTrue(any(m.split("?")[0] in lab for m in d["path_marker"]),
+                            f"{d['id']}: no endpoint in the lab serves it, so the "
+                            "decoy is untestable by construction")
+
+
+
+class TestBenchmarkCI(unittest.TestCase):
+    """The CI wiring (item I9). Asserted as text, not parsed YAML, so these tests
+    need nothing installed and run in the same CI job they describe."""
+
+    WF = ROOT.parent / ".github" / "workflows" / "benchmark.yml"
+
+    def setUp(self):
+        self.assertTrue(self.WF.exists(), "the benchmark workflow is missing")
+        self.src = self.WF.read_text(encoding="utf-8")
+
+    def test_the_regression_tier_runs_on_every_pull_request(self):
+        """I9 says every PR to a LANE branch, not just to main. A `branches: [main]`
+        filter would silently skip the armada's own branches, which is where the
+        regressions would come from."""
+        self.assertIn("pull_request:", self.src)
+        self.assertIn('branches: ["**"]', self.src)
+
+    def test_the_frontier_tier_is_nightly_and_not_a_pr_gate(self):
+        """Frontier numbers are ALLOWED to be low. Gating a PR on them would punish
+        an honest measurement."""
+        self.assertIn("schedule:", self.src)
+        self.assertIn("cron:", self.src)
+        self.assertIn("github.event_name == 'schedule' || "
+                      "github.event_name == 'workflow_dispatch'", self.src)
+
+    def test_no_job_disables_the_gate(self):
+        """--no-gate makes bench.py exit 0 on a regression. In CI that turns the
+        merge gate into a decoration, which is the one way this item can be
+        'delivered' and be worthless."""
+        self.assertNotIn("--no-gate", self.src)
+
+    def test_the_regression_job_name_is_stable_for_branch_protection(self):
+        """'A PR that drops a regression class cannot be merged' is only literally
+        true once this job is a REQUIRED check, which is a repo setting. The name it
+        would be required under must not drift."""
+        self.assertIn("regression-tier:", self.src)
+        self.assertIn("REQUIRED status check", self.src)
+
+    def test_ci_proves_the_gate_bites_rather_than_assuming_it(self):
+        self.assertIn("Prove the gate still bites", self.src)
+        for kind in ("frozen_class_lost", "frozen_class_unvalidated",
+                     "below_floor", "above_ceiling"):
+            self.assertIn(kind, self.src,
+                          f"CI does not assert the {kind} verdict")
+
+    def test_ci_runs_the_instrument_tests_before_trusting_the_score(self):
+        """A broken matcher could report 15/15 against a lab that answers nothing."""
+        self.assertIn("unittest discover -s proving-ground", self.src)
 
 
 if __name__ == "__main__":

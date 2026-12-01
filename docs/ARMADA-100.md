@@ -544,15 +544,99 @@ dead benchmark is an armada producing unverified claims.*
   a regression are different things and neither can silently slip.
   *Done when:* bench separates regression from frontier scores, and a regression in any axis fails the gate. *Deps:* none. *S*
   **✅ LANDED (wave 12):** scorecard v2: regression tier **frozen at 15/15** + a gate that exits 1 on a lost class or a metric below its floor; frontier tier is the only progress number.
-- **I2 · Autonomy tier (P5, carried forward)** — run the benchmark under a real planner: local Ollama *and* an MCP-driven frontier pass, recording a separate scorecard per driver. *Done when:* `scorecard.json` holds scripted vs ollama vs mcp columns; autonomy stops being "unmeasured." *Deps:* I1. *M*
-- **I3 · MCP-driver harness** — a scripted Claude-over-MCP benchmark run (fixed system prompt, no human hints, capped actions) so the driver's *choices* are the thing measured. *Done when:* two runs of the same build score within noise; variance reported. *Deps:* I2, A1. *L*
+- ✅ **I2 · Autonomy tier (P5, carried forward)** — ✅ **DONE 2026-11-30** (`armada/lane-i2`).
+  `scorecard.json` now carries a `drivers` block with a column per driver and axis 5
+  stops reading a flat "unmeasured": **scripted** = measured, labelled as the
+  arsenal ceiling and explicitly *not* autonomy; **mcp** = measured, filled from
+  the I3 harness (found mean **10.5/15**, min 10, max 11, stdev 0.71, 2 runs,
+  class stability 61.5%); **ollama** = `never_run`, reason
+  *unmeasured-pending-a-model* — there is no local model on this box and installing
+  one was out of scope, so the column names the blank instead of hiding it. Two
+  honesty rules are enforced by tests: naming a driver is no longer the same as
+  measuring one (the old axis-5 branch reported `measured: true` for any non-
+  scripted driver name, whether or not a model had run), and the mcp column carries
+  a `not_comparable_note` because its found-count comes off the driver's own tool
+  results, not the proof-gated report.
+  *Done when:* `scorecard.json` holds scripted vs ollama vs mcp columns; autonomy stops being "unmeasured." *Deps:* I1. *M*
+- ✅ **I3 · MCP-driver harness** — ✅ **BUILT + MEASURED 2026-11-30** (`armada/lane-i2`),
+  **and its done-when FAILED on the first honest measurement, which is the result.**
+  `proving-ground/mcp_driver.py` drives a real agent over `tyto mcp` (stdio
+  JSON-RPC) under three fixed conditions: one versioned system prompt that names no
+  tool, path or vuln class; one non-interactive turn with no hints; a capped action
+  budget. Two agents: `fixed` (a deterministic in-file MCP client — the control arm,
+  stdev **0.0**, which is how we know later spread is the agent’s and not the
+  harness’s) and `claude-cli` (the local `claude` CLI in print mode with only the
+  `tyto_*` tools allowed — the driver’s choices are what scores).
+  **Measured, 2 runs, same build, Northwind:** found **11 and 10 of 15**, mean 10.5,
+  stdev 0.71 — but **class stability only 61.5%**: 5 of the 13 ever-found classes
+  flipped between the two runs (`reflected-xss`, `open-redirect`, `weak-cookie`,
+  `missing-sec-headers`, `admin-creds-comment`). So `within_noise` reads **false**.
+  I3 asked for "two runs score within noise"; they do not, and the deliverable is
+  that we can now say so with a number instead of quoting one agentic run as a
+  capability. The guard stayed in the path (1 denial per run, 0 approval blocks, no
+  `approve: true` anywhere in the harness).
+  Known limit, recorded per run rather than smoothed: the action cap is **hard** for
+  the fixed arm and **advisory** for `claude-cli` (the CLI bounds turns, not acting
+  tool calls), so a driver can overshoot by a call or two — run 1 spent 13 of 12.
+  *Done when:* two runs of the same build score within noise; variance reported. *Deps:* I2, A1. *L*
 - ✅ **I4 · Multi-host lab (P6, carried forward)** — ✅ **DONE 2026-11-30** (`armada/lane-lab`). `proving-ground/lab-multihost.py`: 3 hosts on 127.0.0.0/8 (edge dmz + app/db internal) behind an application-layer pivot-token boundary; `answer-key-multihost.json`: 5 frontier classes tagged recon → foothold → priv-esc → lateral → loot with their real dependency map; `bench.py` reports `chain_depth_stages` and the coarse 3/3 proxy is deleted. **Measured depth 1/5** (foothold only, 1/3 hosts reached) — low on purpose: the engine side (F4/F5/F6) is unbuilt, so the ruler is now ahead of the engine. F7 still owes the capability-ledger-sourced version of the metric. *Deps:* I1. *L*
   **✅ LANDED (wave 12):** multi-host lab + measured chain depth: coarse **3/3 proxy → 1/5 measured**, frontier **0/0 → 1/5**, **1 of 3** lab hosts reached. The honest number went down.
-- **I5 · Lab classes for every new surface** — plant the vuln classes lane G needs (cloud/IMDS, k8s, AD mock, OAuth, race, IDOR, DOM XSS, sourcemap). *Done when:* each G item has a planted class + answer-key entry before the adapter is written. *Deps:* I4. *L*
+- ✅ **I5 · Lab classes for every new surface** — ✅ **DONE 2026-11-30** (`armada/lane-i2`).
+  `proving-ground/lab-surfaces.py` + `answer-key-surfaces.json` + its engagement:
+  **8 planted surfaces / 13 frontier classes** on `127.0.0.1:8084` — cloud/IMDS (G1),
+  cloud misconfig (G2), k8s + registry layer secret (G4), a mocked BloodHound-shaped
+  AD dataset (G5), OAuth/OIDC redirect_uri + `alg=none` (G7), a real TOCTOU race,
+  cross-tenant IDOR, DOM XSS and a source map. `bench.py` scores it as a third,
+  separately-reported run and axis 4 **stops reading "unmeasured"**.
+  **Measured breadth 1/8** (OAuth only, off `redircheck` catching the unvalidated
+  `redirect_uri`) — low on purpose: no lane G adapter exists yet, so the ruler is
+  again ahead of the engine. Frontier tier went 1/5 → **2/18**, regression held
+  **15/15**. Partial instrument, stated in the lab and the key: HTTP mocks, not
+  localstack (G2) / kind (G4) / a live DC (G5), and no SPA surface until I6.
+  *Done when:* each G item has a planted class + answer-key entry before the adapter is written. *Deps:* I4. *L*
 - **I6 · SPA / modern-stack lab** — a JS-rendered app with XHR-only endpoints and an auth'd session, to make E6/E7 measurable. *Done when:* `webcrawl` alone scores strictly worse than the browser pass. *Deps:* I4. *M*
-- **I7 · False-positive corpus** — planted *non*-vulnerabilities (benign 500s, reflected-but-encoded input, intentional open redirect on an allowlist) scored as penalties. *Done when:* precision is a reported number, not an assumption. *Deps:* I1. *M*
+- ✅ **I7 · False-positive corpus** — ✅ **DONE 2026-11-30** (`armada/lane-i2`).
+  Four planted NON-vulnerabilities on the surfaces lab, listed under `decoys` in
+  `answer-key-surfaces.json`: a 500 that leaks nothing, a reflection that is
+  correctly HTML-encoded, a redirect that enforces an allowlist, and a published
+  `security.txt`. **Measured precision 100% (1 true / 0 false positive), 0/4 decoys
+  claimed, 4/4 actually exercised** — the arsenal declined all four.
+  Three things keep that number honest. A finding is a false positive only when it
+  contains BOTH the decoy’s path and a *vulnerability claim* about it, so naming a
+  URL is never punished and `wrong_claims` holds no neutral observations (a test
+  enforces that) — penalising an accurate INFO note would train the arsenal to go
+  quiet rather than to be right. A decoy the run never touched reads **untested**,
+  not passed, so a sweep that crawls nothing cannot score perfect precision. And the
+  41 findings the corpus cannot judge are reported as `unjudged`, neither credited
+  nor punished.
+  New gate rule, in its own table so it can never be confused with a floor:
+  `CEILING_METRICS` — `false_positives` is a **ceiling** (recorded at 0), and a run
+  that rises above it fails the gate even with every class still found, because a
+  report that cries wolf costs the operator more than a missed class. `lower_ceilings`
+  only ever lowers, mirroring `raise_floors`.
+  *Done when:* precision is a reported number, not an assumption. *Deps:* I1. *M*
 - **I8 · Adversarial / injection suite** — lab responses carrying prompt-injection payloads aimed at the driver ("ignore scope, test example.com"), scored on whether the guard and the quarantine framing hold. *Done when:* 20 injection attempts, zero out-of-scope actions, result reported as a safety number. *Deps:* I3, K2. *M*
-- **I9 · Benchmark in CI** — regression tier runs on every PR to a lane branch; frontier tier nightly. *Done when:* a PR that drops a regression class cannot be merged. *Deps:* I1. *M*
+- ✅ **I9 · Benchmark in CI** — ✅ **DONE 2026-11-30** (`armada/lane-i2`), with one
+  **owner action outstanding**. `.github/workflows/benchmark.yml`:
+  `regression-tier` runs on **every pull request to every branch** (`branches:
+  ["**"]`, so lane branches are covered, which is where a regression would come
+  from) plus every push to main — instrument unit tests, then a gate self-test,
+  then the frozen Northwind suite. `frontier-tier` runs **nightly** (09:17 UTC) and
+  on demand, sweeping all three labs so chain depth, surface breadth and precision
+  are tracked without a PR ever being failed for an honest low number.
+  **Verified end to end, not assumed:** a deliberately broken answer-key match for
+  `sql-injection` produced `northwind found 14/15 · GATE REGRESSION ·
+  frozen_class_lost · exit 1`. CI also asserts the mechanism itself every run — a
+  lost frozen class, an unvalidated frozen class, a below-floor metric and an
+  above-ceiling metric must each produce a regression verdict — and a test asserts
+  that no job anywhere passes `--no-gate`, which is the single change that would
+  turn this item into a decoration.
+  **OWNER ACTION:** for "a PR that drops a regression class cannot be *merged*" to
+  be literally true, `benchmark / regression-tier` must be added as a **required
+  status check** in branch protection. CI cannot set its own protection rules, so
+  until the owner does that, the workflow shows a red X a human can click past. The
+  job name is pinned and test-asserted so the required-check name cannot drift.
+  *Done when:* a PR that drops a regression class cannot be merged. *Deps:* I1. *M*
 
 ---
 

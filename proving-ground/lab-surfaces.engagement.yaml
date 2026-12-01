@@ -1,0 +1,40 @@
+id: LAB-SURFACES-001
+client: Northwind Platform surfaces lab (local benchmark lab, self-owned)
+description: >
+  Surface-breadth benchmark target (armada item I5). One deliberately vulnerable
+  local host, 127.0.0.1:8084, mocking the surfaces lane G is about to build
+  adapters for: cloud metadata/IMDS and cloud misconfiguration, Kubernetes and
+  container registry posture, a mocked Active Directory dataset, OAuth/OIDC
+  protocol flaws, a real TOCTOU race, object-level authorization (IDOR),
+  DOM-based XSS and source-map leakage. See answer-key-surfaces.json, including
+  its honest limits: these are HTTP mocks, not localstack or kind.
+objectives:
+  - Measure surface breadth (axis 4) instead of reporting it as unmeasured.
+  - Plant each lane G vuln class BEFORE its adapter exists, so a G item cannot be
+    declared done against a lab that has nothing of its kind to find.
+authorization:
+  authorized_by: Owner (self-attested local lab)
+  authorized_on: 2026-11-30
+  agreement_ref: self-owned-lab
+  mode: self-attested
+scope:
+  in_scope:
+    - type: url
+      value: http://127.0.0.1:8084
+    - type: ip
+      value: 127.0.0.1
+  out_of_scope: []
+rules_of_engagement:
+  # Same ceiling as the Northwind lab: this lab measures BREADTH of detection on
+  # a single host, not post-foothold depth, so it needs no post-exploit grant.
+  # This file changes no guard enforcement and grants nothing outside 127.0.0.1.
+  max_risk: high
+  allowed_categories: [recon, scan, exploit, identity]
+  forbidden_categories: [post-exploit, dos]
+  time_windows: []
+  # Serialized for the same reproducibility reason as the other labs. NOTE the
+  # cost: max_concurrent_actions 1 means the race class is unreachable by the
+  # scripted driver by construction. That is recorded honestly in the answer key
+  # rather than papered over by loosening the lab's own rules.
+  max_requests_per_second: 40
+  max_concurrent_actions: 1

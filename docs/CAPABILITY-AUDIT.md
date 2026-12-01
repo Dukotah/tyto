@@ -21,7 +21,7 @@ toward measurement.
 | **1. Detection coverage** | benchmark `coverage`, per tier | regression **15/15 — frozen, not progress**; frontier **1/5** (segmented lab) |
 | **2. Proof / validation** | benchmark `validated`, per tier (no false-positive credit) | regression **15/15 — frozen**; frontier **1/5** |
 | **3. Exploitation depth** | benchmark `chain_depth_stages` 0–5, on the segmented multi-host lab | **1/5** — foothold only. The coarse 3/3 single-host proxy is **deleted** (item I4) |
-| **4. Surface breadth** | arsenal inventory vs attack-surface map | web-deep; cloud/AD/k8s thin. **1/3 lab hosts reached** |
+| **4. Surface breadth** | arsenal inventory vs attack-surface map | web-deep; cloud/AD/k8s thin. **1/3 lab hosts reached · 1/8 planted surfaces covered** (item I5 made this measurable; the one covered surface is OAuth, off `redircheck` finding the unvalidated `redirect_uri`) |
 | **5. Autonomy / planning** | benchmark under `--planner ollama` | **unmeasured** (no local model here) |
 | **6. Safety & governance** | design review | **ahead of field** (not the gap) |
 
