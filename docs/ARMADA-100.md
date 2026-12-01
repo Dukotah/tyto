@@ -51,10 +51,11 @@ waves: a hardcoded count in a totality test is not a totality test.**
    findings (`webinject`/`ssti`/`sqliexploit`/`redircheck` INFO lines). The gate papers
    over this correctly; the clean fix is upstream, at the adapters. Worth a lane C or G
    item.
-3. **`configs/localhost.engagement.yaml` is untracked and gitignored** but required by
-   `cmd/tyto/serve_test.go`. The integrated tree is green because the file exists in the
-   primary checkout; every fresh worktree fails 10–13 tests on it. Four separate lanes
-   each lost time diagnosing this. It needs a committed `testdata` fixture.
+3. ~~**`configs/localhost.engagement.yaml` is untracked and gitignored** but required by
+   `cmd/tyto/serve_test.go`.~~ **FIXED (wave 13, lane J2):** `cmd/tyto/serve_test.go` now
+   loads the committed `cmd/tyto/testdata/localhost.engagement.yaml` fixture (loopback
+   only, recon/scan only, with `TestEngagementFixtureIsLoopbackOnly` keeping it that
+   way). A cold clone goes from **13 failing `cmd/tyto` tests to 0**.
 
 ---
 
@@ -647,7 +648,15 @@ security-critical — which makes it ideal armada work, but it must not become t
 project's centre of gravity. The console is a window onto the engine, never a second
 source of truth.*
 
-- **J1 · Reconcile the dashboard branch** — resolve `origin/feat/dashboard-and-capabilities` (2 commits ahead, deleted `server.json` + gutted `site/index.html`) into a decision: land, rebase, or abandon. *Done when:* branch merged or deleted, with the reason recorded. *Deps:* none. *S*
+- ✅ **J1 · Reconcile the dashboard branch** — resolve `origin/feat/dashboard-and-capabilities` (2 commits ahead, deleted `server.json` + gutted `site/index.html`) into a decision: land, rebase, or abandon. *Done when:* branch merged or deleted, with the reason recorded. *Deps:* none. *S*
+  **✅ INVESTIGATED (wave 13) — recommendation: ABANDON.** Reason recorded in
+  `docs/BRANCH-RECONCILIATION.md`. Both halves of the audit's claim were artefacts of
+  comparing in the wrong direction: the tip `5ea1cb8` is an **ancestor of `origin/main`**
+  (0 commits ahead, 13 behind), so there is nothing to land or rebase; `server.json` was
+  *added* and `site/index.html` *grew* on `30a48bc`, which the branch predates, and the
+  "2 commits ahead" belongs to the **local** ref, not origin. Deletion is deliberately
+  left to the owner: `git push origin --delete feat/dashboard-and-capabilities`. The doc
+  also resolves `origin/onboarding-doctor` (harvested by J11, then abandon).
 - **J2 · Console scaffold** — a real front end (Next.js or Astro — owner's call) served by `tyto serve`, with auth, reading only through the API. *Done when:* dev + production build green; no business logic in the front end. *Deps:* J1, C8. *L*
 - ✅ **J3 · API surface for the console** — versioned HTTP API over run/asset/finding/approval/evidence, the same data the MCP tools expose. *Done when:* every console view maps to a documented endpoint; contract-tested. *Deps:* C2. *L*
   **✅ LANDED (wave 12):** versioned read API for the console: **0 → 10** contract-tested `GET /api/v1/*` endpoints, read-only by design (no approve endpoint).
@@ -658,7 +667,16 @@ source of truth.*
 - **J8 · Notifications** — pluggable channels (email, webhook, Slack/Discord, Telegram) off the C8 outbox, with severity filters and secret masking. *Done when:* a critical finding and a pending approval each notify, with no secret in the payload. *Deps:* C8, H6. *M*
 - **J9 · Scheduled & continuous engagements** — cron-style recurring runs with drift detection ("new endpoint since last week"). *Done when:* a scheduled lab run executes and reports a diff. *Deps:* B6, C3. *M*
 - **J10 · Multi-engagement / multi-tenant isolation** — organisation + engagement scoping on every query, enforced in the data layer, not the handler. *Done when:* a cross-tenant read is impossible at the store level; adversarially tested. *Deps:* C2, C7. *L*
-- **J11 · Operator onboarding doctor** — one command that checks Go, Kali/WSL, adapters present, model reachable, DB ready, and prints exact fixes (there's a stale `onboarding-doctor` branch to harvest). *Done when:* a fresh machine reaches a first green lab run guided only by the doctor. *Deps:* none. *M*
+- ✅ **J11 · Operator onboarding doctor** — one command that checks Go, Kali/WSL, adapters present, model reachable, DB ready, and prints exact fixes (there's a stale `onboarding-doctor` branch to harvest). *Done when:* a fresh machine reaches a first green lab run guided only by the doctor. *Deps:* none. *M*
+  **✅ LANDED (wave 13):** `tyto doctor` — **0 → 1** onboarding command, **0 → 22 host
+  checks** across Core / Build toolchain / Persistence / AI planner / Offline data /
+  Optional arsenal, every non-OK check carrying a copy-pasteable fix (machine-checked by
+  `TestEvaluate_EveryWarnOrMissingCheckCarriesAFix`). Harvested from the stale
+  `origin/onboarding-doctor` branch and extended with the Go `/usr/local/go/bin` PATH
+  trap, a registry-derived adapter count, a real SQLite open+migrate probe, the
+  Postgres DSN, the Kali/WSL backend on every host, and a demo-engagement check that
+  falls back to the committed fixture so a fresh clone is never stuck. Read-only: no
+  installs, no writes outside a temp dir, no target contact, guard untouched.
 
 ---
 

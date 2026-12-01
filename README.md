@@ -108,6 +108,11 @@ the methodology task-tree, and SARIF/PDF reports. See
 # build
 make build
 
+# check your environment first: what's ready, what's optional, and the exact fix
+# for each gap. Read-only — installs nothing, touches no target. It ends with a
+# copy-pasteable first lab run against your own machine.
+./bin/tyto doctor
+
 # validate an engagement file (no actions taken)
 ./bin/tyto engagement validate configs/engagement.example.yaml
 
@@ -116,7 +121,11 @@ make build
 
 # full run against your OWN machine, no Ollama required — the "scripted" planner
 # drives portscan -> httpprobe -> webcheck over the in-scope targets:
-python -m http.server 8080 &   # give the web checks something to hit
+python3 -m http.server 8080 &  # give the web checks something to hit
+# configs/localhost.engagement.yaml is gitignored (so a real engagement is never
+# committed), so a fresh clone uses the committed loopback fixture instead —
+# `tyto doctor` prints whichever path is actually on your disk:
+cp cmd/tyto/testdata/localhost.engagement.yaml configs/localhost.engagement.yaml
 ./bin/tyto run --engagement configs/localhost.engagement.yaml --planner scripted \
     --report-format md --report-out report.md
 
