@@ -96,7 +96,25 @@ func Open(path string) (*Log, func() error, error) {
 func (l *Log) Record(kind string, data map[string]any) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e := Entry{Seq: l.seq, Time: time.Now().UTC(), Kind: kind, Data: data, PrevHash: l.prevHash}
+	// Canonicalize the payload BEFORE hashing (and before writing). A caller may
+	// hand us a nested Go struct — the B7 budget ledger does — and a struct
+	// marshals in FIELD-DECLARATION order while the same object decoded back out
+	// of the log is a map, which marshals in SORTED key order. The record would
+	// then hash to one thing when written and another when read, so `tyto audit
+	// verify` reported an untouched log as tampered at exactly the records that
+	// carried a struct. Hashing the round-tripped form makes the written bytes
+	// and the verifier's preimage the same bytes by construction.
+	//
+	// This does NOT change the hash of any record whose data is already maps and
+	// scalars (the round trip is a no-op for those), so logs written before this
+	// fix still verify. It is a canonicalization fix, not a weakening: nothing is
+	// omitted from the preimage, and a payload that cannot be canonicalized is a
+	// hard error rather than a silently unhashed record.
+	canon, err := canonicalData(data)
+	if err != nil {
+		return fmt.Errorf("audit: entry %d payload is not canonicalizable: %w", l.seq, err)
+	}
+	e := Entry{Seq: l.seq, Time: time.Now().UTC(), Kind: kind, Data: canon, PrevHash: l.prevHash}
 	e.Hash = hashEntry(e)
 	if err := l.enc.Encode(e); err != nil {
 		return fmt.Errorf("audit: write entry %d: %w", e.Seq, err)
@@ -132,6 +150,25 @@ func (l *Log) Head() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.prevHash
+}
+
+// canonicalData round-trips a record payload through JSON so its in-memory shape
+// is the same shape a reader of the log sees: every nested struct becomes a map
+// whose keys encoding/json will sort. nil stays nil so an empty payload is still
+// omitted from the preimage by `json:"data,omitempty"`.
+func canonicalData(data map[string]any) (map[string]any, error) {
+	if data == nil {
+		return nil, nil
+	}
+	b, err := json.Marshal(data)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // hashEntry is the SHA256 hex over the canonical JSON of an entry's chained

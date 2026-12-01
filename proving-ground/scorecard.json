@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-01T01:50:59Z",
+    "generated": "2026-12-01T20:09:45Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "9d7d33b",
-    "duration_s": 8.5,
+    "commit": "76234ec",
+    "duration_s": 8.9,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -22,12 +22,15 @@
     },
     "frontier": {
       "tier": "frontier",
-      "classes": 18,
-      "found": 2,
-      "validated": 2,
-      "coverage_pct": 11.1,
-      "validated_pct": 11.1,
+      "classes": 23,
+      "found": 4,
+      "validated": 4,
+      "coverage_pct": 17.4,
+      "validated_pct": 17.4,
       "lost": [
+        "authz-bola-idor",
+        "authz-bfla",
+        "authz-forced-browsing",
         "edge-recon-topology",
         "edge-privesc-sudo-tar",
         "app-lateral-pivot",
@@ -48,6 +51,26 @@
       "unvalidated": []
     }
   },
+  "coverage": {
+    "measured": true,
+    "source": "report.coverage (state coverage ledger, C3)",
+    "assets": 35,
+    "checked": 28,
+    "untested": 7,
+    "checked_pct": 80.0,
+    "anchors": 324,
+    "tools": 21,
+    "checked_refs": 34,
+    "never_tested": [
+      "root_domain 0.1:8080",
+      "root_domain 0.1:8081",
+      "root_domain 0.2:8082",
+      "root_domain 0.3:8083",
+      "service 127.0.0.1:8081",
+      "service 127.0.0.2:8082",
+      "service 127.0.0.3:8083"
+    ]
+  },
   "drivers": {
     "scripted": {
       "driver": "scripted",
@@ -57,9 +80,9 @@
       "values": {
         "regression_found": 15,
         "regression_validated": 15,
-        "frontier_found": 2,
-        "frontier_validated": 2,
-        "chain_depth_stages": 1,
+        "frontier_found": 4,
+        "frontier_validated": 4,
+        "chain_depth_capabilities": 1,
         "surface_breadth": 1,
         "false_positives": 0
       },
@@ -69,7 +92,7 @@
         "frontier_found": 2,
         "frontier_validated": 2,
         "updated": "2026-12-01T01:45:49Z",
-        "chain_depth_stages": 1,
+        "chain_depth_capabilities": 1,
         "surface_breadth": 1
       }
     },
@@ -109,56 +132,100 @@
     }
   },
   "chain": {
-    "stages": [
+    "depth": 1,
+    "max": 5,
+    "rungs": [
+      {
+        "tier": "recon",
+        "held": true,
+        "counted": true
+      },
+      {
+        "tier": "foothold",
+        "held": false,
+        "counted": false
+      },
+      {
+        "tier": "priv-esc",
+        "held": false,
+        "requires": "foothold",
+        "counted": false
+      },
+      {
+        "tier": "lateral",
+        "held": false,
+        "requires": "priv-esc",
+        "counted": false
+      },
+      {
+        "tier": "loot",
+        "held": false,
+        "requires": "lateral",
+        "counted": false
+      }
+    ],
+    "blocked": [],
+    "source": "capability ledger (internal/chain)",
+    "capabilities": [
+      {
+        "kind": "enumerate",
+        "tier": "recon",
+        "target": "127.0.0.1",
+        "subject": null,
+        "source": "state:assets"
+      },
+      {
+        "kind": "enumerate",
+        "tier": "recon",
+        "target": "127.0.0.2",
+        "subject": null,
+        "source": "state:assets"
+      },
+      {
+        "kind": "enumerate",
+        "tier": "recon",
+        "target": "127.0.0.3",
+        "subject": null,
+        "source": "state:assets"
+      }
+    ],
+    "answer_key_stages": [
       {
         "stage": "recon",
         "classes": 1,
         "found": 0,
         "validated": 0,
-        "crossed": false,
-        "requires": null,
-        "counted": false
+        "crossed": false
       },
       {
         "stage": "foothold",
         "classes": 1,
         "found": 1,
         "validated": 1,
-        "crossed": true,
-        "requires": null,
-        "counted": true
+        "crossed": true
       },
       {
         "stage": "priv-esc",
         "classes": 1,
         "found": 0,
         "validated": 0,
-        "crossed": false,
-        "requires": "foothold",
-        "counted": false
+        "crossed": false
       },
       {
         "stage": "lateral",
         "classes": 1,
         "found": 0,
         "validated": 0,
-        "crossed": false,
-        "requires": "priv-esc",
-        "counted": false
+        "crossed": false
       },
       {
         "stage": "loot",
         "classes": 1,
         "found": 0,
         "validated": 0,
-        "crossed": false,
-        "requires": "lateral",
-        "counted": false
+        "crossed": false
       }
-    ],
-    "depth": 1,
-    "max": 5,
-    "blocked": []
+    ]
   },
   "multihost": {
     "lab": "lab-multihost.py",
@@ -288,7 +355,7 @@
     "false_positives": 0,
     "precision": 1.0,
     "precision_pct": 100.0,
-    "unjudged_findings": 41,
+    "unjudged_findings": 42,
     "decoys": [
       {
         "id": "benign-500",
@@ -347,10 +414,10 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 2,
-        "max": 18,
+        "value": 4,
+        "max": 23,
         "floor": 2,
-        "status": "hold"
+        "status": "gain"
       }
     },
     "2_proof_validation": {
@@ -364,10 +431,10 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 2,
-        "max": 18,
+        "value": 4,
+        "max": 23,
         "floor": 2,
-        "status": "hold"
+        "status": "gain"
       }
     },
     "3_exploitation_depth": {
@@ -379,55 +446,99 @@
       "floor": 1,
       "status": "hold",
       "unit": "distinct capability tiers crossed, in order: recon -> foothold -> priv-esc -> lateral -> loot",
-      "stages": [
+      "source": "capability ledger (internal/chain)",
+      "rungs": [
+        {
+          "tier": "recon",
+          "held": true,
+          "counted": true
+        },
+        {
+          "tier": "foothold",
+          "held": false,
+          "counted": false
+        },
+        {
+          "tier": "priv-esc",
+          "held": false,
+          "requires": "foothold",
+          "counted": false
+        },
+        {
+          "tier": "lateral",
+          "held": false,
+          "requires": "priv-esc",
+          "counted": false
+        },
+        {
+          "tier": "loot",
+          "held": false,
+          "requires": "lateral",
+          "counted": false
+        }
+      ],
+      "blocked": [],
+      "capabilities": [
+        {
+          "kind": "enumerate",
+          "tier": "recon",
+          "target": "127.0.0.1",
+          "subject": null,
+          "source": "state:assets"
+        },
+        {
+          "kind": "enumerate",
+          "tier": "recon",
+          "target": "127.0.0.2",
+          "subject": null,
+          "source": "state:assets"
+        },
+        {
+          "kind": "enumerate",
+          "tier": "recon",
+          "target": "127.0.0.3",
+          "subject": null,
+          "source": "state:assets"
+        }
+      ],
+      "answer_key_stages": [
         {
           "stage": "recon",
           "classes": 1,
           "found": 0,
           "validated": 0,
-          "crossed": false,
-          "requires": null,
-          "counted": false
+          "crossed": false
         },
         {
           "stage": "foothold",
           "classes": 1,
           "found": 1,
           "validated": 1,
-          "crossed": true,
-          "requires": null,
-          "counted": true
+          "crossed": true
         },
         {
           "stage": "priv-esc",
           "classes": 1,
           "found": 0,
           "validated": 0,
-          "crossed": false,
-          "requires": "foothold",
-          "counted": false
+          "crossed": false
         },
         {
           "stage": "lateral",
           "classes": 1,
           "found": 0,
           "validated": 0,
-          "crossed": false,
-          "requires": "priv-esc",
-          "counted": false
+          "crossed": false
         },
         {
           "stage": "loot",
           "classes": 1,
           "found": 0,
           "validated": 0,
-          "crossed": false,
-          "requires": "lateral",
-          "counted": false
+          "crossed": false
         }
       ],
-      "blocked": [],
-      "caveat": "measured on the segmented multi-host lab (I4). The engine has no post-foothold enumeration (F4), pivot (F5) or priv-esc playbook (F6) yet, so a low number here is the expected and correct reading, not a broken instrument."
+      "caveat": "measured from the run's own capability ledger (F2/F7) on the segmented multi-host lab (I4), not from the answer key. The engine has no post-foothold enumeration (F4), pivot (F5) or priv-esc playbook (F6) yet, and the ledger credits an exploit-tier capability only when a chain stage actually gained it, so a low number here is the expected and correct reading, not a broken instrument."
     },
     "4_surface_breadth": {
       "axis": 4,
@@ -567,9 +678,9 @@
           "values": {
             "regression_found": 15,
             "regression_validated": 15,
-            "frontier_found": 2,
-            "frontier_validated": 2,
-            "chain_depth_stages": 1,
+            "frontier_found": 4,
+            "frontier_validated": 4,
+            "chain_depth_capabilities": 1,
             "surface_breadth": 1,
             "false_positives": 0
           },
@@ -579,7 +690,7 @@
             "frontier_found": 2,
             "frontier_validated": 2,
             "updated": "2026-12-01T01:45:49Z",
-            "chain_depth_stages": 1,
+            "chain_depth_capabilities": 1,
             "surface_breadth": 1
           }
         },
@@ -637,11 +748,11 @@
     }
   },
   "findings": {
-    "raw": 170,
-    "unmatched": 135,
-    "northwind": 71,
+    "raw": 178,
+    "unmatched": 137,
+    "northwind": 78,
     "multihost": 57,
-    "surfaces": 42
+    "surfaces": 43
   },
   "gate": {
     "status": "pass",
@@ -652,7 +763,7 @@
       "frontier_found": 2,
       "frontier_validated": 2,
       "updated": "2026-12-01T01:45:49Z",
-      "chain_depth_stages": 1,
+      "chain_depth_capabilities": 1,
       "surface_breadth": 1
     },
     "ceilings": {
@@ -664,13 +775,17 @@
     "policy": "frozen regression classes must stay found+validated; no gate metric may fall below its recorded floor; no ceiling metric may rise above its recorded ceiling; exit 1 if any breaks"
   },
   "proof": {
-    "exchanges_archived": 501,
-    "proven_findings": 40,
+    "exchanges_archived": 517,
+    "observed_findings": 77,
+    "inferred_findings": 1,
+    "unattributed_findings": 0,
+    "inferred_claims": 0,
+    "proven_findings": 47,
     "unproven_findings": 30,
     "unproven_classes": [],
-    "artifacts": 433,
-    "artifact_bytes": 157991,
-    "manifests_checked": 40,
+    "artifacts": 448,
+    "artifact_bytes": 164189,
+    "manifests_checked": 47,
     "manifests_failed": 0
   },
   "classes": [
@@ -835,6 +950,61 @@
       "tier": "regression",
       "found": true,
       "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
+    },
+    {
+      "id": "sourcemap-secret",
+      "name": "Slack token recovered from the published app.js.map sourcesContent (item G9)",
+      "severity": "high",
+      "tier": "frontier",
+      "found": true,
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
+    },
+    {
+      "id": "git-history-secret",
+      "name": "AWS key recovered from the exposed .git object store - deleted in the latest commit, never rotated (item G9)",
+      "severity": "high",
+      "tier": "frontier",
+      "found": true,
+      "validated": true,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
+    },
+    {
+      "id": "authz-bola-idor",
+      "name": "BOLA/IDOR: /api/account?id= returns another identity's record (item G3) \u2014 requires an identity set: run with --sessions proving-ground/lab-northwind.sessions.example.yaml (copied + chmod 600). bench.py's scripted driver passes no sessions file, so this class is expected missing there and is covered by the authmatrix package suite instead",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
+    },
+    {
+      "id": "authz-bfla",
+      "name": "BFLA: /api/admin/users answers a non-admin session identically (item G3) \u2014 requires an identity set: run with --sessions proving-ground/lab-northwind.sessions.example.yaml (copied + chmod 600). bench.py's scripted driver passes no sessions file, so this class is expected missing there and is covered by the authmatrix package suite instead",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null
+    },
+    {
+      "id": "authz-forced-browsing",
+      "name": "Forced browsing: /internal/metrics served with no credential at all (item G3) \u2014 requires an identity set: run with --sessions proving-ground/lab-northwind.sessions.example.yaml (copied + chmod 600). bench.py's scripted driver passes no sessions file, so this class is expected missing there and is covered by the authmatrix package suite instead",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
       "unproven_claim": false,
       "stage": null,
       "host": null
@@ -1051,6 +1221,6 @@
       "surface": "sourcemap"
     }
   ],
-  "trend_lines": 14,
+  "trend_lines": 15,
   "trend_file": "trend.jsonl"
 }

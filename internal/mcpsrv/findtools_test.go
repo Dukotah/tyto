@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -21,66 +23,49 @@ import (
 // declares. The retrieval corpus under test is built from these names plus the
 // real embedded methodology catalog, so ranking is exercised against the
 // production vocabulary without this package importing fifty adapters.
-// `shell` is absent on purpose — wiring.go deliberately never registers it.
-var arsenalSpec = []struct {
+//
+// It is LOADED FROM testdata/arsenal.txt, which cmd/tyto generates from the
+// real defaultRegistry and guards with TestArsenalGoldenMatchesTheRegistry.
+// It used to be a typed-out table, and that is precisely how it went stale:
+// one lane froze 54 names here while another registered a 55th adapter
+// (authmatrix) in wiring.go, and every test in this file passed against an
+// arsenal that no longer shipped. Nothing here hardcodes a count.
+// `shell` is absent because wiring.go deliberately never registers it.
+var arsenalSpec = loadArsenalSpec()
+
+type arsenalEntry struct {
 	name string
 	cat  action.Category
 	risk action.RiskLevel
-}{
-	{"accesscontrol", action.CategoryScan, action.RiskMedium},
-	{"apidocs", action.CategoryScan, action.RiskLow},
-	{"cmdexec", action.CategoryExploit, action.RiskHigh},
-	{"cookieaudit", action.CategoryScan, action.RiskLow},
-	{"corscheck", action.CategoryScan, action.RiskLow},
-	{"cvematch", action.CategoryScan, action.RiskLow},
-	{"defaultcreds", action.CategoryIdentity, action.RiskHigh},
-	{"dirfuzz", action.CategoryScan, action.RiskLow},
-	{"dnsenum", action.CategoryRecon, action.RiskPassive},
-	{"dotgit", action.CategoryScan, action.RiskLow},
-	{"emailsec", action.CategoryRecon, action.RiskPassive},
-	{"exploitdb", action.CategoryRecon, action.RiskPassive},
-	{"ffuf", action.CategoryScan, action.RiskLow},
-	{"ftpcheck", action.CategoryScan, action.RiskLow},
-	{"gobuster", action.CategoryScan, action.RiskLow},
-	{"graphqlcheck", action.CategoryScan, action.RiskLow},
-	{"hostheader", action.CategoryScan, action.RiskLow},
-	{"httpmethods", action.CategoryScan, action.RiskLow},
-	{"httpprobe", action.CategoryRecon, action.RiskLow},
-	{"hydra", action.CategoryIdentity, action.RiskHigh},
-	{"jsmine", action.CategoryRecon, action.RiskLow},
-	{"jwtcheck", action.CategoryScan, action.RiskLow},
-	{"kali", action.CategoryRecon, action.RiskLow},
-	{"kerberoast", action.CategoryIdentity, action.RiskMedium},
-	{"ldapenum", action.CategoryIdentity, action.RiskMedium},
-	{"login", action.CategoryIdentity, action.RiskMedium},
-	{"metasploit", action.CategoryExploit, action.RiskHigh},
-	{"netsweep", action.CategoryRecon, action.RiskLow},
-	{"nikto", action.CategoryScan, action.RiskMedium},
-	{"nmapscan", action.CategoryScan, action.RiskLow},
-	{"nucleiscan", action.CategoryScan, action.RiskMedium},
-	{"oobcheck", action.CategoryScan, action.RiskMedium},
-	{"portscan", action.CategoryScan, action.RiskMedium},
-	{"redircheck", action.CategoryScan, action.RiskLow},
-	{"secretscan", action.CategoryScan, action.RiskLow},
-	{"smbenum", action.CategoryIdentity, action.RiskMedium},
-	{"spacrawl", action.CategoryRecon, action.RiskLow},
-	{"sqliexploit", action.CategoryExploit, action.RiskHigh},
-	{"sqlmap", action.CategoryExploit, action.RiskHigh},
-	{"sshcheck", action.CategoryScan, action.RiskLow},
-	{"ssti", action.CategoryScan, action.RiskMedium},
-	{"subfinder", action.CategoryRecon, action.RiskPassive},
-	{"subtakeover", action.CategoryScan, action.RiskLow},
-	{"templatescan", action.CategoryScan, action.RiskLow},
-	{"testssl", action.CategoryScan, action.RiskLow},
-	{"tlscheck", action.CategoryScan, action.RiskLow},
-	{"trivyscan", action.CategoryScan, action.RiskLow},
-	{"wafdetect", action.CategoryRecon, action.RiskLow},
-	{"webcheck", action.CategoryScan, action.RiskLow},
-	{"webcrawl", action.CategoryRecon, action.RiskLow},
-	{"webdiscover", action.CategoryScan, action.RiskLow},
-	{"webinject", action.CategoryScan, action.RiskMedium},
-	{"whatweb", action.CategoryRecon, action.RiskPassive},
-	{"wpscan", action.CategoryScan, action.RiskLow},
+}
+
+func loadArsenalSpec() []arsenalEntry {
+	raw, err := os.ReadFile(filepath.Join("testdata", "arsenal.txt"))
+	if err != nil {
+		panic("mcpsrv tests: read testdata/arsenal.txt: " + err.Error() +
+			" (regenerate with TYTO_UPDATE_ARSENAL=1 go test ./cmd/tyto/ -run TestArsenalGolden)")
+	}
+	var out []arsenalEntry
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		if len(f) != 3 {
+			panic("mcpsrv tests: malformed arsenal.txt line: " + line)
+		}
+		cat, err := action.ParseCategory(f[1])
+		if err != nil {
+			panic("mcpsrv tests: arsenal.txt category " + f[1] + ": " + err.Error())
+		}
+		risk, err := action.ParseRiskLevel(f[2])
+		if err != nil {
+			panic("mcpsrv tests: arsenal.txt risk " + f[2] + ": " + err.Error())
+		}
+		out = append(out, arsenalEntry{name: f[0], cat: cat, risk: risk})
+	}
+	return out
 }
 
 // arsenalRegistry builds a registry over the whole arsenalSpec.
@@ -136,6 +121,10 @@ func TestFindToolsFixtureIntents(t *testing.T) {
 		{"blind ssrf that needs an out of band callback", "oobcheck"},
 		{"dump a database through sql injection", "sqlmap"},
 		{"is graphql introspection enabled", "graphqlcheck"},
+		// Added at integration time, not by lane A: lane G registered the
+		// authorization-matrix adapter in the same wave, and a driver that asks
+		// the obvious authz question must reach it or G3 is unreachable over MCP.
+		{"can one user read another tenants object by id", "authmatrix"},
 	}
 	if len(cases) < 10 {
 		t.Fatalf("A2 requires at least 10 fixture intents, have %d", len(cases))
