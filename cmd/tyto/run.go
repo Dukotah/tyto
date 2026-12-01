@@ -59,6 +59,10 @@ type runOptions struct {
 	noReport     bool
 	reportFormat string
 	reportOut    string
+	// observedOnly filters the md/json report to facts a tool directly
+	// observed (item C6). Off by default: an inferred finding is still a
+	// finding and belongs in the deliverable, labelled.
+	observedOnly bool
 	// qualityGate scores every finding and holds the sub-threshold ones out of
 	// the md/json report, into a withheld section. Off by default: a gate that
 	// silently changed what an existing caller receives would be the wrong
@@ -115,6 +119,7 @@ func newRunCmd() *cobra.Command {
 	f.StringVar(&o.reportOut, "report-out", "", "write the report to this file (default: stdout)")
 	f.BoolVar(&o.qualityGate, "quality-gate", false, "score every finding (evidence, repro, impact, CVSS) and hold sub-threshold findings out of the md/json report, listing them in a withheld section")
 	f.IntVar(&o.qualityThreshold, "quality-threshold", report.DefaultThreshold, "quality score (0-100) a finding must reach to appear in a --quality-gate report")
+	f.BoolVar(&o.observedOnly, "observed-only", false, "report only findings a tool directly OBSERVED; inferred/unattributed findings move to the withheld section (item C6)")
 	f.BoolVar(&o.resume, "resume", false, "resume from a saved state snapshot (skips completed actions)")
 	f.StringVar(&o.statePath, "state", "", "state snapshot path (default: <engagement-id>.state.json)")
 	f.StringVar(&o.db, "db", "", "persist/resume via a SQLite engagement DB at this path (instead of the JSON snapshot)")
@@ -513,17 +518,27 @@ func emitReport(o *runOptions, eng *engagement.Engagement, st *state.State, sess
 	// The quality gate (H2) operates on the built Report, so md and json share
 	// one gated object: a withheld finding is withheld in both, and the two
 	// formats cannot disagree about what the client was handed.
-	gated := func() report.Report {
+	// One report body for both md and json: the quality gate (H2) and the
+	// observed-only filter (C6) are applied in that order to the SAME built
+	// Report, so the two formats cannot disagree about what the reader was
+	// handed. Both are off by default.
+	body := func() report.Report {
 		r := report.BuildWithEvidence(eng, st, ev)
-		return report.BuildClient(r, report.ClientOptions{
-			Threshold: o.qualityThreshold,
-			Enrich:    true,
-		})
+		if o.qualityGate {
+			r = report.BuildClient(r, report.ClientOptions{
+				Threshold: o.qualityThreshold,
+				Enrich:    true,
+			})
+		}
+		if o.observedOnly {
+			r = report.FilterObserved(r)
+		}
+		return r
 	}
 	switch o.reportFormat {
 	case "md", "markdown":
-		if o.qualityGate {
-			data = []byte(report.RenderReport(gated()))
+		if o.qualityGate || o.observedOnly {
+			data = []byte(report.RenderReport(body()))
 			break
 		}
 		data = []byte(report.RenderWithEvidence(eng, st, ev))
@@ -544,8 +559,8 @@ func emitReport(o *runOptions, eng *engagement.Engagement, st *state.State, sess
 		fetch.Cookies = sessions
 		data = []byte(report.RenderBountyValidated(vctx, eng, st, fetch))
 	case "json":
-		if o.qualityGate {
-			b, err := json.MarshalIndent(gated(), "", "  ")
+		if o.qualityGate || o.observedOnly {
+			b, err := json.MarshalIndent(body(), "", "  ")
 			if err != nil {
 				return err
 			}

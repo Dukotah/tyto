@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -25,19 +26,28 @@ func TestApplyFromEmpty(t *testing.T) {
 	ctx := context.Background()
 	db := openSQLite(t)
 
-	applied, err := Apply(ctx, db, SQLite, EngagementSchema())
+	set := EngagementSchema()
+	applied, err := Apply(ctx, db, SQLite, set)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	if len(applied) != 2 || applied[0] != 1 || applied[1] != 2 {
-		t.Fatalf("applied = %v, want [1 2]", applied)
+	// Derived from the schema, never a hardcoded count: a migration added
+	// without its history row recorded has to fail HERE, and a test that
+	// pinned "2" would instead have to be edited every time, which is how a
+	// skipped version slips through.
+	want := make([]int, 0, len(set))
+	for _, m := range set {
+		want = append(want, m.Version)
+	}
+	if !reflect.DeepEqual(applied, want) {
+		t.Fatalf("applied = %v, want every schema version %v", applied, want)
 	}
 	st, err := Current(ctx, db, SQLite)
 	if err != nil {
 		t.Fatalf("Current: %v", err)
 	}
-	if st.Version != 2 || st.Dirty {
-		t.Fatalf("status = %+v, want version 2 clean", st)
+	if st.Version != set[len(set)-1].Version || st.Dirty {
+		t.Fatalf("status = %+v, want version %d clean", st, set[len(set)-1].Version)
 	}
 	// The migration-2 columns and table must really be there.
 	if _, err := db.Exec(`INSERT INTO asset_graph
@@ -87,8 +97,8 @@ func TestApplyFromPopulatedLegacyDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Apply onto populated DB: %v", err)
 	}
-	if len(applied) != 2 {
-		t.Fatalf("applied = %v, want both versions recorded", applied)
+	if len(applied) != len(EngagementSchema()) {
+		t.Fatalf("applied = %v, want every schema version recorded", applied)
 	}
 	var value string
 	var foundBy sql.NullString
@@ -137,8 +147,10 @@ func TestDirtyGuardRefuses(t *testing.T) {
 	if err := ClearDirty(ctx, db, SQLite, 2); err != nil {
 		t.Fatalf("ClearDirty: %v", err)
 	}
-	if applied, err := Apply(ctx, db, SQLite, EngagementSchema()); err != nil || len(applied) != 1 {
-		t.Fatalf("Apply after repair: applied=%v err=%v", applied, err)
+	// Everything from version 2 up is still pending after the repair.
+	wantPending := len(EngagementSchema()) - 1
+	if applied, err := Apply(ctx, db, SQLite, EngagementSchema()); err != nil || len(applied) != wantPending {
+		t.Fatalf("Apply after repair: applied=%v err=%v, want %d migration(s)", applied, err, wantPending)
 	}
 }
 

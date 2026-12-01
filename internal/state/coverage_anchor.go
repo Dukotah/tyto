@@ -36,12 +36,20 @@ type CoverageAnchor struct {
 	Kind      CoverageKind `planner:"safe"`        // action | finding
 	Ref       string       `planner:"quarantined"` // tool/action key or finding id — tool-controlled
 	Direction string       `planner:"safe"`        // optional technique direction this covers
-	At        time.Time
+	// Tool names the tool that performed the check (item C3). It is recorded
+	// explicitly rather than inferred from Ref: Ref is the identity of the
+	// toucher (today a tool key, tomorrow an action id or a finding id), and
+	// "with what tool" has to stay answerable when that identity changes. A
+	// finding anchor leaves it empty unless the finding named its tool.
+	Tool string `planner:"quarantined"`
+	At   time.Time
 }
 
 // AddCoverage records a coverage anchor, deduplicated by
 // (AssetRef, Kind, Ref, Direction) so re-touching an asset does not inflate the
-// record. It returns true if the anchor was new.
+// record. It returns true if the anchor was new. Tool is attributive and is NOT
+// part of the key: the same tool key is Ref today, and keying on both would
+// double every row the day Ref becomes an action id.
 func (s *State) AddCoverage(c CoverageAnchor) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

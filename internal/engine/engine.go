@@ -842,7 +842,7 @@ func (e *Engine) commit(ad *admitted) (bool, error) {
 	// coverage view (Covered / UncoveredDirections) reflects actions, not just
 	// findings. Direction is left empty — asset-level coverage; per-direction
 	// classification follows once the planner tags actions with a technique.
-	e.state.AddCoverage(state.CoverageAnchor{AssetRef: a.Target, Kind: state.CoverageAction, Ref: a.Tool})
+	e.state.AddCoverage(state.CoverageAnchor{AssetRef: a.Target, Kind: state.CoverageAction, Ref: a.Tool, Tool: a.Tool})
 	if ad.err != nil {
 		fmt.Fprintf(e.out, "  ERROR %-12s %-22s — %v\n", a.Tool, a.Target, ad.err)
 	}

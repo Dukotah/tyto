@@ -299,6 +299,17 @@ def finding_text(f):
 # ---------------------------------------------------------------- pure scoring
 # Everything below is pure: no subprocess, no files. test_bench.py exercises it.
 
+def inferred_claim(f):
+    """True when the report itself grades this finding as not directly observed.
+
+    Provenance is the source of truth (item C6): internal/state derives the
+    grade from the origin action recorded on the fact, internal/report prints
+    it, and the benchmark reads it. An absent grade is not a verdict.
+    """
+    conf = str(f.get("confidence") or "").strip().lower()
+    return conf in ("inferred", "unattributed")
+
+
 def class_tier(c):
     """A class with no explicit tier is frozen. Fail safe, not open."""
     t = (c.get("tier") or "regression").strip().lower()
@@ -324,11 +335,22 @@ def score_classes(classes, findings):
     there rather than failing every class — which is why exchanges_archived is
     reported alongside the score: a 15/15 with 0 exchanges is not the same
     claim as a 15/15 with 500.
+
+    NO-FALSE-POSITIVE, FROM PROVENANCE (C6): a finding now carries the
+    confidence grade DERIVED from its recorded origin — observed (a tool saw
+    it), inferred (a candidate, or a fact implied rather than seen), or
+    unattributed. A finding the report itself grades `inferred` has not earned
+    validated credit however loudly it claims it, so the benchmark refuses to
+    pay for one. The rule is read from the report, not reimplemented here.
+
+    A finding with NO grade (an older tyto) is treated as making no claim
+    either way, exactly as `unproven` is on a --no-archive run: skipping an
+    instrument must not read as a capability loss.
     """
     texts = []
     for f in findings:
         claimed = bool(f.get("validated"))
-        proven = claimed and not bool(f.get("unproven"))
+        proven = claimed and not bool(f.get("unproven")) and not inferred_claim(f)
         texts.append((finding_text(f), claimed, proven))
     results, matched = [], set()
     for c in classes:
@@ -352,6 +374,47 @@ def score_classes(classes, findings):
                         # single-host classes carry None and never affect depth.
                         "stage": c.get("stage"), "host": c.get("host")})
     return results, matched
+
+
+def coverage_from_ledger(*reports):
+    """Coverage, read from the persisted COVERAGE LEDGER (item C3).
+
+    The ledger is a fact: every check an action performed is recorded against
+    the asset it checked, with the tool and the time, and it round-trips through
+    the engagement store. internal/report projects it into `coverage` in the
+    JSON report, and this reads THAT. Nothing here parses tyto's stdout, and
+    nothing here recomputes coverage from the finding list — a finding is a
+    result, not evidence that a surface was examined, and counting findings as
+    coverage is exactly how "we never tested that param" became unanswerable.
+
+    A report with no `coverage` key (an older tyto, or a run that recorded no
+    checks) yields measured=False rather than a zero, because "not recorded" and
+    "nothing covered" are different claims.
+    """
+    blocks = [r.get("coverage") for r in reports if isinstance(r.get("coverage"), dict)]
+    if not blocks:
+        return {"measured": False,
+                "reason": "the report carried no coverage ledger (item C3)"}
+    total = sum(int(b.get("graph_assets", 0)) for b in blocks)
+    checked = sum(int(b.get("checked", 0)) for b in blocks)
+    untested = sum(int(b.get("untested", 0)) for b in blocks)
+    never = []
+    for b in blocks:
+        for n in (b.get("never_tested") or []):
+            never.append(f"{n.get('kind','?')} {n.get('value','?')}")
+    return {
+        "measured": True,
+        "source": "report.coverage (state coverage ledger, C3)",
+        "assets": total,
+        "checked": checked,
+        "untested": untested,
+        "checked_pct": round(100 * checked / total, 1) if total else None,
+        "anchors": sum(int(b.get("anchors", 0)) for b in blocks),
+        "tools": max([int(b.get("tools", 0)) for b in blocks] or [0]),
+        "checked_refs": sum(int(b.get("checked_refs", 0)) for b in blocks),
+        # The sample is capped only in what it PRINTS; the count is exact.
+        "never_tested": never,
+    }
 
 
 def tier_summary(results, tier):
@@ -646,12 +709,32 @@ def print_report(sc):
                   f"{r.get('status', '')}  |  frontier {fmt(f['value'], f['max'])} "
                   f"{f.get('status', '')}")
 
+    cv = sc.get("coverage") or {}
+    if cv.get("measured"):
+        print("\nCOVERAGE (C3 ledger — what was examined, not what was found)")
+        print(f"  surface     : {cv['checked']}/{cv['assets']} known asset(s) checked"
+              f"  ({cv['checked_pct']}%)  by {cv['tools']} tool(s), "
+              f"{cv['anchors']} recorded check(s)")
+        if cv["never_tested"]:
+            sample = ", ".join(cv["never_tested"][:5])
+            more = f" (+{len(cv['never_tested']) - 5} more)" if len(cv["never_tested"]) > 5 else ""
+            print(f"  never tested: {cv['untested']} — {sample}{more}")
+        else:
+            print("  never tested: none")
+    elif cv:
+        print(f"\nCOVERAGE     : not measured — {cv.get('reason')}")
+
     pf = sc.get("proof")
     if pf:
         print("\nPROOF (E3)")
         total_claims = pf["proven_findings"] + pf["unproven_findings"]
         print(f"  exchanges   : {pf['exchanges_archived']} archived; "
               f"{pf['proven_findings']} of {total_claims} validated findings cite one")
+        print(f"  confidence  : {pf.get('observed_findings', 0)} observed, "
+              f"{pf.get('inferred_findings', 0)} inferred, "
+              f"{pf.get('unattributed_findings', 0)} unattributed"
+              + (f"  — {pf['inferred_claims']} validated claim(s) graded inferred, credit withheld"
+                 if pf.get("inferred_claims") else ""))
         print(f"  artefacts   : {pf['artifacts']} content-addressed "
               f"({pf['artifact_bytes']} bytes); {pf['manifests_checked']} manifest(s) "
               f"{'VERIFIED' if pf['manifests_checked'] and not pf['manifests_failed'] else 'checked'}")
@@ -775,10 +858,12 @@ def main():
     chain = None
     multi_findings, multi_results, multi_matched = [], [], set()
     if multi:
-        mdata = one_run(MULTI_LAB, MULTI_ENG, MULTI_PORTS, "multihost")
+        mdata = one_run(MULTI_LAB, MULTI_ENG, MULTI_PORTS, "multihost")  # noqa: F841 — read by coverage_from_ledger
         multi_findings = mdata.get("findings", [])
         multi_results, multi_matched = score_classes(multi["classes"], multi_findings)
     duration = round(time.time() - started, 1)
+
+    coverage = coverage_from_ledger(*([data, mdata] if multi else [data]))
 
     all_results = results + multi_results
     reg = tier_summary(all_results, "regression")
@@ -840,6 +925,10 @@ def main():
                           "127.0.0.2:8082,127.0.0.3:8083" if multi else "")),
         },
         "tiers": {"regression": reg, "frontier": fro},
+        # Coverage, read from the ledger (C3) — reported, not gated. It is a
+        # measure of what was EXAMINED, which is a different axis from what was
+        # found, and floors on it would reward breadth-for-its-own-sake.
+        "coverage": coverage,
         "chain": chain,
         "multihost": ({
             "lab": MULTI_LAB.name,
@@ -871,6 +960,15 @@ def main():
         # withheld for citing no exchange.
         "proof": {
             "exchanges_archived": archived,
+            # Confidence split, read from the report's provenance-derived
+            # grades (C6). Reported next to the proof numbers because
+            # "validated" and "observed" are two different claims and a
+            # reader is entitled to both.
+            "observed_findings": int(data.get("totals", {}).get("observed", 0)),
+            "inferred_findings": int(data.get("totals", {}).get("inferred", 0)),
+            "unattributed_findings": int(data.get("totals", {}).get("unattributed", 0)),
+            "inferred_claims": sum(1 for f in findings
+                                   if f.get("validated") and inferred_claim(f)),
             "proven_findings": int(data.get("totals", {}).get("proven", 0)),
             "unproven_findings": int(data.get("totals", {}).get("unproven", 0)),
             "unproven_classes": [r["id"] for r in all_results if r["unproven_claim"]],

@@ -86,6 +86,69 @@ class TestScoring(unittest.TestCase):
         self.assertIsNone(fro["coverage_pct"])
 
 
+class TestCoverageFromLedger(unittest.TestCase):
+    """Coverage must come from the persisted ledger, never from stdout and never
+    from the finding list (item C3)."""
+
+    def test_absent_ledger_is_unmeasured_not_zero(self):
+        cov = bench.coverage_from_ledger({"findings": [{"title": "x"}]})
+        self.assertFalse(cov["measured"])
+        self.assertNotIn("checked", cov)
+
+    def test_reads_the_ledger_block(self):
+        cov = bench.coverage_from_ledger({"coverage": {
+            "graph_assets": 10, "checked": 7, "untested": 3, "anchors": 21,
+            "tools": 5, "checked_refs": 8,
+            "never_tested": [{"kind": "param", "value": "id"}]}})
+        self.assertTrue(cov["measured"])
+        self.assertEqual((cov["assets"], cov["checked"], cov["untested"]), (10, 7, 3))
+        self.assertEqual(cov["checked_pct"], 70.0)
+        self.assertEqual(cov["never_tested"], ["param id"])
+
+    def test_sums_across_labs(self):
+        one = {"coverage": {"graph_assets": 4, "checked": 2, "untested": 2, "anchors": 3,
+                            "tools": 2, "checked_refs": 2, "never_tested": []}}
+        two = {"coverage": {"graph_assets": 6, "checked": 6, "untested": 0, "anchors": 9,
+                            "tools": 4, "checked_refs": 6, "never_tested": []}}
+        cov = bench.coverage_from_ledger(one, two)
+        self.assertEqual((cov["assets"], cov["checked"], cov["anchors"]), (10, 8, 12))
+
+    def test_no_assets_does_not_divide_by_zero(self):
+        cov = bench.coverage_from_ledger({"coverage": {"anchors": 1}})
+        self.assertIsNone(cov["checked_pct"])
+
+
+class TestProvenanceRule(unittest.TestCase):
+    """The no-false-positive rule reads the report's provenance-derived
+    confidence grade; it does not reimplement it (item C6)."""
+
+    CLASSES = [{"id": "sqli", "name": "sqli", "severity": "high",
+                "tier": "regression", "match": ["sql injection"]}]
+
+    def test_an_inferred_validated_claim_earns_no_credit(self):
+        res, _ = bench.score_classes(self.CLASSES, [
+            {"title": "SQL injection", "validated": True, "confidence": "inferred"}])
+        self.assertTrue(res[0]["found"])
+        self.assertFalse(res[0]["validated"])
+        self.assertTrue(res[0]["unproven_claim"])
+
+    def test_an_observed_validated_claim_earns_credit(self):
+        res, _ = bench.score_classes(self.CLASSES, [
+            {"title": "SQL injection", "validated": True, "confidence": "observed"}])
+        self.assertTrue(res[0]["validated"])
+
+    def test_an_absent_grade_is_not_a_verdict(self):
+        res, _ = bench.score_classes(self.CLASSES, [
+            {"title": "SQL injection", "validated": True}])
+        self.assertTrue(res[0]["validated"],
+                        "a report with no confidence grades must not lose credit")
+
+    def test_unattributed_is_also_withheld(self):
+        self.assertTrue(bench.inferred_claim({"confidence": "unattributed"}))
+        self.assertFalse(bench.inferred_claim({"confidence": "OBSERVED"}))
+        self.assertFalse(bench.inferred_claim({}))
+
+
 class TestChainDepth(unittest.TestCase):
     """Item I4: depth is capability tiers crossed, in order, and PROVEN."""
 
