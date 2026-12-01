@@ -140,13 +140,13 @@ type Totals struct {
 
 // FindingView is the report-facing projection of a finding.
 type FindingView struct {
-	Severity    string  `json:"severity"`
-	Title       string  `json:"title"`
-	Target      string  `json:"target"`
-	Tool        string  `json:"tool"`
-	Validated   bool    `json:"validated"`
-	CVSS        float64 `json:"cvss,omitempty"`
-	CVSSVector  string  `json:"cvss_vector,omitempty"`
+	Severity   string  `json:"severity"`
+	Title      string  `json:"title"`
+	Target     string  `json:"target"`
+	Tool       string  `json:"tool"`
+	Validated  bool    `json:"validated"`
+	CVSS       float64 `json:"cvss,omitempty"`
+	CVSSVector string  `json:"cvss_vector,omitempty"`
 	// CVSSSeverity is the band the VECTOR scores, which can differ from
 	// Severity above (what the producing tool declared). Both are printed: a
 	// client is entitled to see where the metrics and the operator's judgement
@@ -160,12 +160,12 @@ type FindingView struct {
 	CVSSDerived bool   `json:"cvss_derived,omitempty"`
 	// CVSSNote justifies the metric choices, plus any engagement-context
 	// adjustment that was applied.
-	CVSSNote string `json:"cvss_note,omitempty"`
-	Description string  `json:"description,omitempty"`
-	Repro       string  `json:"repro,omitempty"`
-	Impact      string  `json:"impact,omitempty"`
-	Evidence    string  `json:"evidence,omitempty"`
-	Remediation string  `json:"remediation,omitempty"`
+	CVSSNote    string `json:"cvss_note,omitempty"`
+	Description string `json:"description,omitempty"`
+	Repro       string `json:"repro,omitempty"`
+	Impact      string `json:"impact,omitempty"`
+	Evidence    string `json:"evidence,omitempty"`
+	Remediation string `json:"remediation,omitempty"`
 	// EvidenceRecords are the captured HTTP request/response pairs proving this
 	// finding, attached by finding ID from an evidence.Store. Empty (and omitted
 	// from JSON) when no store was supplied or the finding has no captured
