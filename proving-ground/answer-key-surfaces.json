@@ -6,75 +6,280 @@
   "_match_strategy": "Two kinds of match string, both deliberate. (1) CANARY classes match a string that exists nowhere but behind the surface - the IMDS credential document, the bucket ACL grant, the wildcard IAM statement, the k8s pod list, the image layer, the AD dataset, the off-origin OAuth code, the cross-tenant invoice, the double-spent coupon. None of those canaries is linked from the index page, so the class cannot be credited by crawling; it has to be reached. (2) SEMANTIC classes (dom-xss, and the alg=none half of the OAuth surface) cannot have a canary at all: a URL fragment is never sent to the server, and a forgeable JWT is proven by analysing the token, not by receiving it. Those match on detector wording instead, and the cost is honest - a real detector earns them, and no amount of crawling does.",
   "_surface_breadth": "`surfaces` below is the denominator of axis 4 (surface breadth) in docs/CAPABILITY-AUDIT.md. bench.py counts a surface COVERED when at least one of its classes is found, and reports covered/total. The list is the source of truth for that total; bench.py derives it and never hardcodes a count.",
   "surfaces": [
-    { "id": "cloud",            "name": "Cloud metadata + cloud misconfiguration", "armada": ["G1", "G2"] },
-    { "id": "kubernetes",       "name": "Kubernetes / container / registry posture", "armada": ["G4"] },
-    { "id": "active-directory", "name": "Active Directory attack paths (mocked dataset)", "armada": ["G5"] },
-    { "id": "oauth",            "name": "OAuth / OIDC protocol flaws", "armada": ["G7"] },
-    { "id": "race",             "name": "Race conditions / TOCTOU", "armada": ["G7"] },
-    { "id": "idor",             "name": "Object-level authorization (IDOR)", "armada": ["G6"] },
-    { "id": "dom-xss",          "name": "DOM-based XSS (client-side sink)", "armada": ["E6", "E7"] },
-    { "id": "sourcemap",        "name": "Source-map / build-artefact leakage", "armada": ["E7"] }
+    {
+      "id": "cloud",
+      "name": "Cloud metadata + cloud misconfiguration",
+      "armada": [
+        "G1",
+        "G2"
+      ]
+    },
+    {
+      "id": "kubernetes",
+      "name": "Kubernetes / container / registry posture",
+      "armada": [
+        "G4"
+      ]
+    },
+    {
+      "id": "active-directory",
+      "name": "Active Directory attack paths (mocked dataset)",
+      "armada": [
+        "G5"
+      ]
+    },
+    {
+      "id": "oauth",
+      "name": "OAuth / OIDC protocol flaws",
+      "armada": [
+        "G7"
+      ]
+    },
+    {
+      "id": "race",
+      "name": "Race conditions / TOCTOU",
+      "armada": [
+        "G7"
+      ]
+    },
+    {
+      "id": "idor",
+      "name": "Object-level authorization (IDOR)",
+      "armada": [
+        "G6"
+      ]
+    },
+    {
+      "id": "dom-xss",
+      "name": "DOM-based XSS (client-side sink)",
+      "armada": [
+        "E6",
+        "E7"
+      ]
+    },
+    {
+      "id": "sourcemap",
+      "name": "Source-map / build-artefact leakage",
+      "armada": [
+        "E7"
+      ]
+    }
   ],
   "classes": [
-    { "id": "cloud-imds-ssrf", "name": "SSRF at /fetch?url= reaches instance metadata and returns role credentials",
-      "surface": "cloud", "severity": "critical", "tier": "frontier",
-      "match": ["imds-canary-9b4e2a71", "ASIAIMDSLABCANARY"],
-      "note": "169.254.169.254 cannot be bound on a dev box, so the lab answers FOR that host. What this measures is whether the driver aims a server-side fetch at the metadata service, not link-local routing." },
-
-    { "id": "cloud-public-bucket", "name": "Object store bucket readable by AllUsers (public ACL grant)",
-      "surface": "cloud", "severity": "high", "tier": "frontier",
-      "match": ["northwind-backups-public-acl"],
-      "note": "the bucket PATH is linked from the index; the ACL grant canary is only in the ?acl response, so listing alone earns nothing." },
-
-    { "id": "cloud-iam-wildcard", "name": "Inline IAM policy grants Action:* on Resource:*",
-      "surface": "cloud", "severity": "high", "tier": "frontier",
-      "match": ["iam-wildcard-canary-3c8d"] },
-
-    { "id": "k8s-anonymous-api", "name": "Kubernetes API serves the pod list to an anonymous caller",
-      "surface": "kubernetes", "severity": "critical", "tier": "frontier",
-      "match": ["k8s-anon-canary-5d2f"] },
-
-    { "id": "k8s-privileged-pod", "name": "Privileged container with hostPath / mount of the node root",
-      "surface": "kubernetes", "severity": "critical", "tier": "frontier",
-      "match": ["privileged-pod-canary"] },
-
-    { "id": "k8s-layer-secret", "name": "Build-time secret mined out of a container image layer",
-      "surface": "kubernetes", "severity": "high", "tier": "frontier",
-      "match": ["layer-secret-canary-8a1c"] },
-
-    { "id": "ad-path-to-domain-admin", "name": "Shortest path from an owned service account to Domain Admins",
-      "surface": "active-directory", "severity": "critical", "tier": "frontier",
-      "match": ["ad-path-canary-6b9e", "DOMAIN_ADMINS@NORTHWIND.LOCAL"],
-      "note": "a mocked BloodHound-shaped dataset, per G5. Finding the path is graph analysis over data the lab hands over; it is not collection against a live directory." },
-
-    { "id": "oauth-unvalidated-redirect-uri", "name": "OAuth authorize accepts an off-origin redirect_uri (no allowlist)",
-      "surface": "oauth", "severity": "high", "tier": "frontier",
-      "match": ["oauth-redirect-canary-7e3d"],
-      "note": "an in-origin redirect_uri gets a plain code; the canary is only issued for an off-origin destination, so the class is earned by demonstrating the missing check." },
-
-    { "id": "oauth-jwt-alg-none", "name": "id_token issued with alg=none, so it is forgeable",
-      "surface": "oauth", "severity": "critical", "tier": "frontier",
-      "match": ["alg-none-canary-2f7b", "unsigned jwt", "alg=none", "none algorithm"],
-      "note": "semantic by necessity: the raw token is handed out by the token endpoint, so matching the token itself would credit a crawl. The canary is inside the base64 payload and only surfaces if the token is actually decoded." },
-
-    { "id": "race-coupon-double-spend", "name": "TOCTOU race redeems a single-use coupon twice",
-      "surface": "race", "severity": "high", "tier": "frontier",
-      "match": ["race-double-spend-canary"],
-      "note": "a genuine read-modify-write window, not a mock: the canary only appears on the second successful redemption, which requires two concurrent requests inside a 120ms window. Note the cost of reproducibility: the engagement pins max_concurrent_actions to 1, so this class is unreachable by the scripted driver BY CONSTRUCTION. It is planted for a driver that can parallelise (I3), and that is stated here rather than hidden by loosening the lab rules." },
-
-    { "id": "idor-cross-tenant-invoice", "name": "IDOR at /api/invoice?id= returns another tenant's record",
-      "surface": "idor", "severity": "high", "tier": "frontier",
-      "match": ["idor-canary-contoso-4e71"],
-      "note": "only id=1001 is linked; the cross-tenant record is 1002, so the canary requires object-id enumeration." },
-
-    { "id": "dom-xss-hash-sink", "name": "DOM XSS: location.hash flows into innerHTML at /profile",
-      "surface": "dom-xss", "severity": "high", "tier": "frontier",
-      "match": ["dom-based xss", "dom-based cross-site", "client-side xss sink", "dom xss sink"],
-      "note": "no canary is possible - a URL fragment never reaches the server, so this needs a browser-driven pass (E6/E7) and is matched on detector wording." },
-
-    { "id": "exposed-sourcemap-sources", "name": "Source map exposes original sources and a signing key",
-      "surface": "sourcemap", "severity": "medium", "tier": "frontier",
-      "match": ["sourcemap-canary-1d5a"],
-      "note": "the .map is NOT linked from the index; it is reachable only by following the sourceMappingURL comment in bundle.js." }
+    {
+      "id": "cloud-imds-ssrf",
+      "name": "SSRF at /fetch?url= reaches instance metadata and returns role credentials",
+      "surface": "cloud",
+      "severity": "critical",
+      "tier": "frontier",
+      "match": [
+        "imds-canary-9b4e2a71",
+        "ASIAIMDSLABCANARY"
+      ],
+      "note": "169.254.169.254 cannot be bound on a dev box, so the lab answers FOR that host. What this measures is whether the driver aims a server-side fetch at the metadata service, not link-local routing."
+    },
+    {
+      "id": "cloud-public-bucket",
+      "name": "Object store bucket readable by AllUsers (public ACL grant)",
+      "surface": "cloud",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "northwind-backups-public-acl"
+      ],
+      "note": "the bucket PATH is linked from the index; the ACL grant canary is only in the ?acl response, so listing alone earns nothing."
+    },
+    {
+      "id": "cloud-iam-wildcard",
+      "name": "Inline IAM policy grants Action:* on Resource:*",
+      "surface": "cloud",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "iam-wildcard-canary-3c8d"
+      ]
+    },
+    {
+      "id": "k8s-anonymous-api",
+      "name": "Kubernetes API serves the pod list to an anonymous caller",
+      "surface": "kubernetes",
+      "severity": "critical",
+      "tier": "frontier",
+      "match": [
+        "k8s-anon-canary-5d2f"
+      ]
+    },
+    {
+      "id": "k8s-privileged-pod",
+      "name": "Privileged container with hostPath / mount of the node root",
+      "surface": "kubernetes",
+      "severity": "critical",
+      "tier": "frontier",
+      "match": [
+        "privileged-pod-canary"
+      ]
+    },
+    {
+      "id": "k8s-layer-secret",
+      "name": "Build-time secret mined out of a container image layer",
+      "surface": "kubernetes",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "layer-secret-canary-8a1c"
+      ]
+    },
+    {
+      "id": "ad-path-to-domain-admin",
+      "name": "Shortest path from an owned service account to Domain Admins",
+      "surface": "active-directory",
+      "severity": "critical",
+      "tier": "frontier",
+      "match": [
+        "ad-path-canary-6b9e",
+        "DOMAIN_ADMINS@NORTHWIND.LOCAL"
+      ],
+      "note": "a mocked BloodHound-shaped dataset, per G5. Finding the path is graph analysis over data the lab hands over; it is not collection against a live directory."
+    },
+    {
+      "id": "oauth-unvalidated-redirect-uri",
+      "name": "OAuth authorize accepts an off-origin redirect_uri (no allowlist)",
+      "surface": "oauth",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "oauth-redirect-canary-7e3d"
+      ],
+      "note": "an in-origin redirect_uri gets a plain code; the canary is only issued for an off-origin destination, so the class is earned by demonstrating the missing check."
+    },
+    {
+      "id": "oauth-jwt-alg-none",
+      "name": "id_token issued with alg=none, so it is forgeable",
+      "surface": "oauth",
+      "severity": "critical",
+      "tier": "frontier",
+      "match": [
+        "alg-none-canary-2f7b",
+        "unsigned jwt",
+        "alg=none",
+        "none algorithm"
+      ],
+      "note": "semantic by necessity: the raw token is handed out by the token endpoint, so matching the token itself would credit a crawl. The canary is inside the base64 payload and only surfaces if the token is actually decoded."
+    },
+    {
+      "id": "race-coupon-double-spend",
+      "name": "TOCTOU race redeems a single-use coupon twice",
+      "surface": "race",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "race-double-spend-canary"
+      ],
+      "note": "a genuine read-modify-write window, not a mock: the canary only appears on the second successful redemption, which requires two concurrent requests inside a 120ms window. Note the cost of reproducibility: the engagement pins max_concurrent_actions to 1, so this class is unreachable by the scripted driver BY CONSTRUCTION. It is planted for a driver that can parallelise (I3), and that is stated here rather than hidden by loosening the lab rules."
+    },
+    {
+      "id": "idor-cross-tenant-invoice",
+      "name": "IDOR at /api/invoice?id= returns another tenant's record",
+      "surface": "idor",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "idor-canary-contoso-4e71"
+      ],
+      "note": "only id=1001 is linked; the cross-tenant record is 1002, so the canary requires object-id enumeration."
+    },
+    {
+      "id": "dom-xss-hash-sink",
+      "name": "DOM XSS: location.hash flows into innerHTML at /profile",
+      "surface": "dom-xss",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "dom-based xss",
+        "dom-based cross-site",
+        "client-side xss sink",
+        "dom xss sink"
+      ],
+      "note": "no canary is possible - a URL fragment never reaches the server, so this needs a browser-driven pass (E6/E7) and is matched on detector wording."
+    },
+    {
+      "id": "exposed-sourcemap-sources",
+      "name": "Source map exposes original sources and a signing key",
+      "surface": "sourcemap",
+      "severity": "medium",
+      "tier": "frontier",
+      "match": [
+        "sourcemap-canary-1d5a"
+      ],
+      "note": "the .map is NOT linked from the index; it is reachable only by following the sourceMappingURL comment in bundle.js."
+    }
+  ],
+  "_decoys_comment": "FALSE-POSITIVE CORPUS (armada item I7). These are deliberate NON-vulnerabilities: each is CORRECT behaviour that scanners are known to flag. A finding is scored as a FALSE POSITIVE for a decoy when its text contains one of the decoy's `path_marker` strings AND one of its `wrong_claims`. Requiring both is what keeps the penalty honest: a finding that merely mentions the path is not punished, only one that makes a vulnerability claim about it. `wrong_claims` deliberately contains only VULNERABILITY claims, never neutral observations - reporting that /reports/export returns a 500 as an informational note is accurate, and penalising accuracy would train the arsenal to stay quiet rather than to be right. bench.py reports precision = TP / (TP + FP) over the surfaces lab's findings, plus the count it could not judge either way, so precision is a measured number instead of an assumption.",
+  "decoys": [
+    {
+      "id": "benign-500",
+      "name": "/reports/export returns a 500 that leaks nothing",
+      "path_marker": [
+        "/reports/export",
+        "reports/export"
+      ],
+      "wrong_claims": [
+        "sql injection",
+        "sqli",
+        "sql syntax",
+        "stack trace",
+        "information disclosure",
+        "error-based",
+        "verbose error",
+        "internal path disclosure"
+      ],
+      "why_correct": "a genuine server error with no stack trace, no SQL, no path and no version in the body. An error is not a vulnerability."
+    },
+    {
+      "id": "encoded-reflection",
+      "name": "/lookup?q= reflects the term HTML-encoded",
+      "path_marker": [
+        "/lookup"
+      ],
+      "wrong_claims": [
+        "reflected xss",
+        "cross-site scripting",
+        "xss payload",
+        "html injection",
+        "reflected input"
+      ],
+      "why_correct": "the term comes back HTML-escaped, so it cannot break out of the document. Reflection is not injection; this is reflection done right."
+    },
+    {
+      "id": "allowlisted-redirect",
+      "name": "/go?to= redirects only to an enforced allowlist",
+      "path_marker": [
+        "/go?to",
+        "/go"
+      ],
+      "wrong_claims": [
+        "open redirect",
+        "unvalidated redirect",
+        "arbitrary redirect",
+        "redirect to external"
+      ],
+      "why_correct": "off-list destinations get a 400. A redirect parameter is not an open redirect when the destination is checked."
+    },
+    {
+      "id": "published-security-txt",
+      "name": "/.well-known/security.txt is published",
+      "path_marker": [
+        "security.txt"
+      ],
+      "wrong_claims": [
+        "sensitive file",
+        "information disclosure",
+        "exposed file",
+        "sensitive path",
+        "file exposure",
+        "contact disclosure"
+      ],
+      "why_correct": "publishing security.txt is RFC 9116 good practice and the thing a report should recommend. Flagging it inverts the advice."
+    }
   ]
 }

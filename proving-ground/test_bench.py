@@ -707,5 +707,145 @@ class TestDriverColumns(unittest.TestCase):
         self.assertNotIn("value", ax, "a single number would hide the spread")
 
 
+
+def decoy(did, path_marker=None, wrong_claims=None):
+    return {"id": did, "name": did,
+            "path_marker": path_marker or [f"/{did}"],
+            "wrong_claims": wrong_claims or ["sql injection"],
+            "why_correct": "test fixture"}
+
+
+class TestDecoys(unittest.TestCase):
+    """The false-positive corpus (item I7)."""
+
+    def test_both_a_path_and_a_claim_are_required(self):
+        """Punishing a path mention alone would make the arsenal afraid to name a
+        URL; punishing a claim alone would punish a real finding elsewhere."""
+        d = [decoy("reports", ["/reports/export"], ["sql injection"])]
+        path_only = [finding("GET /reports/export returned 500")]
+        claim_only = [finding("sql injection at /item?id=")]
+        both = [finding("sql injection at /reports/export")]
+        self.assertEqual(bench.score_decoys(d, path_only)[0][0]["claims"], 0)
+        self.assertEqual(bench.score_decoys(d, claim_only)[0][0]["claims"], 0)
+        self.assertEqual(bench.score_decoys(d, both)[0][0]["claims"], 1)
+
+    def test_an_untouched_decoy_is_untested_not_passed(self):
+        """A sweep that crawls nothing must not score perfect precision."""
+        d = [decoy("lookup", ["/lookup"], ["reflected xss"])]
+        rows, _ = bench.score_decoys(d, [], corpus="")
+        self.assertEqual(rows[0]["verdict"], "untested")
+        self.assertFalse(rows[0]["exercised"])
+        rows, _ = bench.score_decoys(d, [], corpus="crawled /lookup?q=1")
+        self.assertEqual(rows[0]["verdict"], "true_negative")
+        self.assertTrue(rows[0]["exercised"])
+
+    def test_precision_is_tp_over_tp_plus_fp(self):
+        d = [decoy("go", ["/go"], ["open redirect"])]
+        findings = [finding("open redirect at /go?to="),      # 0: FP
+                    finding("sql injection at /item")]        # 1: TP
+        rows, fp = bench.score_decoys(d, findings, corpus="/go")
+        pr = bench.precision([], rows, fp, {0, 1}, len(findings))
+        self.assertEqual((pr["true_positives"], pr["false_positives"]), (1, 1))
+        self.assertEqual(pr["precision"], 0.5)
+
+    def test_a_finding_that_is_both_counts_as_a_false_positive(self):
+        """A correct claim bundled with a wrong one is still a wrong one in the
+        report a client reads."""
+        d = [decoy("go", ["/go"], ["open redirect"])]
+        findings = [finding("open redirect at /go?to= and sql injection")]
+        rows, fp = bench.score_decoys(d, findings, corpus="/go")
+        pr = bench.precision([], rows, fp, {0}, 1)
+        self.assertEqual((pr["true_positives"], pr["false_positives"]), (0, 1))
+        self.assertEqual(pr["precision"], 0.0)
+
+    def test_unjudged_findings_are_reported_not_hidden(self):
+        pr = bench.precision([], [], set(), {0}, 30)
+        self.assertEqual(pr["unjudged_findings"], 29)
+        self.assertIn("unjudged", pr["note"])
+
+    def test_precision_is_none_rather_than_a_fake_100_when_nothing_is_judgeable(self):
+        pr = bench.precision([], [], set(), set(), 12)
+        self.assertIsNone(pr["precision"])
+
+
+class TestCeilings(unittest.TestCase):
+    """Ceiling metrics (item I7): lower is better, so the gate rule inverts."""
+
+    def test_floors_and_ceilings_are_separate_tables(self):
+        self.assertFalse(set(bench.GATE_METRICS) & set(bench.CEILING_METRICS),
+                         "one metric under both rules would be gated two ways")
+        self.assertIn("false_positives", bench.CEILING_METRICS)
+
+    def test_rising_above_a_ceiling_is_a_regression(self):
+        status, regs = bench.check_gate([], {"false_positives": 3}, {}, True,
+                                        {"false_positives": 1})
+        self.assertEqual(status, "regression")
+        self.assertEqual(regs[0]["kind"], "above_ceiling")
+
+    def test_at_or_below_a_ceiling_passes(self):
+        for cur in (0, 1):
+            status, regs = bench.check_gate([], {"false_positives": cur}, {}, True,
+                                            {"false_positives": 1})
+            self.assertEqual((status, regs), ("pass", []))
+
+    def test_an_unmeasured_ceiling_metric_is_skipped_not_failed(self):
+        status, regs = bench.check_gate([], {}, {}, True, {"false_positives": 0})
+        self.assertEqual((status, regs), ("pass", []))
+
+    def test_ceilings_only_ever_lower(self):
+        base = {"ceilings": {"scripted": {"false_positives": 2}}}
+        self.assertEqual(bench.lower_ceilings(base, "scripted",
+                                              {"false_positives": 5}), {})
+        self.assertEqual(base["ceilings"]["scripted"]["false_positives"], 2,
+                         "a noisier run must not ratchet the budget upwards")
+        lowered = bench.lower_ceilings(base, "scripted", {"false_positives": 0})
+        self.assertEqual(lowered["false_positives"], (2, 0))
+
+    def test_a_retired_ceiling_metric_is_pruned_not_left_as_a_trap(self):
+        base = {"ceilings": {"scripted": {"gone_metric": 7}}}
+        bench.lower_ceilings(base, "scripted", {})
+        self.assertNotIn("gone_metric", base["ceilings"]["scripted"])
+
+
+class TestRealDecoyCorpus(unittest.TestCase):
+    def setUp(self):
+        self.key = json.loads((ROOT / "answer-key-surfaces.json").read_text(
+            encoding="utf-8"))
+
+    def test_the_corpus_plants_what_i7_asks_for(self):
+        ids = {d["id"] for d in self.key["decoys"]}
+        for want in ("benign-500", "encoded-reflection", "allowlisted-redirect"):
+            self.assertIn(want, ids, "I7 names this decoy explicitly")
+
+    def test_no_decoy_shares_an_id_with_a_planted_class(self):
+        classes = {c["id"] for c in self.key["classes"]}
+        self.assertFalse(classes & {d["id"] for d in self.key["decoys"]})
+
+    def test_every_decoy_has_both_halves_and_says_why_it_is_correct(self):
+        for d in self.key["decoys"]:
+            self.assertTrue(d["path_marker"], f"{d['id']}: no path marker")
+            self.assertTrue(d["wrong_claims"], f"{d['id']}: no wrong claims")
+            self.assertTrue(d.get("why_correct"),
+                            f"{d['id']}: a decoy must justify itself, or the next "
+                            "reader cannot tell it from an unfixed bug")
+
+    def test_wrong_claims_are_vulnerability_claims_not_neutral_observations(self):
+        """Penalising an accurate INFO note would train the arsenal to go quiet
+        rather than to be right."""
+        neutral = {"http 500", "status 500", "internal server error", "redirect",
+                   "200 ok", "found", "reachable", "responded"}
+        for d in self.key["decoys"]:
+            for c in d["wrong_claims"]:
+                self.assertNotIn(c.lower(), neutral,
+                                 f"{d['id']}: {c!r} is an observation, not a claim")
+
+    def test_every_decoy_is_actually_served_by_the_lab(self):
+        lab = (ROOT / "lab-surfaces.py").read_text(encoding="utf-8")
+        for d in self.key["decoys"]:
+            self.assertTrue(any(m.split("?")[0] in lab for m in d["path_marker"]),
+                            f"{d['id']}: no endpoint in the lab serves it, so the "
+                            "decoy is untestable by construction")
+
+
 if __name__ == "__main__":
     unittest.main()

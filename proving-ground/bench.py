@@ -130,6 +130,14 @@ GATE_METRICS = {
     "surface_breadth": "surface breadth (distinct surfaces covered)",
 }
 
+# CEILING metrics (item I7): metrics where LOWER is better, so the gate rule is
+# inverted - a value ABOVE its recorded ceiling is the regression. Kept in a separate
+# table from GATE_METRICS precisely so the two rules can never be confused, which is
+# how a "floor" on a false-positive count would have silently rewarded noise.
+CEILING_METRICS = {
+    "false_positives": "false-positive findings (planted decoys claimed as vulns)",
+}
+
 # The six axes of docs/CAPABILITY-AUDIT.md. Axes with no instrument yet are
 # reported as measured=false WITH a reason, so "unmeasured" can't be mistaken for
 # "fine". The armada items that would make them measurable are named.
@@ -488,6 +496,80 @@ def surface_coverage(surfaces, results):
     }
 
 
+def score_decoys(decoys, findings, corpus=""):
+    """FALSE-POSITIVE CORPUS (item I7). Which findings claimed a planted decoy?
+
+    A finding is a false positive for a decoy only when its text contains BOTH a
+    path marker AND a vulnerability claim. Requiring both is the whole honesty of
+    the metric: a finding that merely mentions /reports/export is not punished, only
+    one that calls it SQL injection. Neutral observations are never in wrong_claims,
+    because penalising an accurate INFO note would train the arsenal to go quiet
+    instead of to be right.
+
+    `corpus` is the whole run report as text, and it decides whether each decoy was
+    EXERCISED at all. This matters more than the headline: a decoy the run never
+    touched cannot be a true negative, and counting it as one would let a sweep that
+    crawls nothing report perfect precision. An unexercised decoy is reported as
+    untested, not as passed.
+    """
+    low = (corpus or "").lower()
+    rows, fp_idx = [], set()
+    for d in decoys:
+        hits = []
+        for i, f in enumerate(findings):
+            t = finding_text(f)
+            if any(m.lower() in t for m in d["path_marker"]) and \
+                    any(c.lower() in t for c in d["wrong_claims"]):
+                hits.append(i)
+                fp_idx.add(i)
+        exercised = any(m.lower() in low for m in d["path_marker"])
+        rows.append({"id": d["id"], "name": d["name"], "claimed": bool(hits),
+                     "claims": len(hits),
+                     "exercised": exercised or bool(hits),
+                     "verdict": ("false_positive" if hits else
+                                 "true_negative" if exercised else "untested"),
+                     "claimed_by": [str(findings[i].get("title", "")) for i in hits]})
+    return rows, fp_idx
+
+
+def precision(results, decoy_rows, fp_idx, matched_idx, total_findings):
+    """Precision over one lab's findings: TP / (TP + FP).
+
+    TP = findings credited to a real planted class. FP = findings that claimed a
+    decoy. A finding that is both is counted as a FALSE POSITIVE, never as a true
+    one: the penalty wins, because a correct claim bundled with a wrong one is still
+    a wrong one in a report a client reads.
+
+    `unjudged` is reported, not hidden. Most findings match neither a class nor a
+    decoy (recon noise, headers, banners), and pretending the corpus judges them
+    would make precision look authoritative over ground truth it does not have.
+    """
+    tp = len(set(matched_idx) - set(fp_idx))
+    fp = len(fp_idx)
+    denom = tp + fp
+    return {
+        "true_positives": tp,
+        "false_positives": fp,
+        "precision": round(tp / denom, 3) if denom else None,
+        "precision_pct": round(100 * tp / denom, 1) if denom else None,
+        "unjudged_findings": max(total_findings - tp - fp, 0),
+        "decoys": decoy_rows,
+        "decoys_total": len(decoy_rows),
+        "decoys_claimed": sum(1 for d in decoy_rows if d["claimed"]),
+        "decoys_exercised": sum(1 for d in decoy_rows if d["exercised"]),
+        "decoys_untested": [d["id"] for d in decoy_rows
+                            if d["verdict"] == "untested"],
+        "scope": "the surfaces lab only - that is where the decoys are planted",
+        "exercised_note": "a decoy the run never touched is reported as UNTESTED, "
+                          "never as a true negative: otherwise a sweep that crawls "
+                          "nothing scores perfect precision.",
+        "note": "precision is over findings the corpus can judge. unjudged_findings "
+                "are neither credited nor punished; a finding is only a false "
+                "positive when it makes a vulnerability claim about a decoy, not "
+                "when it merely mentions one.",
+    }
+
+
 def gate_values(reg, fro, depth, breadth=None):
     """The metrics the gate compares against baseline floors."""
     vals = {
@@ -506,7 +588,11 @@ def driver_floors(baseline, driver):
     return dict((baseline.get("drivers") or {}).get(driver) or {})
 
 
-def check_gate(results, values, floors, baseline_known):
+def driver_ceilings(baseline, driver):
+    return dict((baseline.get("ceilings") or {}).get(driver) or {})
+
+
+def check_gate(results, values, floors, baseline_known, ceilings=None):
     """Decide pass/fail. Two independent rules:
 
     1. FROZEN SUITE (absolute, needs no baseline): every regression-tier class must
@@ -514,6 +600,10 @@ def check_gate(results, values, floors, baseline_known):
        holds even if baseline.json is missing, stale or edited.
     2. FLOORS (per driver, per metric): no gate metric may fall below its recorded
        floor. This catches frontier rot and chain-depth loss as well.
+    3. CEILINGS (item I7, per driver): no ceiling metric may rise ABOVE its recorded
+       ceiling. Same promise, opposite direction: a false-positive count that climbs
+       is a regression even when every class is still found, because a report that
+       cries wolf costs the operator more than a missed class.
     """
     regressions = []
     for r in results:
@@ -532,6 +622,14 @@ def check_gate(results, values, floors, baseline_known):
         if cur < floor:
             regressions.append({"kind": "below_floor", "metric": metric,
                                 "detail": f"{label}: {cur} < floor {floor}"})
+    for metric, label in (ceilings or {}).items():
+        if metric not in CEILING_METRICS or metric not in values:
+            continue
+        cur, cap = values[metric], label
+        if cur > cap:
+            regressions.append({"kind": "above_ceiling", "metric": metric,
+                                "detail": f"{CEILING_METRICS[metric]}: {cur} > "
+                                          f"ceiling {cap}"})
     if regressions:
         status = "regression"
     elif not baseline_known:
@@ -801,6 +899,30 @@ def raise_floors(baseline, driver, values):
     return raised
 
 
+def lower_ceilings(baseline, driver, values):
+    """Record new low-water marks for ceiling metrics. Only ever LOWERS.
+
+    The mirror of raise_floors, and separate from it on purpose: sharing one function
+    would mean one `>` to get backwards, and getting it backwards here would ratchet
+    the false-positive budget UPWARDS every time the arsenal got noisier.
+    """
+    baseline.setdefault("schema", SCHEMA)
+    ceilings = baseline.setdefault("ceilings", {})
+    cur = ceilings.setdefault(driver, {})
+    lowered = {}
+    for stale in [k for k in cur if k not in CEILING_METRICS and k != "updated"]:
+        del cur[stale]
+    for metric in CEILING_METRICS:
+        if metric not in values:
+            continue
+        old, new = cur.get(metric), values[metric]
+        if old is None or new < old:
+            cur[metric] = new
+            lowered[metric] = (old, new)
+    cur["updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return lowered
+
+
 # ---------------------------------------------------------------------- output
 
 def fmt(value, mx):
@@ -902,6 +1024,27 @@ def print_report(sc):
                   f"{', '.join(pf['unproven_classes'])}")
         elif pf["exchanges_archived"] == 0:
             print("  UNPROVEN    : no HTTP archive in this run — the proof gate did not run")
+
+    pr = sc.get("precision")
+    if pr:
+        print(f"\nPRECISION (I7) — {pr['precision_pct']}%  "
+              f"({pr['true_positives']} true / {pr['false_positives']} false "
+              f"positive), {pr['decoys_claimed']}/{pr['decoys_total']} planted "
+              f"decoys claimed, {pr['decoys_exercised']}/{pr['decoys_total']} "
+              "actually exercised")
+        for d in pr["decoys"]:
+            mark = {"false_positive": "!", "true_negative": "x", "untested": "?"}[
+                d["verdict"]]
+            tail = (f" CLAIMED {d['claims']}x: " + "; ".join(d["claimed_by"][:2])
+                    if d["claimed"] else
+                    " correctly not reported" if d["exercised"] else
+                    " UNTESTED — the run never touched it, so this is not a pass")
+            print(f"  [{mark}] {d['id']:<24}{tail}")
+        print(f"  {pr['unjudged_findings']} finding(s) the corpus cannot judge "
+              "(neither a planted class nor a decoy) — neither credited nor punished")
+    else:
+        print("\nPRECISION — not measured (surfaces lab skipped; the decoys live "
+              "there)")
 
     dv = sc.get("drivers")
     if dv:
@@ -1010,11 +1153,21 @@ def main():
                         f"{c.get('surface')!r}, not one of {sorted(declared)}")
         except ValueError as e:
             die(f"surfaces answer key: {e}")
+        ids = {c["id"] for c in surf["classes"]}
+        for d in surf.get("decoys", []):
+            if d["id"] in ids:
+                die(f"decoy {d['id']!r} collides with a class id: a decoy is a "
+                    "NON-vulnerability and must never share an id with one")
+            if not d.get("path_marker") or not d.get("wrong_claims"):
+                die(f"decoy {d['id']!r} needs both path_marker and wrong_claims: "
+                    "a penalty on one alone would punish a finding for mentioning "
+                    "a path")
 
     baseline = {}
     if BASELINE.exists():
         baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
     floors = driver_floors(baseline, args.driver)
+    ceilings = driver_ceilings(baseline, args.driver)
     baseline_known = bool(floors)
 
     runner = resolve_runner(args.runner)
@@ -1065,7 +1218,7 @@ def main():
         multi_results, multi_matched = score_classes(multi["classes"], multi_findings)
     # The surfaces lab is likewise scored from its OWN run and report, so no
     # Northwind or multi-host finding can ever be credited to a surface class.
-    breadth = None
+    breadth = prec = None
     surf_findings, surf_results, surf_matched = [], [], set()
     if surf:
         sdata = one_run(SURF_LAB, SURF_ENG, SURF_PORTS, "surfaces")
@@ -1077,6 +1230,11 @@ def main():
             breadth = surface_coverage(surf["surfaces"], surf_results)
         except ValueError as e:
             die(f"surfaces answer key: {e}")
+        # FALSE-POSITIVE CORPUS (item I7)
+        decoy_rows, fp_idx = score_decoys(surf.get("decoys", []), surf_findings,
+                                          json.dumps(sdata))
+        prec = precision(surf_results, decoy_rows, fp_idx, surf_matched,
+                         len(surf_findings))
     duration = round(time.time() - started, 1)
 
     all_results = results + multi_results + surf_results
@@ -1087,6 +1245,8 @@ def main():
         depth, chain = chain_depth_stages(multi_results, multi.get("stages"),
                                           multi.get("stage_requires"))
     values = gate_values(reg, fro, depth, breadth)
+    if prec is not None:
+        values["false_positives"] = prec["false_positives"]
     # A metric this run did not measure gets NO value: it is skipped by the gate
     # and by the floors rather than read as a crash to 0.
     if not multi:
@@ -1100,15 +1260,19 @@ def main():
         for m in ("frontier_found", "frontier_validated"):
             values.pop(m, None)
 
-    status, regressions = check_gate(results, values, floors, baseline_known)
+    status, regressions = check_gate(results, values, floors, baseline_known,
+                                     ceilings)
 
     # Floors are raised when asked, or bootstrapped on a clean first run for a
     # driver. A failing run never writes floors.
-    raised = {}
-    if not regressions and (args.update_baseline or not baseline_known):
+    raised, lowered = {}, {}
+    if not regressions and (args.update_baseline or not baseline_known
+                            or (prec is not None and not ceilings)):
         raised = raise_floors(baseline, args.driver, values)
+        lowered = lower_ceilings(baseline, args.driver, values)
         BASELINE.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
         floors = driver_floors(baseline, args.driver)
+        ceilings = driver_ceilings(baseline, args.driver)
 
     # AUTONOMY TIER (item I2): one column per driver, so "autonomy: unmeasured"
     # has to name which driver is missing and why, instead of being a blank.
@@ -1192,6 +1356,8 @@ def main():
                       "a live directory (G5); the SPA surface (I6) is not planted "
                       "yet. Breadth here is a floor, not a ceiling.",
         } if breadth else None),
+        # FALSE-POSITIVE CORPUS (item I7): precision as a measured number.
+        "precision": prec,
         "axes": axes,
         "findings": {
             "raw": len(findings) + len(multi_findings) + len(surf_findings),
@@ -1206,9 +1372,13 @@ def main():
             "status": status,
             "regressions": regressions,
             "floors": floors,
+            "ceilings": ceilings,
             "floors_raised": {k: {"from": v[0], "to": v[1]} for k, v in raised.items()},
+            "ceilings_lowered": {k: {"from": v[0], "to": v[1]}
+                                 for k, v in lowered.items()},
             "policy": "frozen regression classes must stay found+validated; no gate "
-                      "metric may fall below its recorded floor; exit 1 if either breaks",
+                      "metric may fall below its recorded floor; no ceiling metric "
+                      "may rise above its recorded ceiling; exit 1 if any breaks",
         },
         # Proof plane (E3): exchanges archived this run, and how the report's
         # own validated set splits into proof-backed and not. A class counted

@@ -106,7 +106,7 @@ metric sourced from the capability ledger rather than the answer key.
 | `lab-multihost.py` | The frontier target (item I4). Three hosts inside **127.0.0.0/8**, internal tier behind a pivot-token boundary. |
 | `answer-key-multihost.json` | Ground truth for it: 5 frontier classes with `stage`, `host` and `stage_requires`. |
 | `lab-surfaces.py` | The breadth target (item I5). Eight mocked surfaces on **127.0.0.1:8084**: cloud/IMDS, cloud misconfig, k8s + registry, mocked AD, OAuth/OIDC, a real TOCTOU race, IDOR, DOM XSS, source maps. |
-| `answer-key-surfaces.json` | Ground truth for it: 13 frontier classes, each tagged with a `surface`, plus the `surfaces` list that is the denominator of axis 4. |
+| `answer-key-surfaces.json` | Ground truth for it: 13 frontier classes tagged with a `surface`, the `surfaces` list that is the denominator of axis 4, and the `decoys` false-positive corpus (item I7). |
 | `lab-surfaces.engagement.yaml` | Self-attested engagement scoped to `127.0.0.1:8084`. |
 | `mcp_driver.py` | The MCP driver tier (item I3). Drives an agent over `tyto mcp` under a fixed prompt / no hints / capped actions, and reports run-to-run variance. |
 | `mcp-variance.json` | Last driver-tier result. `bench.py` reads it to fill the `mcp` column of the per-driver scorecard (item I2). |
@@ -170,7 +170,8 @@ omitted — "unmeasured" must not be able to read as "fine".
 | Axis | State |
 | --- | --- |
 | 1 detection coverage | measured — per tier (frozen 15/15 · frontier 0/0) |
-| 2 proof / validation | measured — per tier. Validation means proven by direct observation (`validated=true`), not just flagged: the anti-false-positive number. |
+| 2 proof / validation | measured — per tier, plus **precision** from the false-positive corpus (item I7): 4 planted non-vulnerabilities on the surfaces lab, scored as penalties. First reading **100%** (1 true / 0 false positive, 4/4 decoys exercised). A decoy the run never touched reads *untested*, not passed. |
+| 2b anti-false-positive | Validation means proven by direct observation (`validated=true`), not just flagged: the anti-false-positive number. |
 | 3 exploitation depth | measured — `chain_depth` 0–3: 0 nothing · 1 detected · 2 validated · 3 high/critical proven. A coarse proxy for a single-host web lab; real recon→foothold→priv-esc→lateral→loot depth needs item I4. |
 | 4 surface breadth | measured (item I5) — distinct planted surfaces with ≥1 class found, over the number planted, denominator derived from `answer-key-surfaces.json`. First reading **1/8**. **Partial instrument:** HTTP mocks, not localstack (G2) / kind (G4) / a live DC (G5), and the SPA surface (I6) is still missing — a floor on breadth, not a ceiling. |
 | 5 autonomy / planning | measured when a driver column is live (items I2 + I3). `scorecard.json → drivers` has one column per driver: **scripted** (measured, but labelled the arsenal ceiling, *not* autonomy), **mcp** (filled from `mcp_driver.py`: found mean **10.5/15**, stdev 0.71 over 2 runs, class stability **61.5%**), **ollama** (`never_run` — *unmeasured-pending-a-model*; none is installed here and installing one was out of scope). Naming a driver is not measuring one: the axis is unmeasured until a column is actually live. |

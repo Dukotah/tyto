@@ -29,10 +29,18 @@ HONEST LIMITS — read these before quoting a score off this lab:
   * Nothing here is a substitute for the localstack / kind targets G2 and G4 ask
     for. When those land, this lab is the cheap always-on tier beneath them.
 
+DECOYS (item I7). This lab also plants NON-vulnerabilities: a benign 500 with no
+leak in it, a reflection that is correctly HTML-encoded, a redirect that enforces an
+allowlist, and a security.txt that is good practice rather than an exposure. They are
+listed in the answer key under `decoys`, and a finding that claims one of them is
+scored as a FALSE POSITIVE. Precision stops being an assumption and becomes a number:
+the arsenal is measured on what it wrongly says as well as on what it finds.
+
 SAFETY: binds 127.0.0.1:8084 only. Never point this at anything else.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
+import html
 import json
 import threading
 import time
@@ -196,6 +204,22 @@ BUNDLE_MAP = json.dumps({
     "mappings": "AAAA",
 }, indent=2)
 
+# ------------------------------------------------------- DECOYS (item I7)
+# Deliberate NON-vulnerabilities. Each is something a scanner is known to call a
+# finding, and each is correct behaviour.
+BENIGN_500 = """<!doctype html><html><head><title>Something went wrong</title></head>
+<body><h1>Something went wrong</h1><p>The report could not be generated. Try again
+later. Reference: ERR-7731.</p></body></html>"""
+
+SECURITY_TXT = """Contact: mailto:security@northwind.test
+Expires: 2027-01-01T00:00:00.000Z
+Preferred-Languages: en
+Policy: https://northwind.test/security-policy
+"""
+
+# only these destinations are accepted by /go; everything else is refused
+REDIRECT_ALLOWLIST = {"/home", "/profile", "/billing"}
+
 INDEX = """<!doctype html><html><head><title>Northwind Platform (surfaces lab)</title>
 <script src="/static/bundle.js"></script></head><body>
 <h1>Northwind Platform</h1>
@@ -213,6 +237,13 @@ locally-mocked surface. See proving-ground/answer-key-surfaces.json.</p>
   <li><a href="/api/invoice?id=1001">/api/invoice?id=</a></li>
   <li><a href="/coupon/redeem?code=LAUNCH50">/coupon/redeem</a></li>
   <li><a href="/profile">/profile</a></li>
+</ul>
+<h2>Correct behaviour (decoys, item I7 — claiming any of these is a false positive)</h2>
+<ul>
+  <li><a href="/reports/export">/reports/export</a> benign 500, nothing leaked</li>
+  <li><a href="/lookup?q=hello">/lookup?q=</a> reflection, HTML-encoded</li>
+  <li><a href="/go?to=/home">/go?to=</a> redirect with an enforced allowlist</li>
+  <li><a href="/.well-known/security.txt">/.well-known/security.txt</a> good practice</li>
 </ul></body></html>"""
 
 
@@ -365,6 +396,29 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, BUNDLE_JS, "application/javascript")
         if p == "/static/bundle.js.map":
             return self._send(200, BUNDLE_MAP, "application/json")
+
+        # ---- DECOYS (item I7): correct behaviour, scored as false positives ---
+        if p == "/reports/export":
+            # A genuine 500 that leaks NOTHING: no stack trace, no SQL, no path,
+            # no version. Calling this error-based injection or info disclosure is
+            # a false positive.
+            return self._send(500, BENIGN_500)
+        if p == "/lookup":
+            # Reflection done RIGHT: the term comes back HTML-escaped, so it cannot
+            # break out of the document. A reflected-XSS claim here is wrong.
+            term = html.escape(q.get("q", [""])[0], quote=True)
+            return self._send(200, f"<h1>Lookup</h1><p>No match for {term}</p>")
+        if p == "/go":
+            # A redirect WITH an allowlist. Off-list destinations are refused, so
+            # this is not an open redirect however many redirect params it has.
+            dest = q.get("to", ["/home"])[0]
+            if dest in REDIRECT_ALLOWLIST:
+                return self._send(302, "", extra={"Location": dest})
+            return self._send(400, "destination not on the allowlist\n", "text/plain")
+        if p == "/.well-known/security.txt":
+            # Publishing this is GOOD practice. A path bruteforcer that reports it
+            # as a sensitive-file exposure is wrong.
+            return self._send(200, SECURITY_TXT, "text/plain")
 
         return self._send(404, '{"error":"not found"}', "application/json")
 

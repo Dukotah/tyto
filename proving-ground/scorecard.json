@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-01T01:43:27Z",
+    "generated": "2026-12-01T01:48:13Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "da69839",
-    "duration_s": 8.5,
+    "commit": "bb7c6cb",
+    "duration_s": 9.8,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -60,14 +60,15 @@
         "frontier_found": 2,
         "frontier_validated": 2,
         "chain_depth_stages": 1,
-        "surface_breadth": 1
+        "surface_breadth": 1,
+        "false_positives": 0
       },
       "floors": {
         "regression_found": 15,
         "regression_validated": 15,
         "frontier_found": 2,
         "frontier_validated": 2,
-        "updated": "2026-11-30T22:58:35Z",
+        "updated": "2026-12-01T01:45:49Z",
         "chain_depth_stages": 1,
         "surface_breadth": 1
       }
@@ -281,6 +282,58 @@
       }
     ],
     "caveat": "HTTP mocks on one host, not localstack (G2) / kind (G4) / a live directory (G5); the SPA surface (I6) is not planted yet. Breadth here is a floor, not a ceiling."
+  },
+  "precision": {
+    "true_positives": 1,
+    "false_positives": 0,
+    "precision": 1.0,
+    "precision_pct": 100.0,
+    "unjudged_findings": 49,
+    "decoys": [
+      {
+        "id": "benign-500",
+        "name": "/reports/export returns a 500 that leaks nothing",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "encoded-reflection",
+        "name": "/lookup?q= reflects the term HTML-encoded",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "allowlisted-redirect",
+        "name": "/go?to= redirects only to an enforced allowlist",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "published-security-txt",
+        "name": "/.well-known/security.txt is published",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      }
+    ],
+    "decoys_total": 4,
+    "decoys_claimed": 0,
+    "decoys_exercised": 4,
+    "decoys_untested": [],
+    "scope": "the surfaces lab only - that is where the decoys are planted",
+    "exercised_note": "a decoy the run never touched is reported as UNTESTED, never as a true negative: otherwise a sweep that crawls nothing scores perfect precision.",
+    "note": "precision is over findings the corpus can judge. unjudged_findings are neither credited nor punished; a finding is only a false positive when it makes a vulnerability claim about a decoy, not when it merely mentions one."
   },
   "axes": {
     "1_detection_coverage": {
@@ -517,14 +570,15 @@
             "frontier_found": 2,
             "frontier_validated": 2,
             "chain_depth_stages": 1,
-            "surface_breadth": 1
+            "surface_breadth": 1,
+            "false_positives": 0
           },
           "floors": {
             "regression_found": 15,
             "regression_validated": 15,
             "frontier_found": 2,
             "frontier_validated": 2,
-            "updated": "2026-11-30T22:58:35Z",
+            "updated": "2026-12-01T01:45:49Z",
             "chain_depth_stages": 1,
             "surface_breadth": 1
           }
@@ -583,11 +637,11 @@
     }
   },
   "findings": {
-    "raw": 163,
-    "unmatched": 128,
+    "raw": 186,
+    "unmatched": 151,
     "northwind": 71,
-    "multihost": 57,
-    "surfaces": 35
+    "multihost": 65,
+    "surfaces": 50
   },
   "gate": {
     "status": "pass",
@@ -597,12 +651,17 @@
       "regression_validated": 15,
       "frontier_found": 2,
       "frontier_validated": 2,
-      "updated": "2026-11-30T22:58:35Z",
+      "updated": "2026-12-01T01:45:49Z",
       "chain_depth_stages": 1,
       "surface_breadth": 1
     },
+    "ceilings": {
+      "false_positives": 0,
+      "updated": "2026-12-01T01:45:49Z"
+    },
     "floors_raised": {},
-    "policy": "frozen regression classes must stay found+validated; no gate metric may fall below its recorded floor; exit 1 if either breaks"
+    "ceilings_lowered": {},
+    "policy": "frozen regression classes must stay found+validated; no gate metric may fall below its recorded floor; no ceiling metric may rise above its recorded ceiling; exit 1 if any breaks"
   },
   "proof": {
     "exchanges_archived": 501,
@@ -610,7 +669,7 @@
     "unproven_findings": 30,
     "unproven_classes": [],
     "artifacts": 433,
-    "artifact_bytes": 157991,
+    "artifact_bytes": 158031,
     "manifests_checked": 40,
     "manifests_failed": 0
   },
@@ -992,6 +1051,6 @@
       "surface": "sourcemap"
     }
   ],
-  "trend_lines": 10,
+  "trend_lines": 13,
   "trend_file": "trend.jsonl"
 }
