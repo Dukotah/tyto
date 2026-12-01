@@ -898,5 +898,65 @@ class TestBenchmarkCI(unittest.TestCase):
         self.assertIn("unittest discover -s proving-ground", self.src)
 
 
+class ProofGateFailsClosed(unittest.TestCase):
+    """The proof plane must GATE, not merely be reported beside the score.
+
+    score_classes computes `proven = claimed and not unproven`, and `unproven` is
+    only ever set when the report was built against an HTTP archive. So a run with
+    no archive collapses that to `proven = claimed`: every validated count becomes
+    an unchecked assertion. That precondition was documented at the top of
+    score_classes long before anything enforced it, which is the shape of defect
+    this suite exists to catch — an invariant written down and left unguarded.
+    """
+
+    def _clean_pass(self, n=15):
+        results = [{"id": f"c{i}", "tier": "regression", "found": True,
+                    "validated": True, "unproven_claim": False,
+                    "stage": None, "host": None} for i in range(n)]
+        values = {"regression_found": n, "regression_validated": n}
+        floors = {"regression_found": n, "regression_validated": n}
+        return results, values, floors
+
+    def test_archive_present_passes(self):
+        res, vals, floors = self._clean_pass()
+        status, regs = bench.check_gate(res, vals, floors, True, None,
+                                        proof_inert=False)
+        self.assertEqual(status, "pass")
+        self.assertEqual(regs, [])
+
+    def test_inert_proof_gate_fails_an_otherwise_perfect_run(self):
+        """15/15 with nothing archived is not a 15/15."""
+        res, vals, floors = self._clean_pass()
+        status, regs = bench.check_gate(res, vals, floors, True, None,
+                                        proof_inert=True)
+        self.assertEqual(status, "regression")
+        self.assertIn("proof_gate_inert", [r["kind"] for r in regs])
+
+    def test_the_rule_is_wired_into_main_not_just_available(self):
+        """A rule main() never passes is a rule that does not run.
+
+        Guards the wiring itself: the inertness has to be COMPUTED from the
+        archive and HANDED to the gate, and an inert run must be barred from
+        writing floors. Each of these was a separate edit and any one of them
+        being dropped silently restores the old behaviour.
+        """
+        src = (Path(__file__).resolve().parent / "bench.py").read_text(
+            encoding="utf-8")
+        self.assertIn("proof_inert = (archived == 0 and credit_awarded > 0)", src,
+                      "main() does not compute whether the proof gate ran")
+        self.assertIn("proof_inert=proof_inert", src,
+                      "main() computes inertness but never passes it to the gate")
+        self.assertIn("not proof_inert and", src,
+                      "an unprovable run can still write floors/ceilings")
+
+    def test_every_lab_contributes_to_the_archive_count(self):
+        """Counting only lab 1 would let a frontier score rest on an empty archive."""
+        src = (Path(__file__).resolve().parent / "bench.py").read_text(
+            encoding="utf-8")
+        for lab in ("mdata", "sdata"):
+            self.assertIn(f'archived += int({lab}.get("totals", {{}}).get("exchanges", 0))',
+                          src, f"the {lab} lab's exchanges are not counted")
+
+
 if __name__ == "__main__":
     unittest.main()
