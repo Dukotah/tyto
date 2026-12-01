@@ -20,7 +20,9 @@ import (
 	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/hunt"
+	"github.com/dukotah/tyto/internal/pace"
 	"github.com/dukotah/tyto/internal/planner"
+	"github.com/dukotah/tyto/internal/run"
 	"github.com/dukotah/tyto/internal/session"
 	"github.com/dukotah/tyto/internal/state"
 	"github.com/dukotah/tyto/internal/tool"
@@ -112,6 +114,22 @@ type Options struct {
 	// and is scope-checked exactly as before. nil means no session management,
 	// and the run behaves exactly as before.
 	Sessions *session.Manager
+	// Pace is the SHARED rate authority this run paces against (item D7). When
+	// several consumers in one process touch the same client — the engine, a
+	// retest pass, later a fan-out of sub-runs — they must all draw from ONE
+	// ceiling, so the caller resolves it once (pace.For(engagement.ID, …)) and
+	// hands the same instance to each. nil means the engine builds a private
+	// authority from the engagement's RoE, which is exactly today's behaviour
+	// for a single-consumer run.
+	Pace *pace.Authority
+	// Envelope is the run's accounted budget (item B7): cycles, actions,
+	// requests, model calls, tokens and wall-clock in ONE ledger, with one
+	// question (Exhausted) asked at the top of every cycle. When it is nil the
+	// engine builds one from MaxCycles/MaxTokens, so a run always has a ledger
+	// to report even when the caller asked for no ceilings. An exhausted
+	// envelope ends the run with a typed reason and a partial report; it never
+	// denies an action.
+	Envelope *run.Envelope
 }
 
 // Engine coordinates one engagement.
@@ -134,6 +152,13 @@ type Engine struct {
 	// scratch is the planner's short-term memory (already-done + denied actions),
 	// fed back each cycle so the model stops re-proposing finished or out-of-bounds work.
 	scratch *planner.Scratchpad
+	// env is the run's accounted budget + usage ledger (B7).
+	env *run.Envelope
+	// terminal is the run's typed ending. It is set on EVERY exit path —
+	// including the error ones, before the error is returned — so a caller can
+	// always ask how the run ended, and a wrap-up pass can always write a
+	// report that says so.
+	terminal run.Terminal
 }
 
 // New wires an engine. The caller owns the state and audit log (so it can render
@@ -148,12 +173,41 @@ func New(
 	out io.Writer,
 	opts Options,
 ) *Engine {
-	e := &Engine{eng: eng, guard: g, planner: p, tools: tools, state: st, audit: a, out: out, opts: opts, seen: make(map[string]bool), throttle: newThrottle(eng.RoE), sessions: make(map[string]string), scratch: planner.NewScratchpad()}
+	e := &Engine{eng: eng, guard: g, planner: p, tools: tools, state: st, audit: a, out: out, opts: opts, seen: make(map[string]bool), throttle: paceThrottle(eng, opts), sessions: make(map[string]string), scratch: planner.NewScratchpad()}
+	e.env = opts.Envelope
+	if e.env == nil {
+		// No caller-supplied envelope: account the ceilings this run was given
+		// through Options so the ledger is complete either way.
+		e.env = run.NewEnvelope(run.Budget{MaxCycles: opts.MaxCycles, MaxTokens: opts.MaxTokens})
+	}
 	for _, k := range opts.PriorActionKeys {
 		e.seen[k] = true
 	}
 	return e
 }
+
+// paceThrottle wires the run's throttle onto the rate authority: the caller's
+// shared one when it supplied it, otherwise a private authority built from this
+// engagement's RoE.
+func paceThrottle(eng *engagement.Engagement, opts Options) *throttle {
+	if opts.Pace != nil {
+		return newThrottleWith(opts.Pace)
+	}
+	return newThrottleWith(pace.New(pace.FromRoE(eng.RoE)))
+}
+
+// Terminal returns the run's typed ending (item B7). Before Run it is the zero
+// Terminal; afterwards — including after Run returned an error — it names one of
+// the six endings in the closed taxonomy.
+func (e *Engine) Terminal() run.Terminal { return e.terminal }
+
+// Usage returns the run's accounted usage ledger, for the report footer and for
+// an operator asking what the run cost.
+func (e *Engine) Usage() run.Ledger { return e.env.Usage() }
+
+// Envelope returns the run's budget envelope, so a caller that did not supply
+// one can still query the ceilings in force.
+func (e *Engine) Envelope() *run.Envelope { return e.env }
 
 // CompletedActionKeys returns the canonical keys of every action handled this
 // run (deduped, sorted) for persisting to a resumable snapshot.
@@ -265,14 +319,20 @@ func (e *Engine) Run(ctx context.Context) error {
 		noProgressLimit = 3
 	}
 
-	// Per-run budget. Defaults keep today's behaviour: MaxTokens <= 0 is unlimited,
-	// and the cycle ceiling is just the resolved MaxCycles cap. Only the token
-	// estimator is wired here; it's consulted solely when a token ceiling is set.
+	// Per-run budget (B7). Defaults keep today's behaviour: an unbounded class is
+	// unlimited, and the cycle ceiling is the resolved MaxCycles cap. Only the
+	// token estimator is wired here; it is consulted solely when a token ceiling
+	// is set, so an unbudgeted run never pays to rebuild the prompt.
 	estimate := e.opts.EstimateTokens
 	if estimate == nil {
 		estimate = estimateTokens
 	}
-	bdg := &budget{maxCycles: cycles, maxTokens: e.opts.MaxTokens, estimate: estimate}
+	e.env.EnsureCycleCeiling(cycles)
+	if n, ok := e.env.Budget().Limit(run.ClassCycles); ok && int(n) < cycles {
+		cycles = int(n) // the envelope's explicit ceiling narrows the loop
+	}
+	tokenCeiling, tokenBudgeted := e.env.Budget().Limit(run.ClassTokens)
+	_ = tokenCeiling
 
 	// terminalReason records why the loop stopped (for the final "done" event and,
 	// for the budget cases, a dedicated audit record). "" after the loop means it
@@ -281,24 +341,34 @@ func (e *Engine) Run(ctx context.Context) error {
 	noProgress := 0
 	for c := 1; c <= cycles; c++ {
 		if err := ctx.Err(); err != nil {
+			// The operator (or the operating-window deadline) stopped the run.
+			// Type the ending before returning so a wrap-up pass can still write
+			// a report that says what happened.
+			e.terminal = run.Terminal{Reason: run.ReasonBlockedOnOperator, Detail: ctx.Err().Error()}
 			return err
 		}
 
-		// Budget gate (checked first, before any planning): a run that has already
-		// spent its approximate token budget stops cleanly here rather than opening
-		// another planning turn. Only reachable once a ceiling is set and prior
-		// cycles have consumed it, so unbudgeted runs never enter this branch.
-		if bdg.tokensExhausted() {
-			fmt.Fprintf(e.out, "token budget exhausted (~%d/%d tokens); halting.\n", bdg.tokens, bdg.maxTokens)
+		// Budget gate (checked first, before any planning): ONE question covers
+		// every accounted class — cycles, actions, requests, model calls, tokens
+		// and wall-clock — so a seventh class needs no new check here. A run that
+		// has spent a ceiling stops cleanly rather than opening another planning
+		// turn. Unbounded classes are skipped, so an unbudgeted run never enters
+		// this branch.
+		if class, spent := e.env.Exhausted(); spent {
+			term := e.env.Terminal(class)
+			e.terminal = term
+			fmt.Fprintf(e.out, "%s; halting.\n", term.Detail)
 			if err := e.rec("budget_exhausted", map[string]any{
-				"kind": "tokens", "cycle": c, "approx_tokens": bdg.tokens, "limit": bdg.maxTokens,
+				"kind": string(class), "cycle": c, "detail": term.Detail,
+				"used": e.env.Usage().Used(class),
 			}); err != nil {
 				return err
 			}
-			e.emit(Event{Kind: "budget", Cycle: c, Reason: reasonTokenBudget, Message: fmt.Sprintf("token budget exhausted (~%d/%d tokens)", bdg.tokens, bdg.maxTokens)})
-			terminalReason = reasonTokenBudget
+			terminalReason = budgetReason(class)
+			e.emit(Event{Kind: "budget", Cycle: c, Reason: terminalReason, Message: term.Detail})
 			break
 		}
+		e.env.SpendCycle()
 
 		fmt.Fprintf(e.out, "\n── cycle %d/%d ──\n", c, cycles)
 		e.emit(Event{Kind: "cycle", Cycle: c})
@@ -329,16 +399,19 @@ func (e *Engine) Run(ctx context.Context) error {
 			// Account the prompt's approximate token cost before the call, only when a
 			// token ceiling is set (rebuilding the prompt the planner also builds costs
 			// a little, so an unbudgeted run skips it entirely).
-			if bdg.maxTokens > 0 {
-				bdg.addText(planner.SystemPrompt(), planner.UserPrompt(e.eng, e.state, e.tools.Names(), e.scratch))
+			if tokenBudgeted {
+				e.env.SpendTokens(estimate(planner.SystemPrompt()) +
+					estimate(planner.UserPrompt(e.eng, e.state, e.tools.Names(), e.scratch)))
 			}
+			e.env.SpendModelCall()
 			actions, err = e.planner.Plan(ctx, e.eng, e.state, e.tools.Names(), e.scratch)
-			if err == nil && bdg.maxTokens > 0 {
-				bdg.addText(responseCost(actions))
+			if err == nil && tokenBudgeted {
+				e.env.SpendTokens(estimate(responseCost(actions)))
 			}
 		}
 		if err != nil {
 			e.emit(Event{Kind: "error", Cycle: c, Message: fmt.Sprintf("planner error: %v", err)})
+			e.terminal = run.Terminal{Reason: run.ReasonError, Detail: fmt.Sprintf("planner error in cycle %d: %v", c, err)}
 			return fmt.Errorf("cycle %d: %w", c, err)
 		}
 		// Deterministic methodology follow-up: run the full web battery on every
@@ -351,18 +424,56 @@ func (e *Engine) Run(ctx context.Context) error {
 			fmt.Fprintln(e.out, "planner proposed no further actions; stopping.")
 			e.emit(Event{Kind: "log", Message: "planner proposed no further actions; stopping"})
 			terminalReason = reasonPlannerDone
+			e.terminal = run.Terminal{Reason: run.ReasonGoalsMet, Detail: reasonPlannerDone}
 			break
 		}
 
-		cycleProgress, err := e.runCycle(ctx, actions)
+		stats, err := e.runCycle(ctx, actions)
 		if err != nil {
+			if e.terminal.Reason == "" {
+				reason := run.ReasonError
+				detail := err.Error()
+				if ctx.Err() != nil {
+					reason, detail = run.ReasonBlockedOnOperator, ctx.Err().Error()
+				}
+				e.terminal = run.Terminal{Reason: reason, Detail: detail}
+			}
 			return err
+		}
+		e.env.SpendActions(stats.admitted)
+		e.env.SetRequests(int(e.throttle.granted()))
+
+		// A cycle in which the guard allowed NOTHING is a wall, not slow
+		// progress: waiting out the no-progress limit would spend cycles and
+		// model calls re-proposing work that cannot run. Type the ending by what
+		// actually blocked it — a refusal (the engagement's boundary was reached)
+		// or an undecided approval (a person owes a decision). Neither is a new
+		// check: both counts come from decisions the guard already made.
+		if stats.allowed == 0 && (stats.denied > 0 || stats.held > 0) {
+			if stats.held > 0 {
+				e.terminal = run.Terminal{Reason: run.ReasonBlockedOnApproval,
+					Detail: fmt.Sprintf("cycle %d: %d action(s) awaiting an approval decision, none allowed", c, stats.held)}
+				terminalReason = reasonApprovalWall
+			} else {
+				e.terminal = run.Terminal{Reason: run.ReasonGuardWall,
+					Detail: fmt.Sprintf("cycle %d: every proposed action was out of scope (%d denied)", c, stats.denied)}
+				terminalReason = reasonGuardWall
+			}
+			fmt.Fprintf(e.out, "%s; halting.\n", e.terminal.Detail)
+			if err := e.rec("blocked_halt", map[string]any{
+				"cycle": c, "reason": string(e.terminal.Reason),
+				"denied": stats.denied, "held": stats.held,
+			}); err != nil {
+				return err
+			}
+			e.emit(Event{Kind: "budget", Cycle: c, Reason: terminalReason, Message: e.terminal.Detail})
+			break
 		}
 
 		// Deterministic termination: a cycle that discovers nothing new and runs
 		// no novel action counts as no-progress; halt after the limit so the loop
 		// can't spin forever on duplicate or blocked proposals.
-		if cycleProgress {
+		if stats.progress {
 			noProgress = 0
 			continue
 		}
@@ -373,6 +484,8 @@ func (e *Engine) Run(ctx context.Context) error {
 				return err
 			}
 			terminalReason = reasonNoProgress
+			e.terminal = run.Terminal{Reason: run.ReasonGoalsMet,
+				Detail: fmt.Sprintf("no progress for %d cycle(s): nothing further to pursue", noProgress)}
 			break
 		}
 	}
@@ -382,6 +495,8 @@ func (e *Engine) Run(ctx context.Context) error {
 	// trail always carries a terminal reason.
 	if terminalReason == "" {
 		terminalReason = reasonCycleBudget
+		e.terminal = run.Terminal{Reason: run.ReasonBudget, BudgetClass: run.ClassCycles,
+			Detail: fmt.Sprintf("cycle budget exhausted (%d of %d)", e.env.Usage().Cycles, cycles)}
 		fmt.Fprintf(e.out, "cycle budget exhausted (%d cycle(s)); halting.\n", cycles)
 		if err := e.rec("budget_exhausted", map[string]any{"kind": "cycles", "limit": cycles}); err != nil {
 			return err
@@ -389,12 +504,28 @@ func (e *Engine) Run(ctx context.Context) error {
 		e.emit(Event{Kind: "budget", Reason: reasonCycleBudget, Message: fmt.Sprintf("cycle budget exhausted (%d cycle(s))", cycles)})
 	}
 
-	if err := e.rec("info", map[string]any{"event": "engagement_end", "id": e.eng.ID, "terminal_reason": terminalReason}); err != nil {
+	if err := e.rec("info", map[string]any{
+		"event": "engagement_end", "id": e.eng.ID, "terminal_reason": terminalReason,
+		"ending": string(e.terminal.Reason), "budget_class": string(e.terminal.BudgetClass),
+		"usage": e.env.Usage(),
+	}); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.out, "\naudit head: %s\n", e.audit.Head())
 	e.emit(Event{Kind: "done", Reason: terminalReason, Message: "audit head " + e.audit.Head()})
 	return nil
+}
+
+// cycleStats is one cycle's decision tally, returned by runCycle so the loop can
+// type its ending (item B7). The counts are not new checks: every one of them is
+// a decision the guard or the approval gate already made, counted instead of
+// discarded.
+type cycleStats struct {
+	progress bool // the no-progress termination contract, unchanged
+	allowed  int  // guard allowed (includes dry-run), minus any the operator did not clear
+	admitted int  // actually dispatched to EXECUTE
+	denied   int  // guard refused
+	held     int  // awaiting an approval decision nobody made
 }
 
 // admitted carries an action that survived the serial ADMIT phase (deduped,
@@ -425,18 +556,20 @@ type admitted struct {
 // It returns whether the cycle made progress, preserving the no-progress
 // termination contract exactly (a cycle is progress iff any committed action ran
 // a novel action successfully or discovered a new asset/finding/credential).
-func (e *Engine) runCycle(ctx context.Context, actions []action.Action) (bool, error) {
+func (e *Engine) runCycle(ctx context.Context, actions []action.Action) (cycleStats, error) {
+	var stats cycleStats
 	// ── ADMIT (serial, planner order) ───────────────────────────────────────────
 	admit := make([]*admitted, 0, len(actions))
 	for _, a := range actions {
-		ad, err := e.admit(ctx, a)
+		ad, err := e.admit(ctx, a, &stats)
 		if err != nil {
-			return false, err
+			return stats, err
 		}
 		if ad != nil {
 			admit = append(admit, ad)
 		}
 	}
+	stats.admitted = len(admit)
 
 	// ── EXECUTE (concurrent, throttle-gated) ────────────────────────────────────
 	// Each admitted action writes only its own slot (res/err); nothing shared is
@@ -472,22 +605,21 @@ func (e *Engine) runCycle(ctx context.Context, actions []action.Action) (bool, e
 			})
 		}
 		if err := g.Wait(); err != nil {
-			return false, err
+			return stats, err
 		}
 	}
 
 	// ── COMMIT (serial, planner order) ──────────────────────────────────────────
-	cycleProgress := false
 	for _, ad := range admit {
 		progressed, err := e.commit(ad)
 		if err != nil {
-			return false, err
+			return stats, err
 		}
 		if progressed {
-			cycleProgress = true
+			stats.progress = true
 		}
 	}
-	return cycleProgress, nil
+	return stats, nil
 }
 
 // admit runs one action through dedup + the guard + approval gating, all SERIAL
@@ -495,7 +627,7 @@ func (e *Engine) runCycle(ctx context.Context, actions []action.Action) (bool, e
 // proceed to concurrent execution; nil means the action was skipped/denied/held/
 // dry-run here (the decision audit and scratchpad were already recorded). The
 // error return is reserved for audit-write failures and a cancelled approver.
-func (e *Engine) admit(ctx context.Context, a action.Action) (*admitted, error) {
+func (e *Engine) admit(ctx context.Context, a action.Action, stats *cycleStats) (*admitted, error) {
 	// Deduplicate first (cheapest check): an action we've already handled this run
 	// never re-executes, and counts as no progress. Dedup precedes the guard, so a
 	// previously-denied action also won't be retried.
@@ -525,17 +657,21 @@ func (e *Engine) admit(ctx context.Context, a action.Action) (*admitted, error) 
 	case guard.VerdictDeny:
 		fmt.Fprintf(e.out, "  DENY  %-12s %-22s — %s\n", a.Tool, a.Target, dec.Reason)
 		e.scratch.Record(planner.Attempt{Tool: a.Tool, Target: a.Target, Verdict: "deny", Reason: dec.Reason})
+		stats.denied++
+		e.env.RecordDenial()
 		return nil, nil
 	case guard.VerdictRequireApproval:
 		// Human-approval UX lands in a later phase; until then, fail safe by not
 		// executing and recording that approval was required.
 		fmt.Fprintf(e.out, "  HOLD  %-12s %-22s — needs approval: %s\n", a.Tool, a.Target, dec.Reason)
 		e.scratch.Record(planner.Attempt{Tool: a.Tool, Target: a.Target, Verdict: "require_approval", Reason: dec.Reason})
+		stats.held++
 		return nil, e.rec("approval_required", map[string]any{
 			"action": a.ID, "tool": a.Tool, "target": a.Target, "reason": dec.Reason,
 		})
 	}
 	// VerdictAllow falls through.
+	stats.allowed++
 
 	if e.opts.DryRun {
 		fmt.Fprintf(e.out, "  ALLOW %-12s %-22s [dry-run] %s\n", a.Tool, a.Target, a.Rationale)
@@ -595,6 +731,12 @@ func (e *Engine) admit(ctx context.Context, a action.Action) (*admitted, error) 
 			return nil, rerr
 		}
 		if !approved {
+			// An action a person has not cleared — whether they declined or no
+			// approver was wired at all — is work awaiting a decision, not work
+			// the guard refused. Counting it separately is what lets a run that
+			// got nowhere say "blocked on approval" instead of "no progress".
+			stats.allowed--
+			stats.held++
 			fmt.Fprintf(e.out, "  DENY  %-12s %-22s — operator declined\n", a.Tool, a.Target)
 			e.emit(Event{Kind: "decision", Action: a.ID, Tool: a.Tool, Target: a.Target, Verdict: "denied", Reason: "operator declined"})
 			return nil, nil

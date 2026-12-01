@@ -1,6 +1,9 @@
 package engine
 
-import "github.com/dukotah/tyto/internal/action"
+import (
+	"github.com/dukotah/tyto/internal/action"
+	"github.com/dukotah/tyto/internal/run"
+)
 
 // Terminal reasons name why a run's plan/act loop stopped. They ride the final
 // "done" event's Reason and (for the budget cases) a dedicated audit record, so a
@@ -11,7 +14,28 @@ const (
 	reasonNoProgress  = "no progress for the configured number of cycles"
 	reasonCycleBudget = "cycle budget exhausted"
 	reasonTokenBudget = "token budget exhausted"
+	// The remaining endings the typed taxonomy (internal/run) distinguishes: a
+	// cycle in which the guard allowed nothing at all, either because the
+	// engagement's boundary was reached or because a person owes an approval
+	// decision. Both used to spend the no-progress limit re-proposing work that
+	// could not run.
+	reasonGuardWall    = "every remaining avenue is out of scope"
+	reasonApprovalWall = "blocked awaiting an approval decision"
 )
+
+// budgetReason renders one accounted budget class as the free-text terminal
+// reason the live event feed has always carried, so an existing UI keeps
+// reading the strings it knows while the typed Terminal carries the taxonomy.
+func budgetReason(c run.BudgetClass) string {
+	switch c {
+	case run.ClassCycles:
+		return reasonCycleBudget
+	case run.ClassTokens:
+		return reasonTokenBudget
+	default:
+		return string(c) + " budget exhausted"
+	}
+}
 
 // estimateTokens approximates an LLM token count as chars/4 — the standard rough
 // rule for English text. It is deliberately simple; Options.EstimateTokens swaps
@@ -19,33 +43,6 @@ const (
 // once per planning turn, not per byte.
 func estimateTokens(s string) int {
 	return (len(s) + 3) / 4
-}
-
-// budget tracks a single run's resource ceilings and consumption. A zero or
-// negative ceiling means "unlimited", so an unset budget never changes behaviour —
-// existing runs keep going until the planner, the no-progress contract, or the
-// cycle cap stops them. The token count is approximate: it accumulates the
-// estimated size of each planner prompt and response, since the engine never sees
-// the model's real token usage.
-type budget struct {
-	maxCycles int              // hard cap on plan/act cycles (always set from the loop's resolved cap)
-	maxTokens int              // approximate token ceiling across all planning (<= 0 = unlimited)
-	estimate  func(string) int // token estimator (chars/4 by default; swappable)
-	tokens    int              // approximate tokens consumed so far
-}
-
-// addText adds the estimated token cost of one or more prompt/response fragments
-// to the running total.
-func (b *budget) addText(parts ...string) {
-	for _, p := range parts {
-		b.tokens += b.estimate(p)
-	}
-}
-
-// tokensExhausted reports whether the approximate token budget has been spent. It
-// is always false when no token ceiling is set, so the default is unlimited.
-func (b *budget) tokensExhausted() bool {
-	return b.maxTokens > 0 && b.tokens >= b.maxTokens
 }
 
 // responseCost approximates the model's response size from the actions it yielded,

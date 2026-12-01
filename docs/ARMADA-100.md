@@ -226,12 +226,35 @@ security tooling. This is the highest-leverage lane.*
 *Thesis: ARTEX's 107-file `agent/` is mostly not intelligence — it's bookkeeping that
 lets a long run survive its own context. Port the bookkeeping, not the prompts.*
 
-- **B1 · Run session object** — a durable `Run` (engagement + goals + budget + clock +
+- ✅ **B1 · Run session object** — a durable `Run` (engagement + goals + budget + clock +
   terminal reason) replacing implicit engine state, persisted and resumable.
   *Done when:* a run survives process restart with frontier + findings intact. *Deps:* C2. *M*
-- **B2 · Goal/objective decomposition** — engagement objectives become a tracked tree
+  **✅ LANDED (wave 13):** new `internal/run`. `Session` = engagement + scope hash +
+  clock + resume count + budget (B7) + usage ledger + typed terminal reason + the
+  C2 state snapshot. Atomic 0600 save, versioned format. **Proven by a real second
+  process**, not an in-memory round trip: `TestSessionSurvivesProcessRestart`
+  re-executes the test binary, and the cold child reports `frontier=2 findings=2
+  completed=2 terminal=blocked_on_operator` reading only the file. The frontier is
+  RECOMPUTED from the restored assets/coverage rather than stored, so it cannot
+  disagree with the state behind it. `Resume` fails closed on an engagement
+  mismatch **or a scope-hash change** — state gathered under one authorization is
+  not carried into a run operating under another.
+- ✅ **B2 · Goal/objective decomposition** — engagement objectives become a tracked tree
   with per-node status, so "assess the API" decomposes and reports progress.
   *Done when:* lab engagement shows a goal tree; benchmark reports per-goal completion. *Deps:* B1. *M*
+  **✅ LANDED (wave 13):** `internal/run/goals.go`. Every `objectives:` entry becomes
+  a root with deterministic sub-goals from one of six templates (api / web /
+  identity / network / surface / generic), each carrying a SIGNAL evaluated against
+  run state only — an asset type exists, a coverage anchor proves a tool ran, a
+  finding came from a tool. No model judgement, no tool self-report. "Assess the
+  API" → **4 sub-goals** (discover endpoints · map the surface · authentication and
+  session handling · parameter injection). The real `lab-northwind.engagement.yaml`
+  → **a 10-node tree, 2 roots, 0/8 met** before a run and per-goal completion rows.
+  Goals gate nothing: they cannot allow, deny or steer an action. The human-owned
+  "review the deliverable" leaf is never auto-met, so `AllMet` (the condition for
+  the `goals_met` ending) cannot be claimed over a person's unfinished sign-off,
+  and an EMPTY tree is deliberately not "all met". Per-goal completion is rendered
+  in the report footer by B8; **bench.py does not yet parse it** — see wave-13 notes.
 - **B3 · Sub-agent dispatch** — `internal/orchestrator` spawns scoped sub-runs
   (one asset, one vuln class, hard budget, own context) that report findings up.
   *Done when:* a 3-host lab is swept by 3 concurrent sub-runs; no guard bypass; audit shows parentage. *Deps:* B1, I4. *L*
@@ -245,15 +268,45 @@ lets a long run survive its own context. Port the bookkeeping, not the prompts.*
 - **B6 · Deferred / scheduled work queue** — "retry after the WAF cools down", "re-check
   after the deploy" as durable deferred tasks with a clock, not a loop that forgets.
   *Done when:* a deferred action fires after its delay across a restart. *Deps:* B1. *M*
-- **B7 · Run budgets that bite, and a terminal-reason taxonomy** — unify time,
+- ✅ **B7 · Run budgets that bite, and a terminal-reason taxonomy** — unify time,
   action-count, request-rate, model-call and wall-clock budgets into one accounted
   envelope (a queryable per-run usage ledger), and give every run a typed ending:
   goals-met · budget · blocked-on-approval · blocked-on-operator · guard-wall · error.
   *Done when:* each budget class triggers a clean terminal reason + partial report, never a hang; benchmark asserts the expected reason for 6 scripted scenarios; report footer shows the ledger. *Deps:* B1, C2. *M*
-- **B8 · Wrap-up pass** — on termination, a mandatory pass that dedups findings, fills
+  **✅ LANDED (wave 13):** `internal/run.Envelope` is ONE accounted envelope over
+  six classes (cycles · actions · requests · model_calls · tokens · wall_clock)
+  with a queryable `Ledger`. The engine asks one question — `Exhausted()` — at the
+  top of every cycle, so a seventh class needs no new check. **10 scripted
+  scenarios drive the real engine and cover all 6 terminal reasons**, with the
+  totality derived from `AllTerminalReasons()` rather than a hardcoded count, and
+  each scenario asserts the run RETURNS (a 20s bound fails a hang): budget/cycles ·
+  budget/tokens · budget/actions · budget/model_calls · budget/wall_clock ·
+  blocked_on_operator · guard_wall · blocked_on_approval · error · goals_met. New
+  CLI ceilings `--max-actions`, `--max-model-calls`, `--max-time` (which is also a
+  context deadline, so a long adapter cannot outlive the budget), and the md /
+  submission / bounty report footer now carries the ending, the ledger and per-goal
+  completion. Two existing endings are now typed instead of spending the
+  no-progress limit: a cycle where the guard allowed NOTHING ends as `guard_wall`
+  (all refused) or `blocked_on_approval` (a person owes a decision). **The scenario
+  assertions are Go tests, not `bench.py`** — see wave-13 notes.
+- ✅ **B8 · Wrap-up pass** — on termination, a mandatory pass that dedups findings, fills
   missing evidence, scores quality and writes the report, so an interrupted run still
   produces a defensible deliverable.
   *Done when:* SIGINT mid-run yields a complete report with a "partial" banner. *Deps:* B7, H2. *M*
+  **✅ LANDED (wave 13):** `internal/run.WrapUp` runs on every termination. **Proven
+  with a real SIGINT** against the running lab: `kill -INT` 1.2s into a 40-cycle run
+  → exit 0, `ended: blocked_on_operator`, a complete report whose first line is the
+  PARTIAL banner, **8 findings kept** (nothing thrown away), the ledger
+  (cycles 2 · actions 7 · requests 7 · model_calls 2), objectives at 6/8, and a
+  session with 40 completed actions that `--resume` then picked up. The pass dedups
+  near-duplicate findings (conservative: same target + tool + normalized title),
+  fills evidence the run captured but never bound (attribution by issuing tool AND
+  host, capped at 3, **labelled circumstantial and it never sets `Validated`**), and
+  scores every finding with H2's scorer. **It WITHHOLDS NOTHING** — `--quality-gate`
+  stays opt-in and keeps its own path, so the wave-12 trap is not reintroduced by a
+  mandatory pass. The fill is on the md wrap-up path only, so the benchmark gets no
+  credit for circumstantial attribution: E3 still reads **40 of 70** after this
+  change.
 - **B9 · Side-question service** — a cheap, isolated lane for "is this response a real
   SQLi or a 500?" sub-queries with their own tiny context budget, so the main run's
   context isn't spent on judgement calls.
@@ -327,10 +380,23 @@ judges the **actual command line** before it runs, not just the tool name.*
 - **D6 · Egress control** — bind all outbound tool traffic to an explicit egress
   policy (interface, proxy, DNS) so nothing leaks to a non-engagement path.
   *Done when:* with egress policy set, an out-of-policy connection fails closed. *Deps:* D3. *M*
-- **D7 · Global pacing / noise governor v2** — one rate authority across all adapters
+- ✅ **D7 · Global pacing / noise governor v2** — one rate authority across all adapters
   and sub-agents (ARTEX has `egress/pace.go` + `traffic/pace.go`; our governor is
   per-engine), honouring RoE request-rate and quiet hours.
   *Done when:* 3 concurrent sub-agents never exceed the engagement's global rate; measured. *Deps:* B3. *M*
+  **✅ LANDED (wave 13):** new `internal/pace`. ONE `Authority` per engagement
+  (registry keyed by engagement ID, first config wins so no consumer can raise the
+  rate) holding the global bucket, the per-target bucket and the concurrency cap.
+  The engine's throttle now owns no buckets — it keeps only the adaptive governor
+  and expresses it through `Authority.Backoff`, which is structurally incapable of
+  going faster than the RoE rate. **Measured: 3 concurrent consumers on 3 different
+  targets issued 90 requests in 900.87ms against a 100 req/s engagement ceiling =
+  99.9 req/s** (pre-D7, per-target buckets would have allowed 300 req/s). Behaviour
+  change pinned by test: the request rate is a GLOBAL ceiling, so spreading work
+  over more targets no longer buys more throughput. Quiet-hour *holding* is
+  implemented and tested but **opt-in and not enabled by the engine** — window
+  enforcement stays in the guard, and a blocking park in the request path is a hang
+  risk for a wall-clock-budgeted run. No denials added: `Wait` can only delay.
 
 ---
 

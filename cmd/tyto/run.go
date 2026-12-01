@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -18,9 +20,11 @@ import (
 	"github.com/dukotah/tyto/internal/engine"
 	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
+	"github.com/dukotah/tyto/internal/pace"
 	"github.com/dukotah/tyto/internal/planner"
 	"github.com/dukotah/tyto/internal/planner/llm"
 	"github.com/dukotah/tyto/internal/report"
+	"github.com/dukotah/tyto/internal/run"
 	"github.com/dukotah/tyto/internal/session"
 	"github.com/dukotah/tyto/internal/sqlstore"
 	"github.com/dukotah/tyto/internal/state"
@@ -34,14 +38,23 @@ import (
 
 // runOptions holds the bound flags for the run command.
 type runOptions struct {
-	engPath      string
-	dryRun       bool
-	plannerKind  string
-	model        string
-	ollamaURL    string
-	llmBaseURL   string
-	cycles       int
-	maxTokens    int
+	engPath     string
+	dryRun      bool
+	plannerKind string
+	model       string
+	ollamaURL   string
+	llmBaseURL  string
+	cycles      int
+	maxTokens   int
+	// The rest of the one accounted budget envelope (B7). Zero = unbounded for
+	// that class, so adding them changes nothing for an existing invocation.
+	maxActions    int
+	maxModelCalls int
+	maxWallClock  time.Duration
+	// runSession is where the durable Run session (B1) is written. It is always
+	// written, on every exit path, so an interrupted run is resumable and can
+	// still be reported on.
+	runSession   string
 	auditPath    string
 	noReport     bool
 	reportFormat string
@@ -92,6 +105,10 @@ func newRunCmd() *cobra.Command {
 	f.StringVar(&o.llmBaseURL, "llm-base-url", "", "OpenAI-compatible API base URL for --planner openai (default https://api.openai.com/v1; e.g. http://localhost:1234/v1 for LM Studio/vLLM). API key read from TYTO_LLM_API_KEY or OPENAI_API_KEY.")
 	f.IntVar(&o.cycles, "cycles", 3, "max plan/act cycles (loop halts early on no progress)")
 	f.IntVar(&o.maxTokens, "max-tokens", 0, "approximate planner token budget for the whole run (prompt+response, estimated); 0 = unlimited. Run stops cleanly when reached.")
+	f.IntVar(&o.maxActions, "max-actions", 0, "cap on actions admitted for execution across the run; 0 = unlimited. Run ends with a typed budget reason and a partial report.")
+	f.IntVar(&o.maxModelCalls, "max-model-calls", 0, "cap on planner turns that reach a model; 0 = unlimited")
+	f.DurationVar(&o.maxWallClock, "max-time", 0, "wall-clock budget for the whole run (e.g. 45m); 0 = unlimited. Also bounds in-flight tool execution, so the ceiling cannot be outlived.")
+	f.StringVar(&o.runSession, "run-session", "", "path for the durable run session (default: <engagement-id>.run.json)")
 	f.StringVar(&o.auditPath, "audit", "", "audit log path (default: <engagement-id>.audit.jsonl)")
 	f.BoolVar(&o.noReport, "no-report", false, "skip printing the report at the end")
 	f.StringVar(&o.reportFormat, "report-format", "md", "report format: md|submission|json|sarif|html")
@@ -282,6 +299,53 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
+	// ── the run session (B1) + its accounted budget envelope (B7) ──────────────
+	// One envelope holds every ceiling the operator asked for; one ledger
+	// accounts what the run actually spent; one typed reason records how it
+	// ended. The session carries all three plus the state snapshot, so an
+	// interrupted run is both resumable and reportable.
+	sessPath := o.runSession
+	if sessPath == "" {
+		// Default beside the state snapshot, not in the working directory: a
+		// caller that already said where this engagement's files go (the
+		// benchmark does) should not find a session file dropped somewhere else.
+		sessPath = filepath.Join(filepath.Dir(statePath), run.DefaultPath(eng.ID))
+	}
+	budget := run.Budget{
+		MaxCycles:     o.cycles,
+		MaxActions:    o.maxActions,
+		MaxModelCalls: o.maxModelCalls,
+		MaxTokens:     o.maxTokens,
+		MaxWallClock:  o.maxWallClock,
+	}
+	var sess *run.Session
+	if o.resume {
+		if loaded, lerr := run.Load(sessPath); lerr == nil {
+			// Read the previous ending before Resume clears it: the run is live
+			// again, but the operator still wants to know why it stopped.
+			previous := loaded.Terminal
+			if rerr := loaded.Resume(eng); rerr != nil {
+				return fmt.Errorf("resume: %w", rerr)
+			}
+			// The session's own snapshot is the better source: it was written on
+			// the same exit path that recorded the terminal reason.
+			if keys := loaded.Restore(st); len(keys) > 0 {
+				priorActions = keys
+			}
+			loaded.Budget = budget
+			sess = loaded
+			fmt.Fprintf(out, "resumed run session %s (resume #%d): %d asset(s), %d finding(s), %d completed action(s); previous ending: %s\n",
+				sess.ID, sess.Resumes, len(st.Assets()), len(st.Findings()), len(priorActions), previous)
+		}
+	}
+	if sess == nil {
+		sess, err = run.NewSession(eng, budget)
+		if err != nil {
+			return err
+		}
+	}
+	envelope := run.NewEnvelope(budget)
+
 	// Bind the signed scope hash + verified-grant count into the audit chain so any
 	// post-hoc scope widening is detectable against the trail.
 	if err := alog.Record("authorization", map[string]any{
@@ -303,7 +367,11 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 		out,
 		engine.Options{DryRun: o.dryRun, MaxCycles: o.cycles, MaxTokens: o.maxTokens, PriorActionKeys: priorActions,
 			HuntMode: o.hunt, HuntMaxHosts: o.huntMaxHosts, Evidence: archiveStore(archive),
-			Sessions: sessions},
+			Sessions: sessions,
+			// One rate authority for the whole engagement (D7): resolved here, by
+			// ID, so every in-process consumer that paces against this client
+			// draws from the same ceiling instead of enforcing a private copy.
+			Pace: pace.For(eng.ID, pace.FromRoE(eng.RoE)), Envelope: envelope},
 	)
 
 	baseCtx := cmd.Context()
@@ -312,6 +380,16 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 	}
 	ctx, stop := signal.NotifyContext(baseCtx, os.Interrupt)
 	defer stop()
+
+	// A wall-clock budget is also a context deadline, so the ceiling bounds
+	// in-flight tool execution too. Without this, one long-running adapter could
+	// outlive the budget and the "never a hang" contract would hold only between
+	// cycles.
+	if o.maxWallClock > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, o.maxWallClock)
+		defer cancel()
+	}
 
 	// Hard-stop the run when the permitted operating window closes (in addition to
 	// SIGINT). No windows configured ⇒ no time-based deadline.
@@ -325,8 +403,34 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 	fmt.Fprintf(out, "tyto %s — engagement %s (%s)\n", version.Version, eng.ID, eng.Client)
 	fmt.Fprintf(out, "planner=%s  dry-run=%v  audit=%s\n", client.Name(), o.dryRun, ap)
 
-	if err := eg.Run(ctx); err != nil {
-		return err
+	runErr := eg.Run(ctx)
+
+	// Record the ending BEFORE anything can fail: a run that was interrupted,
+	// errored or hit a ceiling must still leave a resumable, reportable session
+	// behind. The typed reason comes from the engine, which sets it on every
+	// exit path including the error ones.
+	sess.Usage = eg.Usage()
+	sess.Capture(st, eg.CompletedActionKeys(), eg.Terminal())
+	if err := run.Save(sessPath, sess); err != nil {
+		fmt.Fprintf(out, "warning: could not write the run session: %v\n", err)
+	} else {
+		fmt.Fprintf(out, "run session %s written to %s\n", sess.ID, sessPath)
+	}
+	fmt.Fprintf(out, "ended: %s\n", sess.Terminal)
+
+	// An operator stop (SIGINT, or the operating window closing) is a legitimate
+	// ending, not a failure: it must still produce a deliverable. Anything else
+	// still surfaces, but only AFTER the wrap-up pass has written the report, so
+	// a failed run is never also a lost run.
+	operatorStopped := errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded)
+	if runErr != nil && !operatorStopped {
+		if _, werr := o.wrapUp(eng, st, sess, archiveStore(archive), out); werr != nil {
+			fmt.Fprintf(out, "warning: wrap-up failed: %v\n", werr)
+		}
+		return runErr
+	}
+	if operatorStopped {
+		fmt.Fprintln(out, "the run was stopped before it finished; writing a partial report with everything gathered so far.")
 	}
 
 	// Persist progress so the engagement can be resumed later (SQLite if --db,
@@ -362,13 +466,49 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 	if o.noReport {
 		return nil
 	}
-	return emitReport(o, eng, st, eg.Sessions(), archiveStore(archive), out)
+	// The wrap-up pass (B8) owns the human-readable report: it dedups, fills
+	// unbound evidence, scores every finding and banners a partial run. The
+	// other formats keep their own renderers.
+	// --quality-gate keeps its own path: it WITHHOLDS findings, which the wrap-up
+	// pass deliberately never does, so the operator's explicit opt-in must not be
+	// quietly replaced by a pass that only scores.
+	if (o.reportFormat == "md" || o.reportFormat == "markdown") && !o.qualityGate {
+		_, err := o.wrapUp(eng, st, sess, archiveStore(archive), out)
+		return err
+	}
+	return emitReport(o, eng, st, sess, eg.Sessions(), archiveStore(archive), out)
+}
+
+// wrapUp runs the mandatory termination pass and writes its report. It is called
+// on every exit path, including an interrupted or failed one, so a run that
+// stopped early still leaves a defensible deliverable behind.
+func (o *runOptions) wrapUp(eng *engagement.Engagement, st *state.State, sess *run.Session, ev evidence.Store, out io.Writer) (run.WrapUpResult, error) {
+	res, err := run.WrapUp(run.WrapUpInput{
+		Engagement: eng, State: st, Evidence: ev, Session: sess, Threshold: o.qualityThreshold,
+	})
+	if err != nil {
+		return res, err
+	}
+	if o.reportOut != "" {
+		if werr := os.WriteFile(o.reportOut, []byte(res.Markdown), 0o644); werr != nil {
+			return res, fmt.Errorf("write report: %w", werr)
+		}
+		fmt.Fprintf(out, "report written to %s", o.reportOut)
+		if res.Partial {
+			fmt.Fprint(out, " (PARTIAL — the run did not complete)")
+		}
+		fmt.Fprintln(out)
+		return res, nil
+	}
+	fmt.Fprintln(out)
+	_, werr := io.WriteString(out, res.Markdown+"\n")
+	return res, werr
 }
 
 // emitReport renders the chosen format and writes it to stdout or a file. The
 // sessions map (host→cookie, from the just-finished run) is threaded into the
 // submission report's adversarial re-proof so it re-fetches authenticated.
-func emitReport(o *runOptions, eng *engagement.Engagement, st *state.State, sessions map[string]string, ev evidence.Store, out io.Writer) error {
+func emitReport(o *runOptions, eng *engagement.Engagement, st *state.State, sess *run.Session, sessions map[string]string, ev evidence.Store, out io.Writer) error {
 	var data []byte
 	// The quality gate (H2) operates on the built Report, so md and json share
 	// one gated object: a withheld finding is withheld in both, and the two
@@ -431,6 +571,14 @@ func emitReport(o *runOptions, eng *engagement.Engagement, st *state.State, sess
 		data = b
 	default:
 		return fmt.Errorf("unknown report format %q (want md|submission|json|sarif|html)", o.reportFormat)
+	}
+
+	// Footer: how the run ended, what it spent, and how much of each stated
+	// objective it got through (B2/B7). Appended to the human-readable formats
+	// only — the machine formats have their own schemas and a prose footer would
+	// corrupt them.
+	if sess != nil && (o.reportFormat == "md" || o.reportFormat == "markdown" || o.reportFormat == "submission" || o.reportFormat == "bounty") {
+		data = append(data, []byte("\n"+run.RenderSummary(sess))...)
 	}
 
 	if o.reportOut == "" {
