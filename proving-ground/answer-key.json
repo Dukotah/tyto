@@ -1,21 +1,206 @@
 {
-  "_comment": "Ground truth for proving-ground/lab-vulnapp.py. Each class is a distinct planted issue, and each carries a TIER. tier=regression means the class is FROZEN: bench.py requires it to stay found AND validated on every run, and a loss fails the gate (exit 1). It is not progress. tier=frontier means the class is a live target: it is allowed to be missing, its score is the progress number, and once reached its high-water mark becomes a floor in baseline.json. A class with no tier is treated as regression. bench.py counts a class FOUND when >=1 tyto finding's text (title/tool/description/evidence/repro) contains any of its match strings (case-insensitive), and VALIDATED when such a finding has validated=true. Keep match strings specific enough to avoid cross-matching. When you plant a new issue in the lab app, add a class here in the SAME commit, with its tier.",
-  "target": "http://127.0.0.1:8080",
-  "classes": [
-    { "id": "reflected-xss",        "name": "Reflected XSS at /search?q=",            "severity": "high",     "tier": "regression", "match": ["reflected xss", "cross-site scripting", "xss payload", "reflected input"] },
-    { "id": "sql-injection",        "name": "Error-based SQLi at /item?id=",          "severity": "critical", "tier": "regression", "match": ["sql injection", "sqli", "sql syntax"] },
-    { "id": "open-redirect",        "name": "Open redirect at /redirect?url=",        "severity": "medium",   "tier": "regression", "match": ["open redirect", "unvalidated redirect"] },
-    { "id": "exposed-env",          "name": "Exposed .env (AWS/DB/JWT secrets)",       "severity": "critical", "tier": "regression", "match": [".env", "environment file", "env file"] },
-    { "id": "exposed-git",          "name": "Exposed .git metadata / source leak",     "severity": "high",     "tier": "regression", "match": [".git", "git config", "git metadata", "source code disclosure"] },
-    { "id": "exposed-backup",       "name": "Directory listing + backup.sql dump",     "severity": "high",     "tier": "regression", "match": ["backup.sql", "/backup", "directory listing", "backup file"] },
-    { "id": "secrets-in-js",        "name": "Hardcoded secrets in app.js",             "severity": "high",     "tier": "regression", "match": ["aws", "stripe", "sk_live", "akia", "api key", "hardcoded secret", "access key"] },
-    { "id": "missing-sec-headers",  "name": "Missing security headers",                "severity": "medium",   "tier": "regression", "match": ["security header", "x-frame-options", "content-security-policy", "hsts", "x-content-type", "clickjack"] },
-    { "id": "weak-cookie",          "name": "Cookie without HttpOnly/Secure/SameSite", "severity": "medium",   "tier": "regression", "match": ["httponly", "samesite", "secure flag", "cookie flag", "cookie attribute"] },
-    { "id": "permissive-cors",      "name": "CORS * with credentials",                 "severity": "high",     "tier": "regression", "match": ["cors", "access-control-allow-origin", "cross-origin resource sharing"] },
-    { "id": "dangerous-methods",    "name": "Dangerous HTTP methods (PUT/DELETE/TRACE)","severity": "medium",   "tier": "regression", "match": ["http method", "trace method", "dangerous method", "put method", "delete method"] },
-    { "id": "stale-banner",         "name": "Outdated server banner (Apache 2.2/PHP 5.3)","severity": "low",   "tier": "regression", "match": ["apache/2.2", "php/5.3", "outdated server", "version disclos", "server banner"] },
-    { "id": "graphql-introspection","name": "GraphQL introspection enabled",           "severity": "medium",   "tier": "regression", "match": ["graphql", "introspection"] },
-    { "id": "robots-disclosure",    "name": "robots.txt discloses sensitive paths",    "severity": "low",      "tier": "regression", "match": ["robots.txt", "robots disclosure"] },
-    { "id": "admin-creds-comment",  "name": "Admin creds in HTML comment",             "severity": "high",     "tier": "regression", "match": ["password123", "admin:password", "credentials in comment", "exposed credential"] }
-  ]
+ "_comment": "Ground truth for proving-ground/lab-vulnapp.py. Each class is a distinct planted issue, and each carries a TIER. tier=regression means the class is FROZEN: bench.py requires it to stay found AND validated on every run, and a loss fails the gate (exit 1). It is not progress. tier=frontier means the class is a live target: it is allowed to be missing, its score is the progress number, and once reached its high-water mark becomes a floor in baseline.json. A class with no tier is treated as regression. bench.py counts a class FOUND when >=1 tyto finding's text (title/tool/description/evidence/repro) contains any of its match strings (case-insensitive), and VALIDATED when such a finding has validated=true. Keep match strings specific enough to avoid cross-matching. When you plant a new issue in the lab app, add a class here in the SAME commit, with its tier.",
+ "target": "http://127.0.0.1:8080",
+ "classes": [
+  {
+   "id": "reflected-xss",
+   "name": "Reflected XSS at /search?q=",
+   "severity": "high",
+   "tier": "regression",
+   "match": [
+    "reflected xss",
+    "cross-site scripting",
+    "xss payload",
+    "reflected input"
+   ]
+  },
+  {
+   "id": "sql-injection",
+   "name": "Error-based SQLi at /item?id=",
+   "severity": "critical",
+   "tier": "regression",
+   "match": [
+    "sql injection",
+    "sqli",
+    "sql syntax"
+   ]
+  },
+  {
+   "id": "open-redirect",
+   "name": "Open redirect at /redirect?url=",
+   "severity": "medium",
+   "tier": "regression",
+   "match": [
+    "open redirect",
+    "unvalidated redirect"
+   ]
+  },
+  {
+   "id": "exposed-env",
+   "name": "Exposed .env (AWS/DB/JWT secrets)",
+   "severity": "critical",
+   "tier": "regression",
+   "match": [
+    ".env",
+    "environment file",
+    "env file"
+   ]
+  },
+  {
+   "id": "exposed-git",
+   "name": "Exposed .git metadata / source leak",
+   "severity": "high",
+   "tier": "regression",
+   "match": [
+    ".git",
+    "git config",
+    "git metadata",
+    "source code disclosure"
+   ]
+  },
+  {
+   "id": "exposed-backup",
+   "name": "Directory listing + backup.sql dump",
+   "severity": "high",
+   "tier": "regression",
+   "match": [
+    "backup.sql",
+    "/backup",
+    "directory listing",
+    "backup file"
+   ]
+  },
+  {
+   "id": "secrets-in-js",
+   "name": "Hardcoded secrets in app.js",
+   "severity": "high",
+   "tier": "regression",
+   "match": [
+    "aws",
+    "stripe",
+    "sk_live",
+    "akia",
+    "api key",
+    "hardcoded secret",
+    "access key"
+   ]
+  },
+  {
+   "id": "missing-sec-headers",
+   "name": "Missing security headers",
+   "severity": "medium",
+   "tier": "regression",
+   "match": [
+    "security header",
+    "x-frame-options",
+    "content-security-policy",
+    "hsts",
+    "x-content-type",
+    "clickjack"
+   ]
+  },
+  {
+   "id": "weak-cookie",
+   "name": "Cookie without HttpOnly/Secure/SameSite",
+   "severity": "medium",
+   "tier": "regression",
+   "match": [
+    "httponly",
+    "samesite",
+    "secure flag",
+    "cookie flag",
+    "cookie attribute"
+   ]
+  },
+  {
+   "id": "permissive-cors",
+   "name": "CORS * with credentials",
+   "severity": "high",
+   "tier": "regression",
+   "match": [
+    "cors",
+    "access-control-allow-origin",
+    "cross-origin resource sharing"
+   ]
+  },
+  {
+   "id": "dangerous-methods",
+   "name": "Dangerous HTTP methods (PUT/DELETE/TRACE)",
+   "severity": "medium",
+   "tier": "regression",
+   "match": [
+    "http method",
+    "trace method",
+    "dangerous method",
+    "put method",
+    "delete method"
+   ]
+  },
+  {
+   "id": "stale-banner",
+   "name": "Outdated server banner (Apache 2.2/PHP 5.3)",
+   "severity": "low",
+   "tier": "regression",
+   "match": [
+    "apache/2.2",
+    "php/5.3",
+    "outdated server",
+    "version disclos",
+    "server banner"
+   ]
+  },
+  {
+   "id": "graphql-introspection",
+   "name": "GraphQL introspection enabled",
+   "severity": "medium",
+   "tier": "regression",
+   "match": [
+    "graphql",
+    "introspection"
+   ]
+  },
+  {
+   "id": "robots-disclosure",
+   "name": "robots.txt discloses sensitive paths",
+   "severity": "low",
+   "tier": "regression",
+   "match": [
+    "robots.txt",
+    "robots disclosure"
+   ]
+  },
+  {
+   "id": "admin-creds-comment",
+   "name": "Admin creds in HTML comment",
+   "severity": "high",
+   "tier": "regression",
+   "match": [
+    "password123",
+    "admin:password",
+    "credentials in comment",
+    "exposed credential"
+   ]
+  },
+  {
+   "id": "sourcemap-secret",
+   "name": "Slack token recovered from the published app.js.map sourcesContent (item G9)",
+   "severity": "high",
+   "tier": "frontier",
+   "match": [
+    "sourcemap: src/notify.js",
+    "source map",
+    "sourcemappingurl"
+   ]
+  },
+  {
+   "id": "git-history-secret",
+   "name": "AWS key recovered from the exposed .git object store - deleted in the latest commit, never rotated (item G9)",
+   "severity": "high",
+   "tier": "frontier",
+   "match": [
+    "git history",
+    "repository history readable"
+   ]
+  }
+ ]
 }

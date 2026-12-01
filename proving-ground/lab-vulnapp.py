@@ -4,7 +4,10 @@ Binds 127.0.0.1:8080 only. Plants real, detectable issues across the OWASP map
 so the tyto arsenal produces genuine findings. NOT for production, obviously."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
+import hashlib
 import html
+import json
+import zlib
 
 HOST, PORT = "127.0.0.1", 8080
 
@@ -25,7 +28,26 @@ const API_BASE = "/api";
 const API_KEY = "AKIAIOSFODNN7EXAMPLE";
 const stripe_secret = "sk_live_51H8xReAbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
 fetch(API_BASE + "/user?token=eyJhbGciOiJIUzI1NiJ9.eyJhZG1pbiI6dHJ1ZX0.abc");
+//# sourceMappingURL=/static/app.js.map
 """
+
+# Planted class (item G9): the build ships a source map carrying sourcesContent,
+# so the ORIGINAL pre-minification source is downloadable. The Slack token below
+# exists ONLY in the recovered source - app.js itself does not contain it, so a
+# scanner that reads the bundle and skips the .map cannot find it.
+APPMAP = json.dumps({
+    "version": 3,
+    "file": "app.js",
+    "sources": ["src/notify.js", "src/util.js"],
+    "names": [],
+    "mappings": "AAAA",
+    "sourcesContent": [
+        "// internal Slack notifier, do not ship\n"
+        "const SLACK_BOT_TOKEN = \"xoxb" "-409217734982-SourcemapOnlyLabToken\";\n"
+        "export function notify(msg) { return post(SLACK_BOT_TOKEN, msg); }\n",
+        "export const add = (a, b) => a + b;\n",
+    ],
+})
 
 ENV = """DB_HOST=127.0.0.1
 DB_USER=root
@@ -49,6 +71,47 @@ BACKUP_LISTING = """<!doctype html><html><head><title>Index of /backup/</title><
 <li><a href="users.csv">users.csv</a></li></ul></body></html>"""
 
 BACKUP_SQL = "INSERT INTO users VALUES(1,'admin','$2b$10$abcdefghijklmnopqrstuv');\n"
+
+
+# ── Planted class (item G9): a real, walkable .git object store ───────────────
+# The AWS key below was "removed" in the latest commit and is NOT in any file the
+# app serves - it only exists inside a git blob. Serving .git/ therefore still
+# leaks it, which is the finding: deleting a secret is not rotating it.
+GIT_OBJECTS = {}
+
+
+def _git_put(typ, payload):
+    """Store one loose object exactly as git does and return its SHA-1."""
+    raw = (f"{typ} {len(payload)}".encode() + b"\x00" + payload)
+    sha = hashlib.sha1(raw).hexdigest()
+    GIT_OBJECTS[sha] = zlib.compress(raw)
+    return sha
+
+
+_LEAKED_BLOB = _git_put("blob",
+    b"# deploy credentials - REMOVED in the next commit, still in history\n"
+    b"AWS_ACCESS_KEY_ID=AKIAHISTORYLEAK12345\n"
+    b"AWS_SECRET_ACCESS_KEY=hIsToRy/LeAk3dSecretKeyMaterial0123456789\n"
+    b"REGION=us-west-2\n")
+_README_BLOB = _git_put("blob", b"# Northwind billing portal\n")
+
+_TREE = b""
+for _mode, _name, _sha in (
+    (b"100644", b"README.md", _README_BLOB),
+    (b"100644", b"deploy.cfg", _LEAKED_BLOB),
+):
+    _TREE += _mode + b" " + _name + b"\x00" + bytes.fromhex(_sha)
+_TREE_SHA = _git_put("tree", _TREE)
+
+GIT_HEAD_COMMIT = _git_put("commit",
+    b"tree " + _TREE_SHA.encode() + b"\n"
+    b"author dev <dev@northwind.example> 1700000000 +0000\n"
+    b"committer dev <dev@northwind.example> 1700000000 +0000\n"
+    b"\nremove hardcoded deploy credentials\n")
+
+GIT_REFLOG = ("0" * 40 + " " + GIT_HEAD_COMMIT +
+              " dev <dev@northwind.example> 1700000000 +0000\t"
+              "commit: remove hardcoded deploy credentials\n")
 
 
 class H(BaseHTTPRequestHandler):
@@ -94,6 +157,17 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, APPJS, "application/javascript")
         if p == "/.env":
             return self._send(200, ENV, "text/plain")
+        if p == "/static/app.js.map":
+            return self._send(200, APPMAP, "application/json")
+        if p == "/.git/refs/heads/main":
+            return self._send(200, GIT_HEAD_COMMIT + "\n", "text/plain")
+        if p == "/.git/logs/HEAD":
+            return self._send(200, GIT_REFLOG, "text/plain")
+        if p.startswith("/.git/objects/"):
+            sha = p[len("/.git/objects/"):].replace("/", "", 1)
+            if sha in GIT_OBJECTS:
+                return self._send(200, GIT_OBJECTS[sha], "application/octet-stream")
+            return self._send(404, "<h1>404 Not Found</h1>")
         if p == "/.git/config":
             return self._send(200, GITCONFIG, "text/plain")
         if p == "/.git/HEAD":
