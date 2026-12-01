@@ -332,7 +332,7 @@ func (q *Queue) AskQuestion(kind, question, context, by string) (Question, bool,
 	defer q.mu.Unlock()
 	kind = NormalizeKind(kind)
 	question = strings.TrimSpace(question)
-	id := questionID(kind, question)
+	id := questionID(question)
 	if cur := q.findQ(id); cur != nil {
 		out := *cur
 		return out, false, nil
@@ -396,8 +396,11 @@ func (q *Queue) Questions() []Question {
 	return out
 }
 
-func questionID(kind, question string) string {
-	sum := sha256.Sum256([]byte(kind + "\x00" + question))
+// questionID is derived from the question TEXT alone, so a driver that re-asks
+// the same thing — with the kind omitted, or guessed differently the second time
+// — polls the one record instead of queueing the operator a duplicate.
+func questionID(question string) string {
+	sum := sha256.Sum256([]byte(question))
 	return "ask-" + hex.EncodeToString(sum[:])[:12]
 }
 

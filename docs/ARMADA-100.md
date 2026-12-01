@@ -205,10 +205,11 @@ security tooling. This is the highest-leverage lane.*
   Emit MCP progress notifications + a `tyto_jobs{}` poll so the driver fires a long
   scan, keeps reasoning, and collects later.
   *Done when:* a 5-minute nuclei run no longer blocks the driver; results land via `tyto_jobs`. *Deps:* A1. *M*
-- **A9 · `tyto_ask_operator`** — a structured question channel (ARTEX calls this
+- ✅ **A9 · `tyto_ask_operator`** — a structured question channel (ARTEX calls this
   ask-operator) so the driver can request a credential, a scope clarification or a
   go/no-go without inventing an answer.
   *Done when:* question + answer are audit-logged and the run blocks rather than guessing. *Deps:* A1. *S*
+  **✅ LANDED (wave 13):** MCP tool surface **9 → 10**. `tyto_ask_operator{question, kind, context}` records a durable question (kinds: credential / scope / go_no_go / other) and returns WAITING with an explicit "do not invent an answer" instruction; the same call (or `{id}`) returns ANSWERED once the owner runs `tyto approvals answer <id> "<answer>"`, which works across a driver restart. Both halves are audited (`operator_question`, `operator_answer`), and a `--secret` answer is audited only as a redacted sha256 handle — test-asserted that the plaintext never reaches the log. Asking adds no gate: it executes no tool, enters no approval queue and writes no decision record (asserted).
 - **A10 · Skill packs as MCP resources** — expose `internal/methodology` phases and
   per-class playbooks as MCP *resources* (not tools) so the driver pulls a playbook
   on demand. This is the clean-room answer to ARTEX's `skills/` directory.

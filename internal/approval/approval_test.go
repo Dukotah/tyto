@@ -325,3 +325,21 @@ func TestJustifyCoversEveryStatus(t *testing.T) {
 		t.Fatalf("rendered %d distinct dispositions for %d statuses", len(seen), len(statuses))
 	}
 }
+
+// A re-ask with the kind omitted or guessed differently must find the SAME
+// record: the question text is the identity, so the owner is never queued a
+// duplicate of a question they have already answered.
+func TestQuestionIdentityIsTheTextAlone(t *testing.T) {
+	q := NewMemory()
+	first, created, _ := q.AskQuestion("scope", "is 127.0.0.2 in scope?", "", "driver")
+	if !created {
+		t.Fatal("first ask did not create a record")
+	}
+	again, created, _ := q.AskQuestion("", "is 127.0.0.2 in scope?", "", "driver")
+	if created || again.ID != first.ID {
+		t.Fatalf("re-asking with no kind queued a duplicate: %s vs %s", again.ID, first.ID)
+	}
+	if n := len(q.Questions()); n != 1 {
+		t.Fatalf("%d questions for one text, want 1", n)
+	}
+}

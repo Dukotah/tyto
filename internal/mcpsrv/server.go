@@ -380,6 +380,10 @@ func (s *Server) Handlers() map[string]ToolHandler {
 			return s.execAction(ctx, argStr(args, "tool"), argStr(args, "target"),
 				argParams(args, "params"), argStr(args, "rationale"), argBool(args, "approve"))
 		},
+		"tyto_ask_operator": func(_ context.Context, args map[string]any) (string, bool) {
+			return s.askOperatorText(argStr(args, "id"), argStr(args, "kind"),
+				argStr(args, "question"), argStr(args, "context"))
+		},
 		"tyto_pending": func(context.Context, map[string]any) (string, bool) {
 			return s.pendingText()
 		},

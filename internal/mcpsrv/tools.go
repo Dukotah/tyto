@@ -63,6 +63,20 @@ func ToolManifest() []map[string]any {
 			},
 		},
 		{
+			"name":        "tyto_ask_operator",
+			"description": "Ask the human operator a question instead of guessing. Use it whenever the next step depends on something you do not actually know: a credential to try, whether a host or path is in scope, or a go/no-go on an intrusive step. The question is recorded durably and the run BLOCKS on it — you get WAITING until the operator answers (they may answer from their own terminal, even after you restart), then the same call returns the answer. Never invent a credential, a target or a go-ahead that you could have asked for. Asking is not an action: it touches no target and passes through no gate.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{},
+				"properties": map[string]any{
+					"question": map[string]any{"type": "string", "description": "what you need to know, as one specific question. Re-sending the same text polls it rather than asking twice."},
+					"kind":     map[string]any{"type": "string", "description": "credential | scope | go_no_go | other — what sort of answer you need"},
+					"context":  map[string]any{"type": "string", "description": "what you were doing and why the answer is needed (recorded with the question)"},
+					"id":       map[string]any{"type": "string", "description": "poll a question you already asked, e.g. ask-7c21f9a0b3d1 — omit 'question' when polling"},
+				},
+			},
+		},
+		{
 			"name":        "tyto_pending",
 			"description": "List every gated action that is waiting on a human decision, each with the exact request, why the guard gated it, its blast radius, and who has or has not cleared it. Approvals are DURABLE: a gate you hit before a disconnect is still here, and an approval the operator gave out-of-band (from the CLI) shows up as cleared. Call this instead of guessing whether you were approved, and instead of asking the operator the same question twice.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
