@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-01T01:48:13Z",
+    "generated": "2026-12-01T01:50:59Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "bb7c6cb",
-    "duration_s": 9.8,
+    "commit": "9d7d33b",
+    "duration_s": 8.5,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -288,7 +288,7 @@
     "false_positives": 0,
     "precision": 1.0,
     "precision_pct": 100.0,
-    "unjudged_findings": 49,
+    "unjudged_findings": 41,
     "decoys": [
       {
         "id": "benign-500",
@@ -637,11 +637,11 @@
     }
   },
   "findings": {
-    "raw": 186,
-    "unmatched": 151,
+    "raw": 170,
+    "unmatched": 135,
     "northwind": 71,
-    "multihost": 65,
-    "surfaces": 50
+    "multihost": 57,
+    "surfaces": 42
   },
   "gate": {
     "status": "pass",
@@ -669,7 +669,7 @@
     "unproven_findings": 30,
     "unproven_classes": [],
     "artifacts": 433,
-    "artifact_bytes": 158031,
+    "artifact_bytes": 157991,
     "manifests_checked": 40,
     "manifests_failed": 0
   },
@@ -1051,6 +1051,6 @@
       "surface": "sourcemap"
     }
   ],
-  "trend_lines": 13,
+  "trend_lines": 14,
   "trend_file": "trend.jsonl"
 }

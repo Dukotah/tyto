@@ -945,8 +945,8 @@ def print_report(sc):
 
     print("\nFRONTIER TIER — this is the progress number.")
     if sc.get("multihost") is None:
-        print("  not measured — the multi-host lab was skipped (--no-multihost),"
-              " and the frontier tier lives entirely on it.")
+        print("  not measured — a live lab was skipped (--no-multihost /"
+              " --no-surfaces), and the frontier tier is the union of the two.")
     elif fro["classes"]:
         print(f"  found {fmt(fro['found'], fro['classes'])}"
               f"   validated {fmt(fro['validated'], fro['classes'])}"

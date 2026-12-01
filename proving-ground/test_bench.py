@@ -847,5 +847,56 @@ class TestRealDecoyCorpus(unittest.TestCase):
                             "decoy is untestable by construction")
 
 
+
+class TestBenchmarkCI(unittest.TestCase):
+    """The CI wiring (item I9). Asserted as text, not parsed YAML, so these tests
+    need nothing installed and run in the same CI job they describe."""
+
+    WF = ROOT.parent / ".github" / "workflows" / "benchmark.yml"
+
+    def setUp(self):
+        self.assertTrue(self.WF.exists(), "the benchmark workflow is missing")
+        self.src = self.WF.read_text(encoding="utf-8")
+
+    def test_the_regression_tier_runs_on_every_pull_request(self):
+        """I9 says every PR to a LANE branch, not just to main. A `branches: [main]`
+        filter would silently skip the armada's own branches, which is where the
+        regressions would come from."""
+        self.assertIn("pull_request:", self.src)
+        self.assertIn('branches: ["**"]', self.src)
+
+    def test_the_frontier_tier_is_nightly_and_not_a_pr_gate(self):
+        """Frontier numbers are ALLOWED to be low. Gating a PR on them would punish
+        an honest measurement."""
+        self.assertIn("schedule:", self.src)
+        self.assertIn("cron:", self.src)
+        self.assertIn("github.event_name == 'schedule' || "
+                      "github.event_name == 'workflow_dispatch'", self.src)
+
+    def test_no_job_disables_the_gate(self):
+        """--no-gate makes bench.py exit 0 on a regression. In CI that turns the
+        merge gate into a decoration, which is the one way this item can be
+        'delivered' and be worthless."""
+        self.assertNotIn("--no-gate", self.src)
+
+    def test_the_regression_job_name_is_stable_for_branch_protection(self):
+        """'A PR that drops a regression class cannot be merged' is only literally
+        true once this job is a REQUIRED check, which is a repo setting. The name it
+        would be required under must not drift."""
+        self.assertIn("regression-tier:", self.src)
+        self.assertIn("REQUIRED status check", self.src)
+
+    def test_ci_proves_the_gate_bites_rather_than_assuming_it(self):
+        self.assertIn("Prove the gate still bites", self.src)
+        for kind in ("frozen_class_lost", "frozen_class_unvalidated",
+                     "below_floor", "above_ceiling"):
+            self.assertIn(kind, self.src,
+                          f"CI does not assert the {kind} verdict")
+
+    def test_ci_runs_the_instrument_tests_before_trusting_the_score(self):
+        """A broken matcher could report 15/15 against a lab that answers nothing."""
+        self.assertIn("unittest discover -s proving-ground", self.src)
+
+
 if __name__ == "__main__":
     unittest.main()
