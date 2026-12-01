@@ -63,6 +63,25 @@ func ToolManifest() []map[string]any {
 			},
 		},
 		{
+			"name":        "tyto_pending",
+			"description": "List every gated action that is waiting on a human decision, each with the exact request, why the guard gated it, its blast radius, and who has or has not cleared it. Approvals are DURABLE: a gate you hit before a disconnect is still here, and an approval the operator gave out-of-band (from the CLI) shows up as cleared. Call this instead of guessing whether you were approved, and instead of asking the operator the same question twice.",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+		},
+		{
+			"name":        "tyto_approve",
+			"description": "Record the operator's decision on one queued request from tyto_pending. This is the same relayed human sign-off as approve=true on tyto_execute — only call it when the human has actually said yes (or no). It runs nothing: re-attempt the action afterwards and it executes once, after the Scope Guard is re-checked. A refusal is recorded too, so you are told no instead of re-asking. It cannot clear a denial, and the operator can equally clear it with `tyto approvals approve <id>`.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id":      map[string]any{"type": "string", "description": "the approval id from tyto_pending or from a BLOCKED reply, e.g. apr-1f3c9a0b2d44"},
+					"approve": map[string]any{"type": "boolean", "description": "true (default) to authorize, false to record the operator's refusal"},
+					"by":      map[string]any{"type": "string", "description": "who signed off, if the operator named themselves (recorded as a relayed claim, not as proof)"},
+					"note":    map[string]any{"type": "string", "description": "why they decided that (recorded with the decision)"},
+				},
+			},
+		},
+		{
 			"name":        "tyto_result",
 			"description": "Fetch part of a previous tool result in full. Every tyto_execute / tyto_kali reply is summarized to fit your context and tagged with a result_id; this retrieves the un-truncated data behind it. Paths: \"output\" (the raw tool output), \"findings\", \"findings.0.evidence\", \"assets\", \"credentials\" (redacted). Omit `path` to list the available paths. Use this instead of re-running a scan.",
 			"inputSchema": map[string]any{

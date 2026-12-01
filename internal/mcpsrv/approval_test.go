@@ -252,3 +252,119 @@ func TestMemoryQueueServerStillGates(t *testing.T) {
 		t.Fatal("a server with no approval path has a nil queue; the gate would panic")
 	}
 }
+
+// ---- A6: the approval flow as MCP tools ----------------------------------
+
+// The whole A6 loop over MCP only: hit the gate, enumerate it, clear it, run it.
+func TestPendingAndApproveClearAGateOverMCP(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "approvals.json")
+	tl := gatedProbe()
+	srv, sink := newQueuedServer(t, path, tl)
+	ctx := context.Background()
+
+	out, _ := srv.Call(ctx, "tyto_pending", nil)
+	if !strings.Contains(out, "No gated actions") {
+		t.Fatalf("a fresh queue is not empty: %q", out)
+	}
+
+	blocked, _ := srv.Call(ctx, "tyto_execute", execArgs())
+	if !strings.HasPrefix(blocked, "BLOCKED") {
+		t.Fatalf("want BLOCKED, got %q", blocked)
+	}
+	id := findEntry(t, sink, "approval_requested").Data["approval_id"].(string)
+
+	out, isErr := srv.Call(ctx, "tyto_pending", nil)
+	if isErr {
+		t.Fatalf("tyto_pending errored: %q", out)
+	}
+	for _, want := range []string{id, "why gated", "blast radius", "waiting on"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("tyto_pending output missing %q:\n%s", want, out)
+		}
+	}
+
+	out, isErr = srv.Call(ctx, "tyto_approve", map[string]any{"id": id, "note": "lab host"})
+	if isErr {
+		t.Fatalf("tyto_approve errored: %q", out)
+	}
+	if tl.called != 0 {
+		t.Fatal("tyto_approve executed the action itself; approving must not run anything")
+	}
+	if !strings.Contains(out, "lab host") {
+		t.Errorf("the decision note was not recorded in the reply:\n%s", out)
+	}
+	g := findEntry(t, sink, "approval_granted")
+	if relayed, _ := g.Data["relayed"].(bool); !relayed {
+		t.Fatalf("a tyto_approve decision was not labelled as a driver relay: %#v", g.Data)
+	}
+	if src, _ := g.Data["source"].(string); src != "mcp-tyto_approve" {
+		t.Errorf("source = %q, want mcp-tyto_approve", src)
+	}
+
+	// Re-attempt: it runs, once.
+	out, isErr = srv.Call(ctx, "tyto_execute", execArgs())
+	if isErr || strings.HasPrefix(out, "BLOCKED") {
+		t.Fatalf("the cleared gate did not run: isErr=%v out=%q", isErr, out)
+	}
+	if tl.called != 1 {
+		t.Fatalf("tool called %d times, want 1", tl.called)
+	}
+	out, _ = srv.Call(ctx, "tyto_execute", execArgs())
+	if !strings.HasPrefix(out, "BLOCKED") {
+		t.Fatalf("a spent approval ran the action twice: %q", out)
+	}
+	if tl.called != 1 {
+		t.Fatalf("tool called %d times after the approval was spent, want 1", tl.called)
+	}
+}
+
+// tyto_approve{approve:false} records the operator's refusal durably.
+func TestApproveToolCanRecordARefusal(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "approvals.json")
+	tl := gatedProbe()
+	srv, sink := newQueuedServer(t, path, tl)
+	ctx := context.Background()
+	srv.Call(ctx, "tyto_execute", execArgs())
+	id := findEntry(t, sink, "approval_requested").Data["approval_id"].(string)
+
+	out, isErr := srv.Call(ctx, "tyto_approve", map[string]any{"id": id, "approve": false, "note": "not today"})
+	if isErr {
+		t.Fatalf("tyto_approve errored: %q", out)
+	}
+	findEntry(t, sink, "approval_refused")
+	out, _ = srv.Call(ctx, "tyto_execute", execArgs())
+	if !strings.HasPrefix(out, "REFUSED") {
+		t.Fatalf("want REFUSED after a recorded refusal, got %q", out)
+	}
+	if tl.called != 0 {
+		t.Fatal("a refused action ran")
+	}
+}
+
+// tyto_approve cannot invent a request, and cannot clear a guard DENY (a denied
+// action has no queue record at all, so there is nothing to approve).
+func TestApproveToolCannotInventOrClearADeny(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "approvals.json")
+	tl := gatedProbe()
+	srv, _ := newQueuedServer(t, path, tl)
+	ctx := context.Background()
+
+	out, isErr := srv.Call(ctx, "tyto_approve", map[string]any{"id": "apr-deadbeefdead"})
+	if !isErr || !strings.Contains(out, "no approval request") {
+		t.Fatalf("approving an unknown id must error, got isErr=%v %q", isErr, out)
+	}
+	if out, isErr := srv.Call(ctx, "tyto_approve", map[string]any{}); !isErr || !strings.Contains(out, "'id' is required") {
+		t.Fatalf("tyto_approve with no id must error, got isErr=%v %q", isErr, out)
+	}
+
+	args := execArgs()
+	args["target"] = "10.9.9.9" // out of scope: a guard DENY
+	srv.Call(ctx, "tyto_execute", args)
+	id := approval.Fingerprint(testEngagement().ID, "gatedprobe", "10.9.9.9", map[string]string{"mode": "deep"})
+	if out, isErr := srv.Call(ctx, "tyto_approve", map[string]any{"id": id}); !isErr {
+		t.Fatalf("a denied action was approvable: %q", out)
+	}
+	if tl.called != 0 {
+		t.Fatal("an out-of-scope action ran")
+	}
+}

@@ -192,10 +192,11 @@ security tooling. This is the highest-leverage lane.*
   allowed instead, whether `approve:true` would clear it).
   *Done when:* every deny code has a remediation field + test; driver never retries blind. *Deps:* A1. *S*
   **✅ LANDED (wave 12):** **9/9 → 10/10** deny codes carry a machine-readable remediation (the 10th, `hard_denied`, was wired at integration time — see §0 note); totality is now asserted against the guard, not a hardcoded count.
-- **A6 · Approval as a first-class MCP flow** — today `approve:true` is a param.
+- ✅ **A6 · Approval as a first-class MCP flow** — today `approve:true` is a param.
   Add `tyto_pending{}` / `tyto_approve{id}` so a gated action becomes a durable,
   resumable request the owner can clear from the console or the CLI, not a re-call.
   *Done when:* a `RequireApproval` action survives a driver restart and completes after out-of-band approval. *Deps:* A1, D1. *M*
+  **✅ LANDED (wave 13):** MCP tool surface **7 → 9**: `tyto_pending{}` enumerates every durable gated request with its justification, `tyto_approve{id, approve, by, note}` records the decision. The restart property is test-asserted end to end (gate in server #1 → owner clears it from the file in another process → server #2 re-attempts and it runs, once). Same trust as the old `approve:true` param — both are driver relays, logged `relayed:true` — and a guard Deny has no queue record to approve.
 - **A7 · MCP session resume** — `tyto_session{resume|new}` binding a driver to an
   engagement run, so a dropped Claude Code session re-attaches to the same run,
   frontier and audit chain.

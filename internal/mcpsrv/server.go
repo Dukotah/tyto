@@ -380,6 +380,16 @@ func (s *Server) Handlers() map[string]ToolHandler {
 			return s.execAction(ctx, argStr(args, "tool"), argStr(args, "target"),
 				argParams(args, "params"), argStr(args, "rationale"), argBool(args, "approve"))
 		},
+		"tyto_pending": func(context.Context, map[string]any) (string, bool) {
+			return s.pendingText()
+		},
+		"tyto_approve": func(_ context.Context, args map[string]any) (string, bool) {
+			approve := true
+			if _, ok := args["approve"]; ok {
+				approve = argBool(args, "approve")
+			}
+			return s.approveText(argStr(args, "id"), argStr(args, "by"), argStr(args, "note"), approve)
+		},
 		"tyto_result": func(_ context.Context, args map[string]any) (string, bool) {
 			return s.resultDrillDown(argStr(args, "id"), argStr(args, "path"))
 		},
