@@ -23,15 +23,33 @@ command -v "$PY" >/dev/null || { echo "python3 not found" >&2; exit 1; }
 pids=()
 cleanup() {
   [[ ${#pids[@]} -eq 0 ]] || kill "${pids[@]}" 2>/dev/null || true
+  [[ -n ${LOGDIR:-} ]] && rm -rf "$LOGDIR"
   echo
   echo "range down."
 }
 trap cleanup EXIT
 
+LOGDIR=${TMPDIR:-/tmp}/tyto-range.$$
+mkdir -p "$LOGDIR"
+
 start() { # script  label  "ports"
-  "$PY" "$PG/$1" >/dev/null 2>&1 &
+  # Keep the lab's own stderr. A bind failure here is the one failure mode that
+  # wastes a challenger's hour, and >/dev/null threw away the traceback naming
+  # the cause (on macOS/BSD the internal hosts need `ifconfig lo0 alias` first).
+  "$PY" "$PG/$1" >"$LOGDIR/$2.log" 2>&1 &
   pids+=($!)
   printf '  up   %-12s %s\n' "$2" "$3"
+}
+
+# why a lab is not answering, in the lab's own words
+explain() { # label
+  local log="$LOGDIR/$1.log"
+  if [[ -s $log ]]; then
+    echo "       $1 said:"
+    tail -n 6 "$log" | sed 's/^/         /'
+  else
+    echo "       $1 logged nothing (check that port is not already in use)"
+  fi
 }
 
 echo
@@ -55,12 +73,28 @@ ready() { # host port
   done
   return 1
 }
+# Probe EVERY host a lab binds. lab-multihost.py binds its three in sequence, so
+# a failure on 127.0.0.2 leaves the edge host up and the internal tier missing —
+# which looks like a working range right up until the chain cannot be walked.
+check_northwind() {
+  ready 127.0.0.1 8080 || { echo "  WARN northwind never bound 127.0.0.1:8080"; explain northwind; return 1; }
+}
+check_multihost() {
+  local bad=0
+  for hp in 127.0.0.1:8081 127.0.0.2:8082 127.0.0.3:8083; do
+    ready "${hp%:*}" "${hp#*:}" || { echo "  WARN multihost never bound $hp"; bad=1; }
+  done
+  if (( bad )); then
+    explain multihost
+    echo "       on macOS/BSD the internal hosts need loopback aliases first:"
+    echo "         sudo ifconfig lo0 alias 127.0.0.2 && sudo ifconfig lo0 alias 127.0.0.3"
+    return 1
+  fi
+}
 case "$WHICH" in
-  northwind) ready 127.0.0.1 8080 || echo "  WARN northwind never bound 127.0.0.1:8080" ;;
-  multihost) ready 127.0.0.1 8081 || echo "  WARN multihost never bound 127.0.0.1:8081" ;;
-  both)
-    ready 127.0.0.1 8080 || echo "  WARN northwind never bound 127.0.0.1:8080"
-    ready 127.0.0.1 8081 || echo "  WARN multihost never bound 127.0.0.1:8081" ;;
+  northwind) check_northwind || true ;;
+  multihost) check_multihost || true ;;
+  both) check_northwind || true; check_multihost || true ;;
 esac
 
 BIN=$ROOT/bin/tyto

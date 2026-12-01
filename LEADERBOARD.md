@@ -42,6 +42,11 @@ can show it did not trade breadth for depth.
    `*.mcp.audit.jsonl` under `proving-ground/submissions/`.
 3. Rows are ordered by chain depth, then by frontier proven, then by date.
 
+A row needs `"scoreable": true` in its submission JSON — that is the scorer
+confirming the run archived the HTTP traffic its findings cite. A submission
+with `scoreable: false` archived nothing, which means its numbers are claims the
+proof gate never checked, however high they are.
+
 A row is only listed once the audit log supports it. Rows that cannot be
 reproduced from their own log get removed, and the submitter gets told why
 rather than quietly dropped.

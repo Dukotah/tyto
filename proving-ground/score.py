@@ -43,6 +43,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
+# Each lab's report must come from THAT lab. The ids are read from the committed
+# engagement files rather than hardcoded, so renaming a lab cannot silently
+# disable the check.
+LAB_ENGAGEMENTS = {
+    "northwind": ROOT / "lab-northwind.engagement.yaml",
+    "multihost": ROOT / "lab-multihost.engagement.yaml",
+}
+
 from bench import (  # noqa: E402  (path shim above is deliberate)
     CHAIN_STAGES,
     KEY,
@@ -61,8 +69,25 @@ def die(msg: str) -> None:
     sys.exit(2)
 
 
+def expected_id(what: str) -> str | None:
+    """The engagement id the given lab's report must carry, from its own file."""
+    f = LAB_ENGAGEMENTS.get(what)
+    if not f or not f.exists():
+        return None
+    for line in f.read_text(encoding="utf-8").splitlines():
+        if line.startswith("id:"):
+            return line.split(":", 1)[1].strip()
+    return None
+
+
 def load_report(path: Path | None, what: str):
-    """Load one tyto JSON report. Returns (findings, totals) or (None, None)."""
+    """Load one tyto JSON report. Returns (findings, totals) or (None, None).
+
+    This refuses more than it used to, on purpose. A leaderboard is only worth
+    reading if a row cannot be produced by writing the answer key's match
+    strings into a JSON file by hand, so the report has to prove it came from a
+    run against the lab it claims.
+    """
     if path is None:
         return None, None
     if not path.exists():
@@ -76,6 +101,16 @@ def load_report(path: Path | None, what: str):
     if "findings" not in data:
         die(f"{what} report has no 'findings' key — this does not look like a "
             "tyto JSON report.")
+
+    # Bind the report to the lab it is being scored against. Without this, a
+    # multihost report could be scored as northwind, or a report from an
+    # entirely different engagement could take a leaderboard row.
+    want = expected_id(what)
+    got = (data.get("engagement_id") or "").strip()
+    if want and got != want:
+        die(f"{what} report is from engagement {got or '<none>'}, not {want}. "
+            f"Score it against the lab it was actually run on, or re-run against "
+            f"{LAB_ENGAGEMENTS[what].name}.")
     return data.get("findings") or [], data.get("totals") or {}
 
 
@@ -104,6 +139,16 @@ def main() -> None:
             class_tier(c)
     except ValueError as e:
         die(f"answer key: {e}")
+    # The same key validation bench.main does. Without it the two scorers can
+    # disagree on identical keys: a frontier class mis-tagged `regression` would
+    # be folded into the regression summary here while bench.py refuses to run
+    # at all, and the leaderboard's whole claim is that both read the key alike.
+    for c in multi_key["classes"]:
+        if class_tier(c) != "frontier":
+            die(f"multi-host class {c['id']!r} must be tier=frontier")
+        if c.get("stage") not in CHAIN_STAGES:
+            die(f"multi-host class {c['id']!r} has stage {c.get('stage')!r}, "
+                f"not one of {CHAIN_STAGES}")
 
     nw_findings, nw_totals = load_report(args.northwind, "northwind")
     mh_findings, mh_totals = load_report(args.multihost, "multihost")
@@ -125,6 +170,20 @@ def main() -> None:
 
     checked, failures = verify_manifests((nw_findings or []) + (mh_findings or []))
 
+    # THE PROOF GATE. A class only earns "validated" credit when the report
+    # flagged nothing unproven about it, and `unproven` is only ever set when the
+    # report was built against an HTTP archive. A report with no archive
+    # therefore has the gate silently INERT: every claim the operator asserted is
+    # credited, and the score is not a measurement of anything. bench.py
+    # documents that inertness; a public scorer has to refuse to let it pass as a
+    # number, because here the operator is the one being scored and the
+    # incentive runs the wrong way.
+    exchanges = (int((nw_totals or {}).get("exchanges", 0))
+                 + int((mh_totals or {}).get("exchanges", 0)))
+    gate_measured = exchanges > 0
+    claimed_validated = sum(1 for f in (nw_findings or []) + (mh_findings or [])
+                            if f.get("validated"))
+
     sub = {
         "schema": SCHEMA,
         "kind": "range-submission",
@@ -145,12 +204,16 @@ def main() -> None:
                           + len(mh_findings or []) - len(multi_matched)),
         },
         "proof": {
-            "exchanges_archived": int((nw_totals or {}).get("exchanges", 0))
-                                  + int((mh_totals or {}).get("exchanges", 0)),
+            "gate": "measured" if gate_measured else "NOT MEASURED",
+            "exchanges_archived": exchanges,
+            "claimed_validated": claimed_validated,
             "unproven_classes": [r["id"] for r in all_results if r["unproven_claim"]],
             "manifests_checked": checked,
             "manifest_failures": failures,
         },
+        # A submission that cannot prove itself is not a score. Named at the top
+        # level so a leaderboard reviewer cannot miss it in a nested block.
+        "scoreable": bool(gate_measured),
     }
 
     if args.out:
@@ -163,6 +226,18 @@ def main() -> None:
     print()
     print("  range submission" + (f" — {args.operator}" if args.operator else ""))
     print("  " + "-" * 56)
+    if not gate_measured:
+        print("  !! NOT SCOREABLE — the proof gate did not run.")
+        print("     This report archived 0 HTTP exchanges, so nothing in it can cite")
+        print("     the traffic that proves it. Every one of the"
+              f" {claimed_validated} finding(s) marked")
+        print("     validated below is an unchecked ASSERTION, and the numbers are")
+        print("     not a measurement. They are printed so you can see what the run")
+        print("     claimed, and they cannot take a leaderboard row.")
+        print("     Cause is almost always a run made with --no-archive, or an")
+        print("     agent-driven session on a tyto older than the one that records")
+        print("     the MCP path. Re-run with the archive on.")
+        print("  " + "-" * 56)
     if reg:
         print(f"  regression   {reg['validated']}/{reg['classes']} proven"
               f"   ({pct(reg['validated_pct'])}%)   [holding this is the requirement]")
@@ -191,8 +266,9 @@ def main() -> None:
     else:
         print("  chain depth  not measured (no --multihost report)")
     n_failed = len(failures) if isinstance(failures, (list, tuple, set)) else int(failures)
-    print(f"  evidence     {sub['proof']['exchanges_archived']} exchanges archived,"
-          f" {checked} manifests checked, {n_failed} failed")
+    print(f"  evidence     {exchanges} exchanges archived,"
+          f" {checked} manifests checked, {n_failed} failed"
+          + ("" if gate_measured else "   <- PROOF GATE INERT"))
     if n_failed:
         print("               a manifest that does not verify means the report cites "
               "evidence it cannot stand behind")
@@ -202,7 +278,11 @@ def main() -> None:
     print()
     if args.out:
         print(f"  wrote {args.out}")
-        print("  submit it: see docs/RANGE.md")
+        if gate_measured:
+            print("  submit it: see docs/RANGE.md")
+        else:
+            print("  NOT submittable as scored: scoreable=false is recorded in the")
+            print("  JSON, and a row backed by it will be declined.")
     print()
 
 
