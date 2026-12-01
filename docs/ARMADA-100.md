@@ -452,7 +452,20 @@ dead benchmark is an armada producing unverified claims.*
   a regression are different things and neither can silently slip.
   *Done when:* bench separates regression from frontier scores, and a regression in any axis fails the gate. *Deps:* none. *S*
   **✅ LANDED (wave 12):** scorecard v2: regression tier **frozen at 15/15** + a gate that exits 1 on a lost class or a metric below its floor; frontier tier is the only progress number.
-- **I2 · Autonomy tier (P5, carried forward)** — run the benchmark under a real planner: local Ollama *and* an MCP-driven frontier pass, recording a separate scorecard per driver. *Done when:* `scorecard.json` holds scripted vs ollama vs mcp columns; autonomy stops being "unmeasured." *Deps:* I1. *M*
+- ✅ **I2 · Autonomy tier (P5, carried forward)** — ✅ **DONE 2026-11-30** (`armada/lane-i2`).
+  `scorecard.json` now carries a `drivers` block with a column per driver and axis 5
+  stops reading a flat "unmeasured": **scripted** = measured, labelled as the
+  arsenal ceiling and explicitly *not* autonomy; **mcp** = measured, filled from
+  the I3 harness (found mean **10.5/15**, min 10, max 11, stdev 0.71, 2 runs,
+  class stability 61.5%); **ollama** = `never_run`, reason
+  *unmeasured-pending-a-model* — there is no local model on this box and installing
+  one was out of scope, so the column names the blank instead of hiding it. Two
+  honesty rules are enforced by tests: naming a driver is no longer the same as
+  measuring one (the old axis-5 branch reported `measured: true` for any non-
+  scripted driver name, whether or not a model had run), and the mcp column carries
+  a `not_comparable_note` because its found-count comes off the driver's own tool
+  results, not the proof-gated report.
+  *Done when:* `scorecard.json` holds scripted vs ollama vs mcp columns; autonomy stops being "unmeasured." *Deps:* I1. *M*
 - ✅ **I3 · MCP-driver harness** — ✅ **BUILT + MEASURED 2026-11-30** (`armada/lane-i2`),
   **and its done-when FAILED on the first honest measurement, which is the result.**
   `proving-ground/mcp_driver.py` drives a real agent over `tyto mcp` (stdio

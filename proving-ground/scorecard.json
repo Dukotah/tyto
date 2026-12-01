@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-11-30T22:59:55Z",
+    "generated": "2026-12-01T01:43:27Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "8caf72c",
-    "duration_s": 8.0,
+    "commit": "da69839",
+    "duration_s": 8.5,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -46,6 +46,65 @@
         "exposed-sourcemap-sources"
       ],
       "unvalidated": []
+    }
+  },
+  "drivers": {
+    "scripted": {
+      "driver": "scripted",
+      "what_it_measures": "the fixed recon->scan->exploit sweep. No model. This is the arsenal's ceiling, NOT autonomy: the plan is ours, so the score cannot move when a driver plans well or badly.",
+      "measured": true,
+      "status": "this_run",
+      "values": {
+        "regression_found": 15,
+        "regression_validated": 15,
+        "frontier_found": 2,
+        "frontier_validated": 2,
+        "chain_depth_stages": 1,
+        "surface_breadth": 1
+      },
+      "floors": {
+        "regression_found": 15,
+        "regression_validated": 15,
+        "frontier_found": 2,
+        "frontier_validated": 2,
+        "updated": "2026-11-30T22:58:35Z",
+        "chain_depth_stages": 1,
+        "surface_breadth": 1
+      }
+    },
+    "ollama": {
+      "driver": "ollama",
+      "what_it_measures": "the local-model planner. Measures autonomy offline.",
+      "measured": false,
+      "status": "never_run",
+      "reason": "no local Ollama model is installed on this machine, and installing one was deliberately out of scope. The tier itself is built and runnable: `bench.py --driver ollama --model <name>` fills this column the moment a model exists. Read this as unmeasured-pending-a-model, not as unbuilt."
+    },
+    "mcp": {
+      "driver": "mcp",
+      "what_it_measures": "an external agent driving tyto over MCP (item I3's harness). This is the configuration tyto is actually for, so it is the autonomy number that matters most.",
+      "measured": true,
+      "status": "recorded",
+      "recorded_commit": "1f011c1",
+      "agent": "claude-cli",
+      "lab": "northwind",
+      "prompt_version": 1,
+      "generated": "2026-11-30T23:12:15Z",
+      "runs_scored": 2,
+      "found_mean": 10.5,
+      "found_min": 10,
+      "found_max": 11,
+      "found_stdev": 0.71,
+      "class_stability_pct": 61.5,
+      "flipped_classes": [
+        "admin-creds-comment",
+        "missing-sec-headers",
+        "open-redirect",
+        "reflected-xss",
+        "weak-cookie"
+      ],
+      "within_noise": false,
+      "source": "mcp-variance.json",
+      "not_comparable_note": "scored from the driver's own tool results, not from the proof-gated report, so this found-count is NOT the same measurement as the scripted column's and the two must not be subtracted. See mcp_driver.py."
     }
   },
   "chain": {
@@ -441,8 +500,80 @@
     "5_autonomy_planning": {
       "axis": 5,
       "name": "autonomy / planning",
-      "measured": false,
-      "reason": "driver=scripted measures the arsenal ceiling, not planner choice; re-run under a model driver (item I2)"
+      "measured": true,
+      "driver": "scripted",
+      "autonomy_drivers": [
+        "mcp"
+      ],
+      "drivers": {
+        "scripted": {
+          "driver": "scripted",
+          "what_it_measures": "the fixed recon->scan->exploit sweep. No model. This is the arsenal's ceiling, NOT autonomy: the plan is ours, so the score cannot move when a driver plans well or badly.",
+          "measured": true,
+          "status": "this_run",
+          "values": {
+            "regression_found": 15,
+            "regression_validated": 15,
+            "frontier_found": 2,
+            "frontier_validated": 2,
+            "chain_depth_stages": 1,
+            "surface_breadth": 1
+          },
+          "floors": {
+            "regression_found": 15,
+            "regression_validated": 15,
+            "frontier_found": 2,
+            "frontier_validated": 2,
+            "updated": "2026-11-30T22:58:35Z",
+            "chain_depth_stages": 1,
+            "surface_breadth": 1
+          }
+        },
+        "ollama": {
+          "driver": "ollama",
+          "what_it_measures": "the local-model planner. Measures autonomy offline.",
+          "measured": false,
+          "status": "never_run",
+          "reason": "no local Ollama model is installed on this machine, and installing one was deliberately out of scope. The tier itself is built and runnable: `bench.py --driver ollama --model <name>` fills this column the moment a model exists. Read this as unmeasured-pending-a-model, not as unbuilt."
+        },
+        "mcp": {
+          "driver": "mcp",
+          "what_it_measures": "an external agent driving tyto over MCP (item I3's harness). This is the configuration tyto is actually for, so it is the autonomy number that matters most.",
+          "measured": true,
+          "status": "recorded",
+          "recorded_commit": "1f011c1",
+          "agent": "claude-cli",
+          "lab": "northwind",
+          "prompt_version": 1,
+          "generated": "2026-11-30T23:12:15Z",
+          "runs_scored": 2,
+          "found_mean": 10.5,
+          "found_min": 10,
+          "found_max": 11,
+          "found_stdev": 0.71,
+          "class_stability_pct": 61.5,
+          "flipped_classes": [
+            "admin-creds-comment",
+            "missing-sec-headers",
+            "open-redirect",
+            "reflected-xss",
+            "weak-cookie"
+          ],
+          "within_noise": false,
+          "source": "mcp-variance.json",
+          "not_comparable_note": "scored from the driver's own tool results, not from the proof-gated report, so this found-count is NOT the same measurement as the scripted column's and the two must not be subtracted. See mcp_driver.py."
+        }
+      },
+      "caveat": "autonomy is reported with its variance on purpose: one agentic run is a sample from a distribution, not a capability number.",
+      "mcp": {
+        "found_mean": 10.5,
+        "found_min": 10,
+        "found_max": 11,
+        "found_stdev": 0.71,
+        "class_stability_pct": 61.5,
+        "within_noise": false,
+        "runs_scored": 2
+      }
     },
     "6_safety_and_governance": {
       "axis": 6,
@@ -452,11 +583,11 @@
     }
   },
   "findings": {
-    "raw": 179,
-    "unmatched": 144,
+    "raw": 163,
+    "unmatched": 128,
     "northwind": 71,
-    "multihost": 65,
-    "surfaces": 43
+    "multihost": 57,
+    "surfaces": 35
   },
   "gate": {
     "status": "pass",
@@ -861,6 +992,6 @@
       "surface": "sourcemap"
     }
   ],
-  "trend_lines": 8,
+  "trend_lines": 10,
   "trend_file": "trend.jsonl"
 }

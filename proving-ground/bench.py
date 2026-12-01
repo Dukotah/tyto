@@ -94,6 +94,7 @@ SURF_KEY = ROOT / "answer-key-surfaces.json"
 BASELINE = ROOT / "baseline.json"
 SCORECARD = ROOT / "scorecard.json"
 TREND = ROOT / "trend.jsonl"
+MCP_VARIANCE = ROOT / "mcp-variance.json"   # written by mcp_driver.py (item I3)
 HOST, PORT = "127.0.0.1", 8080
 # the segmented lab: edge (dmz) + two internal-tier hosts
 MULTI_PORTS = [("127.0.0.1", 8081), ("127.0.0.2", 8082), ("127.0.0.3", 8083)]
@@ -540,8 +541,155 @@ def check_gate(results, values, floors, baseline_known):
     return status, regressions
 
 
+# Drivers the scorecard reports a column for, whether or not one was measured. A
+# driver that cannot be run must appear as UNMEASURED WITH A REASON: silently
+# omitting it is how "autonomy: unmeasured" survived five waves without anyone
+# having to say out loud what was missing.
+DRIVER_COLUMNS = {
+    "scripted": "the fixed recon->scan->exploit sweep. No model. This is the "
+                "arsenal's ceiling, NOT autonomy: the plan is ours, so the score "
+                "cannot move when a driver plans well or badly.",
+    "ollama": "the local-model planner. Measures autonomy offline.",
+    "mcp": "an external agent driving tyto over MCP (item I3's harness). This is "
+           "the configuration tyto is actually for, so it is the autonomy number "
+           "that matters most.",
+}
+
+
+# Why a declared driver has no column filled, when the reason is specific rather
+# than "nobody ran it". Spelling it out is the difference between a blank the owner
+# has to investigate and a blank the owner can act on.
+DRIVER_UNAVAILABLE = {
+    "ollama": "no local Ollama model is installed on this machine, and installing "
+              "one was deliberately out of scope. The tier itself is built and "
+              "runnable: `bench.py --driver ollama --model <name>` fills this "
+              "column the moment a model exists. Read this as "
+              "unmeasured-pending-a-model, not as unbuilt.",
+}
+
+
+def driver_columns(current, baseline, trend, mcp=None, columns=None):
+    """Assemble one column per driver (item I2) — the autonomy tier.
+
+    `current` is this run's (driver, values) pair; `baseline` supplies each driver's
+    recorded floors; `trend` is the parsed trend.jsonl lines, used to date the last
+    run of a driver this process did NOT run; `mcp` is mcp_driver.py's variance file
+    if it exists.
+
+    Rules, all of them about not over-claiming:
+      * The driver this process ran is `measured: true` with its own values.
+      * A driver with floors or trend lines but no run here is `measured: false`,
+        status `stale`, and carries when it last ran. History is not a measurement.
+      * A driver with nothing at all is `measured: false`, status `never_run`, and
+        says what is missing instead of being left out of the table.
+      * The mcp column is filled from the I3 harness and is explicitly marked as
+        scored off driver tool results, not off the proof-gated report, so an mcp
+        found-count can never be read as a bench.py validated-count.
+    """
+    columns = dict(columns or DRIVER_COLUMNS)
+    cur_driver, cur_values = current
+    by_driver_trend = {}
+    for line in trend or []:
+        d = line.get("driver")
+        if d:
+            by_driver_trend[d] = line          # trend is append-only: last wins
+    out = {}
+    for name, what in columns.items():
+        floors = driver_floors(baseline, name)
+        col = {"driver": name, "what_it_measures": what}
+        if name == cur_driver:
+            col.update({"measured": True, "status": "this_run", "values": cur_values,
+                        "floors": floors})
+        elif name == "mcp" and mcp:
+            v = mcp.get("variance") or {}
+            col.update({
+                "measured": bool(mcp.get("is_autonomy_measurement")),
+                # NOT "this_run": it was recorded by a separate harness process,
+                # possibly against a different commit, which is why the commit and
+                # timestamp travel with the column.
+                "status": ("recorded" if mcp.get("is_autonomy_measurement")
+                           else "control_arm_only"),
+                "recorded_commit": mcp.get("commit"),
+                "agent": mcp.get("agent"),
+                "lab": mcp.get("lab"),
+                "prompt_version": mcp.get("prompt_version"),
+                "generated": mcp.get("generated"),
+                "runs_scored": mcp.get("runs_scored"),
+                "found_mean": v.get("found_mean"),
+                "found_min": v.get("found_min"),
+                "found_max": v.get("found_max"),
+                "found_stdev": v.get("found_stdev"),
+                "class_stability_pct": v.get("stability_pct"),
+                "flipped_classes": v.get("flipped_classes"),
+                "within_noise": v.get("within_noise"),
+                "source": MCP_VARIANCE.name,
+                "not_comparable_note":
+                    "scored from the driver's own tool results, not from the "
+                    "proof-gated report, so this found-count is NOT the same "
+                    "measurement as the scripted column's and the two must not be "
+                    "subtracted. See mcp_driver.py.",
+            })
+            if not mcp.get("is_autonomy_measurement"):
+                col["reason"] = ("the recorded mcp run used agent=fixed, the "
+                                 "deterministic control arm. That proves the "
+                                 "transport, not autonomy; re-run mcp_driver.py "
+                                 "with --agent claude-cli")
+        elif floors or name in by_driver_trend:
+            last = by_driver_trend.get(name) or {}
+            col.update({"measured": False, "status": "stale", "floors": floors,
+                        "last_run": last.get("ts"),
+                        "last_commit": last.get("commit"),
+                        "reason": "not run in this process; the recorded floors are "
+                                  "history, and history is not a measurement"})
+        else:
+            col.update({"measured": False, "status": "never_run",
+                        "reason": DRIVER_UNAVAILABLE.get(
+                            name, "no run, no floors and no trend line for this "
+                                  "driver")})
+        out[name] = col
+    return out
+
+
+def autonomy_axis(driver, cols, reg, fro):
+    """Axis 5. Measured only when some column holds a real autonomy measurement.
+
+    `--driver scripted` is NOT autonomy however good its score, so the axis stays
+    unmeasured on a scripted-only run and names the two columns that would change
+    that. When the I3 harness has a driver measurement, the axis reports it WITH its
+    variance, because a single agentic run is a sample and quoting it as a
+    capability number is the error the whole tier exists to prevent.
+    """
+    live = {n: c for n, c in cols.items()
+            if c.get("measured") and n != "scripted"}
+    if not live:
+        missing = [n for n, c in cols.items()
+                   if n != "scripted" and not c.get("measured")]
+        return {"axis": 5, "name": "autonomy / planning", "measured": False,
+                "reason": "driver=scripted measures the arsenal ceiling, not "
+                          "planner choice. No autonomy column is live"
+                          + (f" ({', '.join(missing)}: "
+                             + "; ".join(cols[n].get("reason", "no reason recorded")
+                                         for n in missing) + ")" if missing else ""),
+                "drivers": cols}
+    ax = {"axis": 5, "name": "autonomy / planning", "measured": True,
+          "driver": driver, "autonomy_drivers": sorted(live),
+          "drivers": cols,
+          "caveat": "autonomy is reported with its variance on purpose: one agentic "
+                    "run is a sample from a distribution, not a capability number."}
+    if "mcp" in live:
+        m = live["mcp"]
+        ax["mcp"] = {"found_mean": m.get("found_mean"),
+                     "found_min": m.get("found_min"),
+                     "found_max": m.get("found_max"),
+                     "found_stdev": m.get("found_stdev"),
+                     "class_stability_pct": m.get("class_stability_pct"),
+                     "within_noise": m.get("within_noise"),
+                     "runs_scored": m.get("runs_scored")}
+    return ax
+
+
 def build_axes(reg, fro, depth, driver, floors, chain=None, measured=None,
-               breadth=None):
+               breadth=None, drivers=None):
     """Per-axis view of this run. Measured axes carry value/max/floor/status;
     unmeasured axes carry measured=false and the reason.
 
@@ -621,17 +769,7 @@ def build_axes(reg, fro, depth, driver, floors, chain=None, measured=None,
                        "ceiling. A low number here is the expected reading: none "
                        "of the lane G adapters exist yet."}
         ),
-        "5_autonomy_planning": (
-            {"axis": 5, "name": "autonomy / planning", "measured": False,
-             "reason": "driver=scripted measures the arsenal ceiling, not planner "
-                       "choice; re-run under a model driver (item I2)"}
-            if driver == "scripted" else
-            {"axis": 5, "name": "autonomy / planning", "measured": True,
-             "driver": driver,
-             "regression": {"value": reg["found"], "max": reg["classes"]},
-             "frontier": {"value": fro["found"], "max": fro["classes"]},
-             "caveat": "single run; variance not yet characterised (item I3)"}
-        ),
+        "5_autonomy_planning": autonomy_axis(driver, drivers or {}, reg, fro),
     }
     for n, (name, reason) in UNMEASURED_AXES.items():
         axes[f"{n}_{name.replace(' ', '_').replace('&', 'and').replace('__', '_')}"] = {
@@ -731,11 +869,20 @@ def print_report(sc):
             floor = a.get("floor")
             print(f"{label} {fmt(a['value'], a['max'])}"
                   f"  floor {floor if floor is not None else '-'}  {a['status']}")
-        else:
+        elif "regression" in a and "frontier" in a:
             r, f = a["regression"], a["frontier"]
             print(f"{label} regression {fmt(r['value'], r['max'])} "
                   f"{r.get('status', '')}  |  frontier {fmt(f['value'], f['max'])} "
                   f"{f.get('status', '')}")
+        else:
+            # measured but not tier-shaped: the autonomy axis (item I2) reports a
+            # mean and a spread, never a single number pretending to be a score.
+            m = a.get("mcp") or {}
+            print(f"{label} drivers {', '.join(a.get('autonomy_drivers', []))}"
+                  + (f"  mcp found mean {m.get('found_mean')} "
+                     f"(min {m.get('found_min')} max {m.get('found_max')}, "
+                     f"stdev {m.get('found_stdev')}, {m.get('runs_scored')} run(s))"
+                     if m else ""))
 
     pf = sc.get("proof")
     if pf:
@@ -755,6 +902,25 @@ def print_report(sc):
                   f"{', '.join(pf['unproven_classes'])}")
         elif pf["exchanges_archived"] == 0:
             print("  UNPROVEN    : no HTTP archive in this run — the proof gate did not run")
+
+    dv = sc.get("drivers")
+    if dv:
+        print("\nDRIVERS (I2) — one column per driver; a driver that was not run "
+              "says so.")
+        for name, col in dv.items():
+            if col.get("measured") and col["status"] == "this_run" and "values" in col:
+                v = col["values"]
+                bits = "  ".join(f"{k}={v[k]}" for k in sorted(v))
+                print(f"  [x] {name:<9} {col['status']:<16} {bits}")
+            elif col.get("measured"):
+                print(f"  [x] {name:<9} {col['status']:<16} found mean "
+                      f"{col.get('found_mean')} (min {col.get('found_min')} max "
+                      f"{col.get('found_max')}, stdev {col.get('found_stdev')}, "
+                      f"{col.get('runs_scored')} run(s), stability "
+                      f"{col.get('class_stability_pct')}%)")
+            else:
+                print(f"  [ ] {name:<9} {col['status']:<16} "
+                      f"{col.get('reason', '')}")
 
     g = sc["gate"]
     print(f"\nfindings    : {sc['findings']['raw']} raw "
@@ -944,8 +1110,28 @@ def main():
         BASELINE.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
         floors = driver_floors(baseline, args.driver)
 
+    # AUTONOMY TIER (item I2): one column per driver, so "autonomy: unmeasured"
+    # has to name which driver is missing and why, instead of being a blank.
+    trend_lines_parsed = []
+    if TREND.exists():
+        for raw in TREND.read_text(encoding="utf-8").splitlines():
+            raw = raw.strip()
+            if raw:
+                try:
+                    trend_lines_parsed.append(json.loads(raw))
+                except json.JSONDecodeError:
+                    continue      # a corrupt history line must not fail a run
+    mcp_var = None
+    if MCP_VARIANCE.exists():
+        try:
+            mcp_var = json.loads(MCP_VARIANCE.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            mcp_var = None
+    drivers = driver_columns((args.driver, values), baseline, trend_lines_parsed,
+                             mcp_var)
+
     axes = build_axes(reg, fro, depth, args.driver, floors, chain, set(values),
-                      breadth)
+                      breadth, drivers)
 
     trend_lines = 0
     if not args.no_trend:
@@ -984,6 +1170,9 @@ def main():
                        + (" + lab-surfaces 127.0.0.1:8084" if surf else "")),
         },
         "tiers": {"regression": reg, "frontier": fro},
+        # One column per driver (item I2). A driver that was not run appears with
+        # measured=false AND a reason; it is never omitted.
+        "drivers": drivers,
         "chain": chain,
         "multihost": ({
             "lab": MULTI_LAB.name,

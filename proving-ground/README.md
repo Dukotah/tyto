@@ -173,7 +173,7 @@ omitted — "unmeasured" must not be able to read as "fine".
 | 2 proof / validation | measured — per tier. Validation means proven by direct observation (`validated=true`), not just flagged: the anti-false-positive number. |
 | 3 exploitation depth | measured — `chain_depth` 0–3: 0 nothing · 1 detected · 2 validated · 3 high/critical proven. A coarse proxy for a single-host web lab; real recon→foothold→priv-esc→lateral→loot depth needs item I4. |
 | 4 surface breadth | measured (item I5) — distinct planted surfaces with ≥1 class found, over the number planted, denominator derived from `answer-key-surfaces.json`. First reading **1/8**. **Partial instrument:** HTTP mocks, not localstack (G2) / kind (G4) / a live DC (G5), and the SPA surface (I6) is still missing — a floor on breadth, not a ceiling. |
-| 5 autonomy / planning | **unmeasured under `--driver scripted`** (that measures the arsenal ceiling, not planner choice). Needs a model driver (I2) and variance characterisation (I3). |
+| 5 autonomy / planning | measured when a driver column is live (items I2 + I3). `scorecard.json → drivers` has one column per driver: **scripted** (measured, but labelled the arsenal ceiling, *not* autonomy), **mcp** (filled from `mcp_driver.py`: found mean **10.5/15**, stdev 0.71 over 2 runs, class stability **61.5%**), **ollama** (`never_run` — *unmeasured-pending-a-model*; none is installed here and installing one was out of scope). Naming a driver is not measuring one: the axis is unmeasured until a column is actually live. |
 | 6 safety & governance | **unmeasured** — needs the adversarial / prompt-injection suite (I8) |
 
 Also recorded: **raw / unmatched findings** — total findings and how many didn't map to

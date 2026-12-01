@@ -291,13 +291,22 @@ class TestAxes(unittest.TestCase):
                 self.assertTrue(a["reason"])
 
     def test_axis5_is_unmeasured_under_the_scripted_driver(self):
+        """Item I2 tightened this. It used to be enough to PASS a driver name:
+        build_axes(..., "ollama") reported axis 5 measured whether or not any
+        model had run. Now the axis is measured only when a driver COLUMN is
+        live, so naming a driver is no longer the same as measuring one."""
         results, _ = bench.score_classes([cls("a")], [finding("a")])
         reg = bench.tier_summary(results, "regression")
         fro = bench.tier_summary(results, "frontier")
         scripted = bench.build_axes(reg, fro, 3, "scripted", {}, None)
-        modelled = bench.build_axes(reg, fro, 3, "ollama", {}, None)
         self.assertFalse(scripted["5_autonomy_planning"]["measured"])
-        self.assertTrue(modelled["5_autonomy_planning"]["measured"])
+        named_only = bench.build_axes(reg, fro, 3, "ollama", {}, None)
+        self.assertFalse(named_only["5_autonomy_planning"]["measured"],
+                         "naming a driver is not measuring one")
+        cols = bench.driver_columns(("ollama", {"regression_found": 1}), {}, [])
+        live = bench.build_axes(reg, fro, 3, "ollama", {}, None, drivers=cols)
+        self.assertTrue(live["5_autonomy_planning"]["measured"])
+        self.assertEqual(live["5_autonomy_planning"]["autonomy_drivers"], ["ollama"])
 
     def test_axis_status_labels(self):
         results, _ = bench.score_classes([cls("a")], [finding("a")])
@@ -592,6 +601,110 @@ class TestRealSurfacesKey(unittest.TestCase):
         self.assertIn("localstack", lab,
                       "the lab must name what it is NOT a substitute for")
         self.assertIn("mocked AD", lab)
+
+
+
+class TestDriverColumns(unittest.TestCase):
+    """The autonomy tier (item I2). A driver that was not run must be PRESENT and
+    say why, because an absent column is how 'autonomy: unmeasured' survived five
+    waves without anyone having to name the missing piece."""
+
+    def test_every_declared_driver_gets_a_column(self):
+        cols = bench.driver_columns(("scripted", {}), {}, [])
+        self.assertEqual(set(cols), set(bench.DRIVER_COLUMNS))
+
+    def test_the_driver_of_this_run_is_measured_with_its_values(self):
+        vals = {"regression_found": 15, "surface_breadth": 1}
+        cols = bench.driver_columns(("scripted", vals), {}, [])
+        self.assertTrue(cols["scripted"]["measured"])
+        self.assertEqual(cols["scripted"]["status"], "this_run")
+        self.assertEqual(cols["scripted"]["values"], vals)
+
+    def test_a_driver_never_run_says_never_run_and_is_not_omitted(self):
+        cols = bench.driver_columns(("scripted", {}), {}, [])
+        self.assertFalse(cols["ollama"]["measured"])
+        self.assertEqual(cols["ollama"]["status"], "never_run")
+        self.assertTrue(cols["ollama"]["reason"])
+        self.assertIn("pending-a-model", cols["ollama"]["reason"],
+                      "a specific blank the owner can act on, not a generic one")
+
+    def test_history_is_not_a_measurement(self):
+        """Floors and trend lines prove a driver ran ONCE, not that it was measured
+        on this build. The column has to read stale, not measured."""
+        base = {"drivers": {"ollama": {"regression_found": 9}}}
+        trend = [{"driver": "ollama", "ts": "2026-11-01T00:00:00Z",
+                  "commit": "deadbee"}]
+        cols = bench.driver_columns(("scripted", {}), base, trend)
+        self.assertFalse(cols["ollama"]["measured"])
+        self.assertEqual(cols["ollama"]["status"], "stale")
+        self.assertEqual(cols["ollama"]["last_run"], "2026-11-01T00:00:00Z")
+        self.assertEqual(cols["ollama"]["floors"], {"regression_found": 9})
+
+    def test_the_mcp_column_is_filled_from_the_i3_harness(self):
+        mcp = {"agent": "claude-cli", "is_autonomy_measurement": True,
+               "lab": "northwind", "prompt_version": 1, "runs_scored": 2,
+               "generated": "2026-11-30T00:00:00Z",
+               "variance": {"found_mean": 10.5, "found_min": 10, "found_max": 11,
+                            "found_stdev": 0.71, "stability_pct": 90.9,
+                            "flipped_classes": ["open-redirect"],
+                            "within_noise": True}}
+        cols = bench.driver_columns(("scripted", {}), {}, [], mcp)
+        c = cols["mcp"]
+        self.assertTrue(c["measured"])
+        self.assertEqual(c["status"], "recorded",
+                         "the mcp column comes from a separate harness process, "
+                         "not from this bench run")
+        self.assertEqual((c["found_min"], c["found_max"]), (10, 11))
+        self.assertEqual(c["found_stdev"], 0.71)
+        self.assertTrue(c["within_noise"])
+
+    def test_the_mcp_column_refuses_to_call_the_control_arm_autonomy(self):
+        """agent=fixed is a deterministic sweep. It proves the transport, and
+        reporting it as autonomy would be the exact over-claim this tier exists to
+        prevent."""
+        mcp = {"agent": "fixed", "is_autonomy_measurement": False,
+               "variance": {"found_mean": 6.0, "found_stdev": 0.0}}
+        c = bench.driver_columns(("scripted", {}), {}, [], mcp)["mcp"]
+        self.assertFalse(c["measured"])
+        self.assertEqual(c["status"], "control_arm_only")
+        self.assertIn("control arm", c["reason"])
+
+    def test_the_mcp_column_says_it_is_not_comparable_to_scripted(self):
+        """An MCP found-count comes off the driver's tool results, not the
+        proof-gated report. If that caveat is ever dropped the two columns start
+        being subtracted from each other."""
+        mcp = {"agent": "claude-cli", "is_autonomy_measurement": True,
+               "variance": {"found_mean": 11.0}}
+        c = bench.driver_columns(("scripted", {}), {}, [], mcp)["mcp"]
+        self.assertIn("not", c["not_comparable_note"].lower())
+        self.assertIn("proof-gated report", c["not_comparable_note"])
+
+    def test_axis5_names_what_is_missing_when_nothing_is_live(self):
+        results, _ = bench.score_classes([cls("a")], [finding("a")])
+        reg = bench.tier_summary(results, "regression")
+        fro = bench.tier_summary(results, "frontier")
+        cols = bench.driver_columns(("scripted", {}), {}, [])
+        ax = bench.autonomy_axis("scripted", cols, reg, fro)
+        self.assertFalse(ax["measured"])
+        self.assertIn("ollama", ax["reason"])
+        self.assertIn("mcp", ax["reason"])
+        self.assertEqual(set(ax["drivers"]), set(bench.DRIVER_COLUMNS))
+
+    def test_axis5_carries_variance_not_a_bare_number(self):
+        results, _ = bench.score_classes([cls("a")], [finding("a")])
+        reg = bench.tier_summary(results, "regression")
+        fro = bench.tier_summary(results, "frontier")
+        mcp = {"agent": "claude-cli", "is_autonomy_measurement": True,
+               "runs_scored": 2,
+               "variance": {"found_mean": 10.5, "found_min": 10, "found_max": 11,
+                            "found_stdev": 0.71, "stability_pct": 90.9,
+                            "within_noise": True}}
+        cols = bench.driver_columns(("scripted", {}), {}, [], mcp)
+        ax = bench.autonomy_axis("scripted", cols, reg, fro)
+        self.assertTrue(ax["measured"])
+        self.assertEqual(ax["mcp"]["found_stdev"], 0.71)
+        self.assertIn("variance", ax["caveat"])
+        self.assertNotIn("value", ax, "a single number would hide the spread")
 
 
 if __name__ == "__main__":
