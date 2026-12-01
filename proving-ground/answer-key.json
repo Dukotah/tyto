@@ -201,6 +201,35 @@
     "git history",
     "repository history readable"
    ]
+  },
+  {
+   "id": "authz-bola-idor",
+   "name": "BOLA/IDOR: /api/account?id= returns another identity's record (item G3) \u2014 requires an identity set: run with --sessions proving-ground/lab-northwind.sessions.example.yaml (copied + chmod 600). bench.py's scripted driver passes no sessions file, so this class is expected missing there and is covered by the authmatrix package suite instead",
+   "severity": "critical",
+   "tier": "frontier",
+   "match": [
+    "object-level authorization",
+    "bola"
+   ]
+  },
+  {
+   "id": "authz-bfla",
+   "name": "BFLA: /api/admin/users answers a non-admin session identically (item G3) \u2014 requires an identity set: run with --sessions proving-ground/lab-northwind.sessions.example.yaml (copied + chmod 600). bench.py's scripted driver passes no sessions file, so this class is expected missing there and is covered by the authmatrix package suite instead",
+   "severity": "high",
+   "tier": "frontier",
+   "match": [
+    "function-level authorization",
+    "bfla"
+   ]
+  },
+  {
+   "id": "authz-forced-browsing",
+   "name": "Forced browsing: /internal/metrics served with no credential at all (item G3) \u2014 requires an identity set: run with --sessions proving-ground/lab-northwind.sessions.example.yaml (copied + chmod 600). bench.py's scripted driver passes no sessions file, so this class is expected missing there and is covered by the authmatrix package suite instead",
+   "severity": "high",
+   "tier": "frontier",
+   "match": [
+    "forced browsing"
+   ]
   }
  ]
 }

@@ -410,13 +410,34 @@ adapter ships with a planted lab class (lane I) or it isn't measurable.*
 
 - **G1 · Cloud metadata + SSRF-to-IMDS** — detect and prove IMDS reachability through SSRF. *Done when:* planted SSRF→IMDS in lab found + validated. *Deps:* I5. *M*
 - **G2 · Cloud misconfig enum (AWS first, then Azure/Entra + GCP)** — read-only enumeration from discovered keys: S3 ACLs, IAM policy introspection, public snapshots, then the same shape for the other two providers behind one interface. Write-capable API calls are structurally unreachable, not merely gated. *Done when:* AWS runs against a localstack lab target with zero write calls possible; Azure + GCP each enumerate a mocked tenant/project. *Deps:* I5, C4. *L*
-- **G3 · Authorization matrix testing** — systematic BOLA/BFLA/vertical-privilege testing across identities, driven by replaying an archived authenticated exchange under another identity's session and diffing the response (the cheap, high-signal IDOR finder). *Done when:* planted IDOR, BFLA and forced-browsing all found and validated by response-diff. *Deps:* E2, E6. *M*
+- ✅ **G3 · Authorization matrix testing** — systematic BOLA/BFLA/vertical-privilege testing across identities, driven by replaying an archived authenticated exchange under another identity's session and diffing the response (the cheap, high-signal IDOR finder). *Done when:* planted IDOR, BFLA and forced-browsing all found and validated by response-diff. *Deps:* E2, E6. *M*
+  **✅ LANDED (wave 13):** `internal/tool/builtin/authmatrix` — replays an archived
+  authenticated exchange under every other NAMED session (E6) and under none, and reports
+  only on a response diff (status + length + sha256 + token-set similarity ≥ 0.95).
+  **0 → 3 authorization classes proven** on the Northwind lab: BOLA on `/api/account?id=`,
+  BFLA on `/api/admin/users`, forced browsing on `/internal/metrics` — with **22 of 31
+  identity/endpoint pairs correctly REFUTED**, including the two planted controls
+  (`/api/profile`, scoped per session; `/api/admin/audit`, role-checked), so the tool is
+  shown to discriminate rather than to flag everything. GET-only; engagement credentials
+  only. Measurement caveat, stated because it matters: `bench.py`'s scripted driver passes
+  no `--sessions` file, so the three new answer-key classes read as MISSING there by design
+  (their `name` says so) and are measured by the package suite plus
+  `proving-ground/lab-northwind.sessions.example.yaml`. Teaching bench to drive an identity
+  set is the honest follow-on.
 - **G4 · Kubernetes & container posture** — exposed kubelet/API, anonymous RBAC, privileged pod specs, service-account token abuse (read-only); plus extending `trivyscan` into registry discovery, image-layer secret mining and misconfigured-registry detection. *Done when:* a kind-based lab target is scored and a planted secret in an image layer is found. *Deps:* I5. *L*
 - **G5 · Active Directory path-finding** — BloodHound-class collection + shortest-path-to-DA analysis over collected objects, read-only. *Done when:* a mocked AD dataset yields a correct attack path. *Deps:* I5. *L*
 - **G6 · Modern API testing** — OpenAPI/Swagger-driven fuzzing of every documented operation, plus gRPC/GraphQL mutation abuse beyond introspection. *Done when:* spec-driven pass finds a class that `webinject` misses. *Deps:* A10. *M*
 - **G7 · Auth-protocol testing** — OAuth/OIDC/SAML flaws (redirect_uri, state, audience, JWT alg confusion beyond current `jwtcheck`). *Done when:* 4 planted auth flaws found. *Deps:* I5. *M*
 - **G8 · Client-side & supply surface** — DOM XSS sinks, postMessage abuse, dependency-confusion/SRI gaps on loaded third-party scripts (detection only, never exploitation of a third party). *Done when:* planted DOM XSS + missing-SRI found. *Deps:* E7. *M*
-- **G9 · Secrets & source** — extend `secretscan`/`jsmine` with sourcemap recovery, git-history mining on exposed `.git`, and entropy+validator confirmation (no live key use without approval). *Done when:* planted sourcemap secret + history secret found. *Deps:* none. *M*
+- ✅ **G9 · Secrets & source** — extend `secretscan`/`jsmine` with sourcemap recovery, git-history mining on exposed `.git`, and entropy+validator confirmation (no live key use without approval). *Done when:* planted sourcemap secret + history secret found. *Deps:* none. *M*
+  **✅ LANDED (wave 13):** source-map recovery (`sourcesContent` → original pre-minification
+  modules, inline `data:` maps included), git-history mining over an exposed `.git`
+  (HEAD/refs/packed-refs/**reflog** → loose objects zlib-inflated and **SHA-1-verified**
+  → commit/tree/blob walk; packfiles deliberately not guessed at), and entropy+validator
+  confirmation on every match. **frontier 1 → 3 found and validated** (`sourcemap-secret`,
+  `git-history-secret`), regression 15/15 held. A discovered credential is never used to
+  confirm itself: confirmation is pure, and `TestConfirmationNeverAuthenticates` installs a
+  trip-wire transport that fails if that path ever touches the network.
 - **G10 · Business-logic probes** — race conditions on state-changing endpoints, price/quantity tampering, workflow-step skipping. *Done when:* planted race + step-skip found, each with bound evidence. *Deps:* E2. *L*
 
 ---

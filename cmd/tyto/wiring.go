@@ -6,6 +6,7 @@ import (
 	"github.com/dukotah/tyto/internal/tool"
 	"github.com/dukotah/tyto/internal/tool/builtin/accesscontrol"
 	"github.com/dukotah/tyto/internal/tool/builtin/apidocs"
+	"github.com/dukotah/tyto/internal/tool/builtin/authmatrix"
 	"github.com/dukotah/tyto/internal/tool/builtin/cmdexec"
 	"github.com/dukotah/tyto/internal/tool/builtin/cookieaudit"
 	"github.com/dukotah/tyto/internal/tool/builtin/corscheck"
@@ -87,6 +88,13 @@ func defaultRegistry() *tool.Registry {
 	// Broken-access-control / IDOR — GET-only differential (authed-vs-anon +
 	// object-id mutation), refute-by-default. RiskMedium (may read another object).
 	r.MustRegister(accesscontrol.New())
+	// Cross-identity authorization matrix (item G3): replays an ARCHIVED
+	// authenticated exchange under every other named identity and under none,
+	// and reports only on a response diff — BOLA/IDOR, BFLA and forced
+	// browsing. GET-only, engagement credentials only. Where `accesscontrol`
+	// mutates one identity's object ids, this compares identities, which is the
+	// only way the horizontal and vertical classes become visible.
+	r.MustRegister(authmatrix.New())
 	r.MustRegister(dnsenum.New())
 	r.MustRegister(sshcheck.New())
 	r.MustRegister(ftpcheck.New())

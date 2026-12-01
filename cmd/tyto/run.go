@@ -27,6 +27,7 @@ import (
 	"github.com/dukotah/tyto/internal/store"
 	"github.com/dukotah/tyto/internal/sysinfo"
 	"github.com/dukotah/tyto/internal/tool/adapter"
+	"github.com/dukotah/tyto/internal/tool/builtin/authmatrix"
 	"github.com/dukotah/tyto/internal/validate"
 	"github.com/dukotah/tyto/pkg/version"
 )
@@ -218,6 +219,18 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 
 	st := state.New()
 	reg := defaultRegistry()
+
+	// Item G3 needs identities, not just a cookie: give the authorization-matrix
+	// tool the named-session manager so a replay can run as a SECOND identity.
+	// Without this it still runs and reports the coverage gap honestly instead
+	// of returning a clean-looking empty result.
+	if sessions != nil {
+		if t, ok := reg.Get("authmatrix"); ok {
+			if am, ok := t.(*authmatrix.Tool); ok {
+				am.SetSessions(sessions)
+			}
+		}
+	}
 
 	// HTTP archive: record every exchange the run's tools issue, so each finding
 	// can cite the literal request/response that proves it and the whole run can
