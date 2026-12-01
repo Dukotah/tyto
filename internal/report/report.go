@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dukotah/tyto/internal/chain"
 	"github.com/dukotah/tyto/internal/cvss"
 	"github.com/dukotah/tyto/internal/engagement"
 	"github.com/dukotah/tyto/internal/evidence"
@@ -27,6 +28,17 @@ type Report struct {
 	Findings     []FindingView    `json:"findings"`
 	Assets       []AssetView      `json:"assets"`
 	Credentials  []CredentialView `json:"credentials,omitempty"`
+	// Chains holds the exploitation chains recorded during the run (F1). They
+	// are attached by the driver with AttachChains rather than built from state,
+	// because a chain is a sequence of ACTIONS, and state only remembers their
+	// results. An empty list renders no section.
+	Chains []*chain.Chain `json:"chains,omitempty"`
+	// Capabilities is the run's capability ledger (F2): what the run can now DO,
+	// derived from the typed facts in state plus whatever a recorded chain stage
+	// actually gained. CapabilityDepth is the honest chain-depth measurement the
+	// benchmark reads (F7) — sourced from this ledger, not from an answer key.
+	Capabilities    []chain.Capability `json:"capabilities,omitempty"`
+	CapabilityDepth *CapabilityDepth   `json:"capability_depth,omitempty"`
 	// Withheld holds the findings the quality gate kept out of a CLIENT report
 	// (H2), each carrying the score and the reason. It is populated only by
 	// BuildClient, and it exists so blocking is visible: the operator's copy
@@ -39,6 +51,40 @@ type Report struct {
 	// ObservedOnly marks a report FilterObserved produced, so a reader can tell
 	// a filtered deliverable from a complete one (item C6).
 	ObservedOnly bool `json:"observed_only,omitempty"`
+}
+
+// CapabilityDepth is the measured chain depth and the per-rung detail behind it.
+// Max is derived from the capability ladder, never written down here, so adding a
+// rung cannot leave a stale total behind.
+type CapabilityDepth struct {
+	Depth int          `json:"depth"`
+	Max   int          `json:"max"`
+	Rungs []chain.Rung `json:"rungs"`
+	// Source names where the number came from, so a reader of the JSON can tell
+	// a ledger-derived measurement from the answer-key proxy it replaced.
+	Source string `json:"source"`
+}
+
+// ledgerFor builds the run's ledger: the typed state facts, plus every
+// capability a recorded chain stage actually gained.
+func ledgerFor(st *state.State, chains []*chain.Chain) *chain.Ledger {
+	l := chain.LedgerFromState(st)
+	for _, c := range chains {
+		for _, cp := range c.LedgerCaps {
+			l.Grant(cp)
+		}
+	}
+	return l
+}
+
+// setCapabilities recomputes the ledger view on the report. It is called at
+// build time and again whenever chains are attached, so the two can never drift.
+func (r *Report) setCapabilities(st *state.State) {
+	l := ledgerFor(st, r.Chains)
+	depth, max, rungs := l.Depth()
+	r.Capabilities = l.Capabilities()
+	r.CapabilityDepth = &CapabilityDepth{Depth: depth, Max: max, Rungs: rungs,
+		Source: "capability ledger (internal/chain)"}
 }
 
 // CredentialView is the report-facing projection of a recovered credential.
@@ -472,7 +518,28 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 		r.Coverage = &cv
 	}
 	sort.SliceStable(r.Assets, func(i, j int) bool { return r.Assets[i].Value < r.Assets[j].Value })
+	r.setCapabilities(st)
 	return r
+}
+
+// AttachChains records the run's exploitation chains on the report. It is a
+// setter rather than a Build argument so every existing Build/Render path keeps
+// working untouched: a report with no chains renders exactly as it did before.
+func (r *Report) AttachChains(cs []*chain.Chain) {
+	r.Chains = append(r.Chains, cs...)
+	l := chain.NewLedger()
+	for _, cp := range r.Capabilities {
+		l.Grant(cp)
+	}
+	for _, c := range cs {
+		for _, cp := range c.LedgerCaps {
+			l.Grant(cp)
+		}
+	}
+	depth, max, rungs := l.Depth()
+	r.Capabilities = l.Capabilities()
+	r.CapabilityDepth = &CapabilityDepth{Depth: depth, Max: max, Rungs: rungs,
+		Source: "capability ledger (internal/chain)"}
 }
 
 // RenderJSON returns the report as indented JSON.
@@ -548,6 +615,10 @@ func RenderReport(r Report) string {
 		}
 	}
 	b.WriteString("\n")
+
+	// Exploitation chains come before the findings list on purpose: a chain is
+	// the part of the run a reader cannot reconstruct from a flat finding list.
+	b.WriteString(chain.Markdown(r.Chains))
 
 	if len(r.Findings) == 0 {
 		b.WriteString("No findings recorded.\n")

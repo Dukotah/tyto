@@ -1,0 +1,6 @@
+blast radius for stage wipe (cmdexec, DESTRUCTIVE)
+  target:  http://127.0.0.1:8080/admin
+  touches: target http://127.0.0.1:8080/admin
+  touches: command rm -rf /tmp/lab-scratch
+  gains:   command_exec (foothold) on http://127.0.0.1:8080/admin
+  guard:   require_approval — destructive command

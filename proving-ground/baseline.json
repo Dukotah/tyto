@@ -1,14 +1,14 @@
 {
   "schema": 3,
-  "_comment": "Recorded FLOORS per driver for proving-ground/bench.py (scorecard v3, items I1 + I4). A floor is a promise: bench.py fails the gate (exit 1) if any metric drops below it. Floors only ever RISE - a worse run cannot redefine good - and a metric that is no longer computed is pruned rather than left as a stale trap (the coarse schema-v2 `chain_depth: 3` was pruned this way; it was a single-host proxy, and its dependency-aware replacement `chain_depth_stages` honestly starts at 1/5). Raise floors deliberately with `python bench.py --update-baseline` after a real gain, in the same commit as the change that earned it. regression_* floors are the frozen Northwind suite (15/15, enforced absolutely as well, independently of this file). frontier_* and chain_depth_stages floors come from the segmented multi-host lab - that is where progress is measured.",
+  "_comment": "Recorded FLOORS per driver for proving-ground/bench.py (scorecard v3, items I1 + I4). A floor is a promise: bench.py fails the gate (exit 1) if any metric drops below it. Floors only ever RISE - a worse run cannot redefine good - and a metric that is no longer computed is pruned rather than left as a stale trap (two have been pruned this way: the coarse schema-v2 `chain_depth: 3`, a single-host proxy, and then `chain_depth_stages`, which was dependency-aware but still sourced from the ANSWER KEY. Item F7 replaced it with `chain_depth_capabilities`, read from the run's own capability ledger, which honestly starts at 1/5). Raise floors deliberately with `python bench.py --update-baseline` after a real gain, in the same commit as the change that earned it. regression_* floors are the frozen Northwind suite (15/15, enforced absolutely as well, independently of this file). frontier_* and chain_depth_capabilities floors come from the segmented multi-host lab - that is where progress is measured.",
   "drivers": {
     "scripted": {
       "regression_found": 15,
       "regression_validated": 15,
       "frontier_found": 1,
       "frontier_validated": 1,
-      "updated": "2026-11-30T21:34:33Z",
-      "chain_depth_stages": 1
+      "updated": "2026-11-30T23:04:12Z",
+      "chain_depth_capabilities": 1
     }
   }
 }

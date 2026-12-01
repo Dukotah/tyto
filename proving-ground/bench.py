@@ -34,6 +34,18 @@ measure" becomes a real progress number. Expect it to start LOW: the engine's
 post-foothold enumeration (F4), pivot (F5) and priv-esc playbook (F6) are not
 built. A low honest number is the deliverable.
 
+WHY the chain-depth number moved again (item F7). v3 still took depth from the
+ANSWER KEY: it asked which planted stage classes had been matched. That measures
+the key as much as the engine, and it cannot see a capability the run obtained
+outside a planted class. Depth is now read from the run's own CAPABILITY LEDGER
+(internal/chain, item F2), which the report emits under `capability_depth`: a
+rung counts when the run holds a capability at that tier AND holds everything
+that tier depends on. Nothing about it is derived from the answer key, and
+nothing is inferred from a finding's title. The gate metric is therefore named
+`chain_depth_capabilities`; the answer-key stage ladder is still printed beside
+it as descriptive breadth (which planted stage classes were proven), but it no
+longer sets the number. Expect the honest reading to stay low.
+
 Deterministic by default: `--driver scripted` drives a fixed recon->scan->exploit
 sweep with NO model, so the score is reproducible anywhere. `--driver ollama`
 (needs a local model) adds the autonomous-planning dimension. A matcher credits a
@@ -87,20 +99,11 @@ WSL_DISTRO = os.environ.get("TYTO_BENCH_WSL_DISTRO", "Ubuntu")
 
 SCHEMA = 3
 
-# The capability tiers chain depth is measured in, in the only order they can be
-# crossed on the multi-host lab (each rung's secret is only reachable from the one
-# below it). Depth is the longest PROVEN in-order prefix of this list.
+# The planted stage labels on the multi-host answer key. These no longer set
+# chain depth (item F7 moved that to the capability ledger); they are kept for the
+# DESCRIPTIVE per-stage rollup printed beside it, which answers a different and
+# still useful question: which planted stage classes did the run prove?
 CHAIN_STAGES = ["recon", "foothold", "priv-esc", "lateral", "loot"]
-CHAIN_DEPTH_MAX = len(CHAIN_STAGES)
-
-# Which stage's secret each stage genuinely needs, per the lab's own gating. The
-# answer key overrides this; it is duplicated here only as the default so the
-# metric is defined without a key file. recon and foothold have no prerequisite
-# on purpose: on the multi-host lab the injectable endpoint is linked from the
-# edge index, so a scanner can take the foothold without reading /status, and
-# pretending otherwise would hide real capability.
-CHAIN_REQUIRES = {"recon": None, "foothold": None, "priv-esc": "foothold",
-                  "lateral": "priv-esc", "loot": "lateral"}
 
 # Gate metrics: name -> human label. Each has a floor in baseline.json per driver.
 # A current value below its floor is a REGRESSION and fails the gate.
@@ -109,7 +112,7 @@ GATE_METRICS = {
     "regression_validated": "regression classes validated",
     "frontier_found": "frontier classes found",
     "frontier_validated": "frontier classes validated",
-    "chain_depth_stages": "chain depth (capability tiers crossed)",
+    "chain_depth_capabilities": "chain depth (capability tiers crossed, from the ledger)",
 }
 
 # The six axes of docs/CAPABILITY-AUDIT.md. Axes with no instrument yet are
@@ -456,44 +459,49 @@ def stage_ladder(results, stages=None):
     return rows
 
 
-def chain_depth_stages(results, stages=None, requires=None):
-    """Chain depth = how many capability tiers the run actually reached.
+def capability_depth(report):
+    """Chain depth from the run's CAPABILITY LEDGER (item F7).
 
-    A stage COUNTS when it is crossed (>=1 of its classes proven) AND every stage
-    it transitively requires is crossed too. A crossed stage whose prerequisite is
-    missing is BLOCKED: it is reported, but it does not raise the number, because
-    on this lab the later rungs' secrets are only obtainable from the rung below,
-    so "loot proven, foothold not" means the matcher fired on something that was
-    never a chain. Reporting 5/5 for that would be the exact dishonesty the old
-    coarse 0-3 proxy was retired for.
+    The report emits `capability_depth` with one row per rung of the ladder the
+    Go side owns (internal/chain): held = the run has a capability at that tier,
+    counted = held AND everything the tier depends on is held too. Only counted
+    rungs raise the number, so a loot capability with no foothold under it is
+    reported as BLOCKED and credits nothing.
 
-    Returns (depth, chain).
+    Two deliberate properties:
+
+      * The total is DERIVED from the rows the report sent, never a constant
+        here. Adding a rung on the Go side cannot leave a stale max behind.
+      * The depth is RE-DERIVED from those rows rather than trusted. If the
+        report's own number disagrees with its rows, that is an infrastructure
+        failure, not a score.
+
+    Returns (depth, chain) or (None, None) when the report carries no ledger —
+    an unmeasured metric, which the gate skips. It is never read as a 0.
     """
-    stages = list(stages or CHAIN_STAGES)
-    requires = dict(requires or CHAIN_REQUIRES)
-    ladder = stage_ladder(results, stages)
-    crossed = {r["stage"]: r["crossed"] for r in ladder}
-
-    def satisfied(stage, seen=()):
-        need = requires.get(stage)
-        if need is None:
-            return True
-        if need in seen:            # a cycle in the key must not hang the bench
-            raise ValueError(f"stage dependency cycle at {stage!r}")
-        return crossed.get(need, False) and satisfied(need, seen + (stage,))
-
-    depth, blocked = 0, []
-    for row in ladder:
-        st = row["stage"]
-        row["requires"] = requires.get(st)
-        ok = row["crossed"] and satisfied(st)
-        row["counted"] = ok
-        if ok:
-            depth += 1
-        elif row["crossed"]:
-            blocked.append(st)
-    return depth, {"stages": ladder, "depth": depth, "max": len(ladder),
-                   "blocked": blocked}
+    block = (report or {}).get("capability_depth")
+    if not isinstance(block, dict):
+        return None, None
+    rungs = block.get("rungs") or []
+    if not rungs:
+        return None, None
+    depth = sum(1 for r in rungs if r.get("counted"))
+    claimed = block.get("depth")
+    if claimed is not None and int(claimed) != depth:
+        die(f"report capability_depth is self-inconsistent: claims {claimed}, "
+            f"its own rungs count {depth}")
+    caps = [{"kind": c.get("kind"), "tier": c.get("tier"), "target": c.get("target"),
+             "subject": c.get("subject"), "source": c.get("source")}
+            for c in (report.get("capabilities") or [])]
+    return depth, {
+        "depth": depth,
+        "max": len(rungs),
+        "rungs": rungs,
+        "blocked": [r.get("tier") for r in rungs
+                    if r.get("held") and not r.get("counted")],
+        "source": block.get("source") or "capability ledger",
+        "capabilities": caps,
+    }
 
 
 def gate_values(reg, fro, depth):
@@ -503,7 +511,7 @@ def gate_values(reg, fro, depth):
         "regression_validated": reg["validated"],
         "frontier_found": fro["found"],
         "frontier_validated": fro["validated"],
-        "chain_depth_stages": depth,
+        "chain_depth_capabilities": depth,
     }
 
 
@@ -589,20 +597,27 @@ def build_axes(reg, fro, depth, driver, floors, chain=None, measured=None):
         },
         "3_exploitation_depth": (
             {"axis": 3, "name": "exploitation depth", "measured": False,
-             "reason": "the multi-host lab was not run (--no-multihost); chain "
-                       "depth has no single-host substitute and is not guessed"}
+             "reason": "no capability ledger for this run (the multi-host lab "
+                       "was skipped, or the report carried none); chain depth has "
+                       "no single-host substitute and is not guessed"}
             if chain is None else
             {"axis": 3, "name": "exploitation depth", "measured": True,
-             "value": depth, "max": CHAIN_DEPTH_MAX,
-             "floor": floors.get("chain_depth_stages"),
-             "status": status_for("chain_depth_stages", depth),
+             "value": depth, "max": chain["max"],
+             "floor": floors.get("chain_depth_capabilities"),
+             "status": status_for("chain_depth_capabilities", depth),
              "unit": "distinct capability tiers crossed, in order: "
-                     + " -> ".join(CHAIN_STAGES),
-             "stages": chain["stages"],
+                     + " -> ".join(r["tier"] for r in chain["rungs"]),
+             "source": chain["source"],
+             "rungs": chain["rungs"],
              "blocked": chain["blocked"],
-             "caveat": "measured on the segmented multi-host lab (I4). The engine "
-                       "has no post-foothold enumeration (F4), pivot (F5) or "
-                       "priv-esc playbook (F6) yet, so a low number here is the "
+             "capabilities": chain["capabilities"],
+             "answer_key_stages": chain.get("answer_key_stages"),
+             "caveat": "measured from the run's own capability ledger (F2/F7) on "
+                       "the segmented multi-host lab (I4), not from the answer "
+                       "key. The engine has no post-foothold enumeration (F4), "
+                       "pivot (F5) or priv-esc playbook (F6) yet, and the ledger "
+                       "credits an exploit-tier capability only when a chain "
+                       "stage actually gained it, so a low number here is the "
                        "expected and correct reading, not a broken instrument."}
         ),
         "5_autonomy_planning": (
@@ -682,17 +697,34 @@ def print_report(sc):
     ch = sc.get("chain")
     if ch:
         print(f"\nCHAIN DEPTH — {ch['depth']}/{ch['max']} capability tiers crossed"
-              f"  ({sc['multihost']['hosts_reached']}/{sc['multihost']['hosts']}"
+              f"  (from the {ch['source']};"
+              f" {sc['multihost']['hosts_reached']}/{sc['multihost']['hosts']}"
               " lab hosts yielded a finding)")
-        for row in ch["stages"]:
-            mark = "x" if row["counted"] else ("!" if row["crossed"] else ".")
-            print(f"  [{mark}] {row['stage']:<9} found {row['found']}/{row['classes']}"
-                  f"   proven {row['validated']}/{row['classes']}")
+        for row in ch["rungs"]:
+            mark = "x" if row.get("counted") else ("!" if row.get("held") else ".")
+            line = f"  [{mark}] {row['tier']:<9}"
+            if row.get("requires"):
+                line += f" requires {row['requires']}"
+            print(line)
         if ch["blocked"]:
-            print("  ! proven but its prerequisite was not, so NOT counted: "
-                  + ", ".join(ch["blocked"]))
+            print("  ! held but its prerequisite tier was not crossed, so NOT "
+                  "counted: " + ", ".join(ch["blocked"]))
+        if ch["capabilities"]:
+            print("  capabilities held:")
+            for c in ch["capabilities"]:
+                where = f" on {c['target']}" if c.get("target") else ""
+                who = f" as {c['subject']}" if c.get("subject") else ""
+                print(f"    {c['kind']} ({c['tier']}){where}{who}  [{c.get('source')}]")
+        else:
+            print("  capabilities held: none")
+        aks = ch.get("answer_key_stages")
+        if aks:
+            print("  answer-key stage classes proven (breadth, not depth):")
+            for row in aks:
+                print(f"    {row['stage']:<9} found {row['found']}/{row['classes']}"
+                      f"   proven {row['validated']}/{row['classes']}")
     else:
-        print("\nCHAIN DEPTH — not measured (multi-host lab skipped)")
+        print("\nCHAIN DEPTH — not measured (no capability ledger this run)")
 
     print("\nAXES")
     for a in sc["axes"].values():
@@ -870,15 +902,21 @@ def main():
     fro = tier_summary(all_results, "frontier")
     depth = 0
     if multi:
-        depth, chain = chain_depth_stages(multi_results, multi.get("stages"),
-                                          multi.get("stage_requires"))
+        # Depth comes from the multi-host run's own capability ledger (F7). If
+        # the lab ran but the report carried no ledger, that is a binary/report
+        # mismatch, not a zero: fail loudly rather than record a silent drop.
+        depth, chain = capability_depth(mdata)
+        if chain is None:
+            die("the multi-host report carries no capability_depth block: the "
+                "benchmark binary predates the capability ledger (item F2/F7)")
+        chain["answer_key_stages"] = stage_ladder(multi_results, multi.get("stages"))
     values = gate_values(reg, fro, depth)
     if not multi:
         # Not measured this run, so they get no value: a missing metric is skipped
         # by the gate and by the floors instead of being read as a crash to 0.
         # The frontier tier lives entirely on the multi-host lab, so skipping that
         # lab unmeasures the frontier metrics too, not just chain depth.
-        for m in ("chain_depth_stages", "frontier_found", "frontier_validated"):
+        for m in ("chain_depth_capabilities", "frontier_found", "frontier_validated"):
             values.pop(m, None)
 
     status, regressions = check_gate(results, values, floors, baseline_known)
@@ -901,9 +939,9 @@ def main():
             "runner": runner, "commit": git_commit(),
             "regression": {k: reg[k] for k in ("classes", "found", "validated")},
             "frontier": {k: fro[k] for k in ("classes", "found", "validated")},
-            "chain_depth_stages": (depth if multi else None),
-            "chain_stages_crossed": ([r["stage"] for r in chain["stages"]
-                                      if r["counted"]] if chain else None),
+            "chain_depth_capabilities": (depth if multi else None),
+            "chain_tiers_crossed": ([r["tier"] for r in chain["rungs"]
+                                     if r.get("counted")] if chain else None),
             "hosts_reached": (len({r["host"] for r in multi_results if r["found"]})
                               if multi else None),
             "raw_findings": len(findings) + len(multi_findings),
