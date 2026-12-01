@@ -21,6 +21,7 @@ import (
 	"github.com/dukotah/tyto/internal/planner"
 	"github.com/dukotah/tyto/internal/planner/llm"
 	"github.com/dukotah/tyto/internal/report"
+	"github.com/dukotah/tyto/internal/session"
 	"github.com/dukotah/tyto/internal/sqlstore"
 	"github.com/dukotah/tyto/internal/state"
 	"github.com/dukotah/tyto/internal/store"
@@ -66,6 +67,11 @@ type runOptions struct {
 	harOut string
 	// noArchive turns HTTP archiving off entirely.
 	noArchive bool
+	// sessionsPath loads named authenticated sessions (item E6): each is probed
+	// for liveness, renewed when it has expired, and any action that ran under a
+	// session that could not be renewed has its result annotated as
+	// unauthenticated. It gates nothing.
+	sessionsPath string
 }
 
 func newRunCmd() *cobra.Command {
@@ -96,6 +102,7 @@ func newRunCmd() *cobra.Command {
 	f.StringVar(&o.db, "db", "", "persist/resume via a SQLite engagement DB at this path (instead of the JSON snapshot)")
 	f.StringVar(&o.exec, "exec", "", `where shell-out tools run: ""=host (auto-detects Kali WSL on Windows), "wsl:<distro>"`)
 	f.StringVar(&o.harOut, "har-out", "", "write the run's full HTTP exchange archive to this path as HAR 1.2 (importable into Burp/DevTools)")
+	f.StringVar(&o.sessionsPath, "sessions", "", "named authenticated sessions with liveness detection and re-auth (see docs/PROXY.md); a dead session annotates results instead of blocking them")
 	f.BoolVar(&o.noArchive, "no-archive", false, "do not archive HTTP exchanges (disables inline request/response proof in the report)")
 	return cmd
 }
@@ -194,6 +201,21 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("authorization: %w", err)
 	}
 
+	// Named sessions (item E6). Loaded and probed BEFORE the loop starts, so a
+	// credential that is already dead is reported at minute zero instead of
+	// being inferred from an empty report an hour later.
+	var sessions *session.Manager
+	if o.sessionsPath != "" {
+		sessions, err = session.Load(o.sessionsPath)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "sessions (%d loaded from %s):\n", sessions.Len(), o.sessionsPath)
+		for _, st := range sessions.CheckAll(cmd.Context()) {
+			fmt.Fprintf(out, "  %s\n", st)
+		}
+	}
+
 	st := state.New()
 	reg := defaultRegistry()
 
@@ -267,7 +289,8 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 		alog,
 		out,
 		engine.Options{DryRun: o.dryRun, MaxCycles: o.cycles, MaxTokens: o.maxTokens, PriorActionKeys: priorActions,
-			HuntMode: o.hunt, HuntMaxHosts: o.huntMaxHosts, Evidence: archiveStore(archive)},
+			HuntMode: o.hunt, HuntMaxHosts: o.huntMaxHosts, Evidence: archiveStore(archive),
+			Sessions: sessions},
 	)
 
 	baseCtx := cmd.Context()
