@@ -114,7 +114,7 @@ func ToolManifest() []map[string]any {
 				"type":     "object",
 				"required": []string{},
 				"properties": map[string]any{
-					"scope": map[string]any{"type": "string", "description": "all (default) | graph | frontier | coverage | findings | next"},
+					"scope": map[string]any{"type": "string", "description": "all (default) | graph | frontier | coverage | findings | next. For what the run can now DO (the capability ledger chain preconditions are written in), call tyto_capabilities."},
 				},
 			},
 		},
@@ -124,7 +124,7 @@ func ToolManifest() []map[string]any {
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{
-			"name":        "tyto_state",
+			"name":        "tyto_capabilities",
 			"description": "Show the CAPABILITY LEDGER: what this run can now DO (enumerate, file read, command exec, session as a user, DB read), which capability tiers it has actually crossed, and the exploitation chains recorded so far. Plan against this rather than against vuln names — a chain stage's preconditions are capabilities, so a stage you want will be skipped unless the capability it needs is listed here.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 		},

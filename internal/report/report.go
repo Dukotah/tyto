@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/dukotah/tyto/internal/chain"
-	"github.com/dukotah/tyto/internal/cvss"
 	"github.com/dukotah/tyto/internal/engagement"
 	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/state"
@@ -148,6 +147,20 @@ type FindingView struct {
 	Validated   bool    `json:"validated"`
 	CVSS        float64 `json:"cvss,omitempty"`
 	CVSSVector  string  `json:"cvss_vector,omitempty"`
+	// CVSSSeverity is the band the VECTOR scores, which can differ from
+	// Severity above (what the producing tool declared). Both are printed: a
+	// client is entitled to see where the metrics and the operator's judgement
+	// disagree rather than having one quietly overwrite the other.
+	CVSSSeverity string `json:"cvss_severity,omitempty"`
+	// CVSSSource is "adapter" (the tool that observed the condition supplied the
+	// vector), "class" (this vulnerability class's curated vector) or
+	// "severity-band" (the declared severity expressed as metrics — the weakest,
+	// and the one to go fix). CVSSDerived is true for the latter two.
+	CVSSSource  string `json:"cvss_source,omitempty"`
+	CVSSDerived bool   `json:"cvss_derived,omitempty"`
+	// CVSSNote justifies the metric choices, plus any engagement-context
+	// adjustment that was applied.
+	CVSSNote string `json:"cvss_note,omitempty"`
 	Description string  `json:"description,omitempty"`
 	Repro       string  `json:"repro,omitempty"`
 	Impact      string  `json:"impact,omitempty"`
@@ -455,6 +468,7 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 		ScopeHash:    eng.ScopeHash(),
 		Totals:       Totals{Assets: len(st.Assets()), Findings: len(findings), BySeverity: map[string]int{}},
 	}
+	cctx := engagementCVSSContext(eng)
 	for _, f := range findings {
 		r.Totals.BySeverity[f.Severity.String()]++
 		if f.Validated {
@@ -477,11 +491,17 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 		default:
 			r.Totals.Unattributed++
 		}
-		if f.CVSS != "" {
-			if score, err := cvss.BaseScore(f.CVSS); err == nil {
-				fv.CVSS = score
-				fv.CVSSVector = f.CVSS
-			}
+		// H3: every finding carries a vector, adapter-supplied where one exists
+		// and class- or severity-derived otherwise, labelled either way.
+		a := assessFinding(f, cctx)
+		fv.CVSS = a.Score
+		fv.CVSSVector = a.Vector
+		fv.CVSSSeverity = a.Severity
+		fv.CVSSSource = string(a.Source)
+		fv.CVSSDerived = a.Derived()
+		fv.CVSSNote = a.Why
+		if a.ContextNote != "" {
+			fv.CVSSNote += "; " + a.ContextNote
 		}
 		if ev != nil {
 			fv.EvidenceRecords = ev.For(f.ID)
@@ -663,6 +683,16 @@ func RenderReport(r Report) string {
 				}
 				if f.Description != "" {
 					fmt.Fprintf(&b, "  - %s\n", f.Description)
+				}
+				if f.CVSSVector != "" {
+					tag := ""
+					if f.CVSSDerived {
+						tag = " _(" + f.CVSSSource + "-level)_"
+					}
+					fmt.Fprintf(&b, "  - cvss%s: `%s` = %.1f (%s)\n", tag, f.CVSSVector, f.CVSS, f.CVSSSeverity)
+					if f.CVSSNote != "" {
+						fmt.Fprintf(&b, "    - %s\n", f.CVSSNote)
+					}
 				}
 				if f.Impact != "" {
 					tag := ""

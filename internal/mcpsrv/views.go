@@ -137,11 +137,11 @@ func (s *Server) findingsText() string {
 	return b.String()
 }
 
-// stateText renders the capability ledger (F2): what the run can now DO, the
+// capabilityText renders the capability ledger (F2): what the run can now DO, the
 // capability tiers it has crossed, and the chains recorded so far. Capabilities
 // are the planning vocabulary a chain's preconditions are written in, so this is
 // the view a driver should read before proposing a chain stage.
-func (s *Server) stateText() string {
+func (s *Server) capabilityText() string {
 	var b strings.Builder
 	l := s.Ledger()
 	caps := l.Capabilities()

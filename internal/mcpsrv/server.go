@@ -395,8 +395,8 @@ func (s *Server) Handlers() map[string]ToolHandler {
 		"tyto_findings": func(context.Context, map[string]any) (string, bool) {
 			return s.findingsText(), false
 		},
-		"tyto_state": func(context.Context, map[string]any) (string, bool) {
-			return s.stateText(), false
+		"tyto_capabilities": func(context.Context, map[string]any) (string, bool) {
+			return s.capabilityText(), false
 		},
 		"tyto_report": func(context.Context, map[string]any) (string, bool) {
 			r := report.Build(s.eng, s.state)
