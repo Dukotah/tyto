@@ -12,6 +12,7 @@ func TestMineTextClassifiesAndRedacts(t *testing.T) {
 	// image layer.
 	const layer = "# Dockerfile history for billing/worker:1.4.2\n" +
 		"ENV NORTHWIND_DB_PASSWORD=layer-secret-canary-8a1c\n" +
+		// Split literal: see registryscan_test.go. Go folds it back.
 		"ENV STRIPE=sk_live" + "_51ABCDEFghijklmnopqrstuvwx\n" +
 		"RUN /usr/local/bin/entrypoint.sh\n"
 

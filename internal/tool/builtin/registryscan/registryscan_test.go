@@ -282,6 +282,10 @@ func TestManifestDigestsAreFollowedInOrder(t *testing.T) {
 			d := strings.TrimPrefix(p, "/v2/app/web/blobs/")
 			asked = append(asked, d)
 			if d == cfgDigest {
+				// A Stripe-shaped lab canary, split across two literals: it was
+				// never a credential, but GitHub push protection blocks a push
+				// carrying the contiguous form, and a fixture nobody can push
+				// only ever exists on one machine.
 				_, _ = w.Write([]byte(`{"config":{"Env":["STRIPE_KEY=sk_live` + `_51ABCDEFghijklmnopqrstuvwx"]}}`))
 				return
 			}
