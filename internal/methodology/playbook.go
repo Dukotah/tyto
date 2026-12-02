@@ -81,7 +81,7 @@ var playbookMeta = []Playbook{
 		Slug:    "cloud-enum",
 		Title:   "Cloud and external surface enumeration",
 		Summary: "Map the footprint past the given host — subdomains, danglers, provider edge, server-side request reach — and be explicit about what needs tyto_kali.",
-		Tools:   []string{"subfinder", "dnsenum", "gobuster", "subtakeover", "httpprobe", "whatweb", "oobcheck"},
+		Tools:   []string{"subfinder", "dnsenum", "gobuster", "subtakeover", "httpprobe", "whatweb", "oobcheck", "cloudmeta", "cloudconf"},
 	},
 	{
 		Slug:    "ad-enum",
