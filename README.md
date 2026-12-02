@@ -210,7 +210,7 @@ Deep dive: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## What's in the box
 
-**54 tool adapters** — real implemented checks plus wrappers for the standard
+**55 tool adapters** — real implemented checks plus wrappers for the standard
 tools. Grouped by the **category and risk ceiling the guard actually gates on**. This
 table is the tool registry's own metadata, not a marketing list: an engagement
 that allows `recon` and `scan` up to `low` can run the top rows and nothing
@@ -233,9 +233,10 @@ is forced to an explicit human approval first.
 
 `tyto tools` prints this live from the registry.
 
-**Commands.** `run` · `mcp` · `serve` (web UI) · `hunt` · `engagement` ·
-`authorize` · `sign` · `keygen` · `tools` · `methodology` · `feeds` · `index` ·
-`watch` · `version`. `make help` lists the build targets.
+**Commands.** `run` · `mcp` · `serve` (web console) · `hunt` · `blue` ·
+`proxy` · `engagement` · `authorize` · `audit` · `approvals` · `doctor` ·
+`tools` · `methodology` · `feeds` · `index` · `watch` · `version`.
+`make help` lists the build targets.
 
 **Layout.**
 
@@ -245,7 +246,9 @@ is forced to an explicit human approval first.
 | `internal/engine/` | the plan → act → observe → re-plan loop |
 | `internal/planner/` | the AI planner, with a pluggable local-model backend |
 | `internal/mcpsrv/` | the MCP server that hands the seat to an external agent |
-| `internal/tool/builtin/` | the 54 adapters |
+| `internal/tool/builtin/` | the 55 adapters |
+| `internal/blue/`, `internal/purple/` | the defensive half, and the purple loop |
+| `internal/proxy/` | the scoped intercepting proxy |
 | `internal/engagement/` | engagement, scope and rules-of-engagement model |
 | `internal/audit/` | append-only, tamper-evident audit log |
 | `internal/evidence/` | the HTTP archive: capture, index, hash, HAR export |

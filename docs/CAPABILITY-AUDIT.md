@@ -95,10 +95,19 @@ with the same semantics as the public scorer's `scoreable`.
   guess. Benchmark confirms: every found class is also *validated*.
 - **Driveability** — MCP server (`cmd/tyto/mcp.go`) lets Claude drive the arsenal on a
   subscription; denials now return actionable redirects (structured `guard.DenyCode`).
-- **Red + Blue + Purple in one binary** — `internal/blue` + `internal/purple`; the
-  attack→prove-detection→draft-rule loop is differentiated.
-- **54-tool web/recon/scan arsenal** — broad; the docs *understate* it (ROADMAP-100
-  lists built tools as planned).
+- **Red + Blue + Purple in one binary** — `internal/blue` (ingest, detect, attack,
+  triage, respond, coverage) + `internal/purple`, driven by `tyto blue`. The
+  attack → prove-detection → draft-the-missing-rule loop is the differentiator:
+  the nearest comparable platform has no defensive half at all. This claim was
+  FALSE on `main` until 2026-12-02 — the code lived only on `feat/tyto-blue` and
+  the audit asserted it anyway, which `docs/ARMADA-100.md` caught while measuring.
+  It is merged now, and `tyto blue coverage` is the proof.
+- **55-adapter web/recon/scan arsenal** — broad, and the count is no longer
+  maintained by hand: `cmd/tyto/arsenal_golden_test.go` generates a golden file
+  of every armed adapter from the real registry, and
+  `cmd/tyto/arsenal_reachable_test.go` fails when a registered tool is
+  dispatched by nothing. Both exist because hand-maintained counts drifted
+  twice and an undispatched adapter cost three waves.
 
 ---
 
