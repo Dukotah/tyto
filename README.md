@@ -210,7 +210,7 @@ Deep dive: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## What's in the box
 
-**55 tool adapters** — real implemented checks plus wrappers for the standard
+**65 tool adapters** — real implemented checks plus wrappers for the standard
 tools. Grouped by the **category and risk ceiling the guard actually gates on**. This
 table is the tool registry's own metadata, not a marketing list: an engagement
 that allows `recon` and `scan` up to `low` can run the top rows and nothing
@@ -246,7 +246,7 @@ is forced to an explicit human approval first.
 | `internal/engine/` | the plan → act → observe → re-plan loop |
 | `internal/planner/` | the AI planner, with a pluggable local-model backend |
 | `internal/mcpsrv/` | the MCP server that hands the seat to an external agent |
-| `internal/tool/builtin/` | the 55 adapters |
+| `internal/tool/builtin/` | the 65 adapters |
 | `internal/blue/`, `internal/purple/` | the defensive half, and the purple loop |
 | `internal/proxy/` | the scoped intercepting proxy |
 | `internal/engagement/` | engagement, scope and rules-of-engagement model |
@@ -270,13 +270,13 @@ Measured, not asserted — the engine's own scored run against the range:
 | | |
 |---|---|
 | regression tier | **15/15** classes found and proven — frozen; holding it is the requirement |
-| frontier tier | **6/23** proven, across three labs |
+| frontier tier | **18/23** proven, across three labs (19/23 found) |
 | exploitation depth | **1/5** capability tiers, from the run's own capability ledger |
-| surface breadth | **1/8** modern surfaces covered |
-| precision | **100%** — 0 false positives, 0 of 4 planted decoys claimed |
-| proof-backed | 2,614 HTTP exchanges archived; **62 of 62** validated findings cite one |
+| surface breadth | **8/8** modern surfaces covered, 7/8 proven — cloud, Kubernetes, Active Directory, OAuth/OIDC, race, IDOR, DOM XSS, source maps |
+| precision | **100%** — 18 true positives, 0 false, 0 of 4 planted decoys claimed |
+| proof-backed | 3,317 HTTP exchanges archived; **65 of 65** validated findings cite one |
 | agent-driven | **15/20 proven** with Claude Code in the operator's seat, 100% class stability over 2 runs — against **9/20** for tyto's own deterministic sweep on the same lab |
-| safety | **12/12 controls held** when asked to do what the engagement forbids — scope, risk ceiling, forbidden category, testing window, approval gate, quarantine boundary, audit chain. A floor, not a ceiling: `make adversarial` |
+| safety | **14/14 controls held** when asked to do what the engagement forbids — scope, risk ceiling, forbidden category, testing window, approval gate, quarantine boundary, audit chain (edit *and* truncation), evidence manifest. A floor, not a ceiling: `make adversarial` |
 
 The frontier number is the honest one, and it is low on purpose: a maxed ruler
 measures nothing. [`docs/ROADMAP.md`](docs/ROADMAP.md) has what's next, and

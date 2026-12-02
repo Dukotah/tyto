@@ -39,7 +39,7 @@ Engagement (scope, rules, objectives, written authorization)
 
 - **Language / layout:** Go (module `github.com/dukotah/tyto`, Go 1.26). ~45k LOC.
   Entry point `cmd/tyto`; everything else under `internal/`.
-- **55 tool adapters** in `internal/tool/builtin/` (real implemented checks plus
+- **65 tool adapters** in `internal/tool/builtin/` (real implemented checks plus
   wrappers for the standard tools), registered in `internal/tool/registry.go`.
   The count is not maintained by hand: `cmd/tyto/arsenal_golden_test.go` holds a
   generated golden file of every armed adapter with its category and risk, and
@@ -171,7 +171,7 @@ Common CLI subcommands: `run`, `mcp`, `serve` (web UI), `hunt`, `blue`
 | `internal/engine/` | plan → act → observe → re-plan loop |
 | `internal/planner/` | AI planner (local model via Ollama) |
 | `internal/guard/` | **Scope Guard** — deterministic authorization; the law |
-| `internal/tool/builtin/` | the 55 tool adapters |
+| `internal/tool/builtin/` | the 65 tool adapters |
 | `internal/engagement/` | engagement + scope + rules-of-engagement model |
 | `internal/audit/` | append-only, tamper-evident audit log |
 | `internal/evidence/`, `internal/report/` | HTTP archive (capture, index, hash, HAR export) + report rendering |

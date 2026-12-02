@@ -5,17 +5,17 @@
     "scripted": {
       "regression_found": 15,
       "regression_validated": 15,
-      "frontier_found": 6,
-      "frontier_validated": 6,
-      "updated": "2026-12-02T22:00:00Z",
+      "frontier_found": 19,
+      "frontier_validated": 18,
+      "updated": "2026-12-02T22:30:43Z",
       "chain_depth_capabilities": 1,
-      "surface_breadth": 1
+      "surface_breadth": 8
     }
   },
   "ceilings": {
     "scripted": {
       "false_positives": 0,
-      "updated": "2026-12-02T22:00:00Z"
+      "updated": "2026-12-02T22:30:43Z"
     }
   }
 }

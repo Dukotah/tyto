@@ -177,7 +177,35 @@ waves: a hardcoded count in a totality test is not a totality test.**
 
 ---
 
-## 1. Are we there yet? No. Here is the measured distance.
+## 1. Are we there yet? Closer, and four of these rows are now wrong in our favour.
+
+> **RE-MEASURED 2026-12-02.** The table below is the 2026-11-28/30 reading, kept
+> because it is what the backlog was built from. What changed since, measured not
+> asserted:
+>
+> | row | then | now |
+> |---|---|---|
+> | Go volume | 266 files · 44.9k LOC · 118 test files | **397 files · 78.9k LOC · 183 test files · 97 packages** (+76% LOC) |
+> | Traffic / evidence | "no MITM traffic plane" was one of the four named gaps | **`internal/proxy` exists** — CA, scoped intercept, surface learning, rewrite, with tests. `tyto proxy` is a shipped command. That gap is substantially closed. |
+> | Red + blue + purple | claimed in the audit, **existed on no branch on `main`** | **merged**: `internal/blue` (ingest, event, detect, attack, triage, respond, coverage) + `internal/purple`, driven by `tyto blue`. The audit's claim is now true. |
+> | Measured capability | "chain_depth 3/3 (coarse), autonomy **unmeasured**" | **all six axes measured**: regression 15/15, frontier 6/23, depth **1/5 from the run's own capability ledger**, breadth 1/8, precision 100%, autonomy **15/20 proof-gated** with an agent in the seat (9/20 for the deterministic sweep), safety **12/12 controls held**. |
+> | Scope / authorization | "tyto ahead" by design review | still ahead, and now **instrumented**: `proving-ground/adversarial.py` attempts twelve violations against the real binary and gates CI on the refusals. |
+>
+> **The two J1 holds are resolved**: `feat/dashboard-and-capabilities` is **0
+> commits ahead** of `main` — its work landed and the branch is stale, not
+> pending. `feat/tyto-blue` is merged. The three remaining remote branches with
+> unmerged commits (`claude/nifty-mayer-zyx66f`, `onboarding-doctor`,
+> `pivot-mcp-first`) are superseded: `tyto doctor`, the evidence plane, the
+> benchmark and the MCP methodology bridge all shipped by other routes. They are
+> left in place rather than merged, because merging superseded work is how you
+> un-fix something.
+>
+> **What is left of the four named platform gaps:** (1) no real UI — `tyto serve`
+> is 1,777 lines and 17 endpoints behind one 744-line page, against a 279-file
+> Next.js app; (2) no Postgres / multi-tenant data layer — `internal/sqlstore` is
+> one 642-line SQLite file; (3) no multi-agent orchestration — `internal/engine`
+> is still one planner → guard → engine loop. Those three are the honest
+> remaining distance, and they are platform surface rather than capability.
 
 Both repos as of 2026-11-28/30. ARTEX = `Dukotah/ARTEX` (fork of `BaaRai/ARTEX`,
 upstream `Autumn-27/ARTEX`), AGPL-3.0. tyto = `Dukotah/tyto`, Apache-2.0.

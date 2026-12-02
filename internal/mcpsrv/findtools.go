@@ -55,17 +55,45 @@ var toolSynonyms = map[string][]string{
 	"portscan":      {"port", "ports", "tcp", "open", "service", "services", "listening"},
 	"netsweep":      {"host", "hosts", "discovery", "cidr", "range", "subnet", "alive", "live", "ping", "sweep"},
 	"accesscontrol": {"idor", "authz", "authorization", "broken", "access", "control", "object", "reference", "privilege"},
+	// The cloud tier (item G1+G2) has no methodology catalog node, so these
+	// synonyms are its ONLY retrieval terms — the same gap that left authmatrix
+	// unreachable by intent for a whole wave.
+	"cloudmeta": {"cloud", "metadata", "imds", "imdsv1", "imdsv2", "instance", "ssrf", "169.254.169.254", "link-local", "linklocal", "credentials", "role", "aws", "ec2", "gcp", "azure", "alibaba", "provider", "fetch", "server-side", "serverside", "token", "keys"},
+	"cloudconf": {"cloud", "bucket", "buckets", "s3", "acl", "public", "allusers", "object", "store", "storage", "blob", "gcs", "iam", "policy", "policies", "wildcard", "privilege", "least", "permissions", "role", "roles", "misconfiguration", "misconfigured", "exposed", "aws", "azure", "gcp"},
+	// adpath (item G5) has no methodology catalog node: it analyses a dataset
+	// rather than touching an asset, so these terms are its only retrieval
+	// surface. "shortest path to domain admin" is the question an operator
+	// actually types, and it must land here rather than on ldapenum.
+	"adpath": {"bloodhound", "path", "paths", "shortest", "attack", "graph", "escalation", "escalate", "domain", "admin", "admins", "dcsync", "acl", "dacl", "writedacl", "genericall", "membership", "privilege", "dataset", "ad", "directory"},
+	// authmatrix (item G3) is now in the `authz` playbook as well, but these
+	// terms stay: the playbook gives an operator a reading path and these give
+	// the intent search a hit on the words an operator actually types ("can one
+	// user read another tenant's object"). It landed with NEITHER — lane G built
+	// it and lane A had already frozen its corpus — so it was unreachable by any
+	// natural-language intent and dispatched by nothing for three waves.
+	// cmd/tyto/arsenal_reachable_test.go now fails on that shape.
+	// idorprobe is the object-id enumerator. It has no methodology catalog
+	// technique of its own, so these terms are its only retrieval path — and an
+	// operator asking about "IDOR" or "another tenant's record" must reach the
+	// adapter that can actually prove it, not only the one that samples ids.
+	"idorprobe": {"idor", "bola", "object", "objects", "id", "ids", "identifier", "enumerate", "enumeration", "increment", "adjacent", "sequential", "tenant", "tenants", "cross", "another", "other", "owner", "ownership", "record", "records", "invoice", "account", "customer", "horizontal", "authz", "authorization", "access", "control", "broken", "reference", "guess", "walk"},
 	// authmatrix (item G3) has no methodology catalog node by design, so its
 	// ONLY retrieval terms are these. Without them the cross-identity authz
 	// adapter is unreachable by any natural-language intent, which is how it
 	// landed: lane G built it and lane A had already frozen its corpus.
-	"authmatrix":   {"authz", "authorization", "matrix", "bola", "bfla", "idor", "cross", "tenant", "tenants", "identity", "identities", "another", "user", "users", "role", "roles", "forced", "browsing", "object", "horizontal", "vertical", "session", "sessions", "replay"},
-	"subtakeover":  {"takeover", "dangling", "cname", "subdomain", "orphan"},
-	"subfinder":    {"subdomain", "subdomains", "enumerate", "passive", "dns", "brute"},
-	"secretscan":   {"secret", "secrets", "key", "keys", "token", "credential", "apikey", "leak", "leaked", "hardcoded"},
-	"jsmine":       {"javascript", "js", "bundle", "source", "endpoint", "endpoints", "mine"},
+	"authmatrix":  {"authz", "authorization", "matrix", "bola", "bfla", "idor", "cross", "tenant", "tenants", "identity", "identities", "another", "user", "users", "role", "roles", "forced", "browsing", "object", "horizontal", "vertical", "session", "sessions", "replay"},
+	"subtakeover": {"takeover", "dangling", "cname", "subdomain", "orphan"},
+	"subfinder":   {"subdomain", "subdomains", "enumerate", "passive", "dns", "brute"},
+	"secretscan":  {"secret", "secrets", "key", "keys", "token", "credential", "apikey", "leak", "leaked", "hardcoded"},
+	"jsmine":      {"javascript", "js", "bundle", "source", "endpoint", "endpoints", "mine"},
+	// Client-side (item G8). domsink is the only route to a DOM XSS whose source
+	// is the URL fragment, and "xss" alone must not land only on webinject: a
+	// reflected-XSS probe cannot see a sink the server never receives.
+	"domsink":      {"dom", "dom-based", "client-side", "client", "xss", "sink", "sinks", "innerhtml", "eval", "document.write", "fragment", "hash", "postmessage", "sri", "subresource", "integrity", "static", "analysis"},
+	"sourcemap":    {"sourcemap", "source-map", "sourcemappingurl", "map", "sources", "sourcescontent", "disclosure", "disclosed", "original", "unminified", "minified", "bundle", "webpack", "vite"},
 	"spacrawl":     {"spa", "javascript", "headless", "browser", "rendered", "react", "angular", "vue", "crawl", "dynamic"},
 	"jwtcheck":     {"jwt", "json", "web", "token", "alg", "none", "signature", "forge", "forged", "claim"},
+	"oidccheck":    {"oidc", "oauth", "openid", "connect", "discovery", "well-known", "issuer", "jwks", "pkce", "state", "implicit", "authorize", "id_token", "idtoken", "token", "alg", "none", "unsigned", "sso", "federation", "audience"},
 	"oobcheck":     {"blind", "oob", "out-of-band", "outofband", "callback", "collaborator", "ssrf", "interactsh", "dns", "exfil"},
 	"wafdetect":    {"waf", "firewall", "cdn", "cloudflare", "blocking", "fingerprint"},
 	"dotgit":       {"git", ".git", "repository", "repo", "exposed", "vcs", "source"},
@@ -73,6 +101,7 @@ var toolSynonyms = map[string][]string{
 	"sqlmap":       {"sql", "sqli", "injection", "database", "dump", "union", "boolean", "blind"},
 	"sqliexploit":  {"sql", "sqli", "injection", "exploit", "extract", "database", "dump"},
 	"webinject":    {"xss", "injection", "reflected", "payload", "parameter", "inject", "cross-site", "scripting"},
+	"racecheck":    {"race", "races", "condition", "toctou", "concurrency", "concurrent", "parallel", "double", "spend", "double-spend", "coupon", "voucher", "promo", "redeem", "redemption", "single-use", "atomic", "atomicity", "logic", "business", "limit", "twice"},
 	"corscheck":    {"cors", "origin", "cross-origin", "acao", "preflight", "misconfiguration", "misconfigured"},
 	"redircheck":   {"redirect", "open", "location", "forward", "unvalidated"},
 	"hostheader":   {"host", "header", "cache", "poisoning", "reset", "absolute"},
@@ -107,6 +136,18 @@ var toolSynonyms = map[string][]string{
 	"sshcheck":     {"ssh", "openssh", "auth", "authentication", "key", "banner", "version"},
 	"ftpcheck":     {"ftp", "anonymous", "upload", "listing", "banner"},
 	"templatescan": {"template", "scan", "signature", "fingerprint"},
+	// G4's two adapters have no methodology catalog node, so these synonyms are
+	// their ONLY retrieval terms. An operator asks for this surface by the
+	// vocabulary of the thing ("kubernetes", "cluster", "pod", "privileged",
+	// "registry", "image layer"), never by the adapter's name.
+	"k8sposture": {"kubernetes", "k8s", "cluster", "apiserver", "kubelet", "pod", "pods",
+		"podlist", "namespace", "namespaces", "rbac", "anonymous", "unauthenticated",
+		"privileged", "hostpath", "hostpid", "hostnetwork", "escape", "container",
+		"serviceaccount", "orchestration", "workload", "workloads", "posture", "kubeconfig"},
+	"registryscan": {"registry", "registries", "docker", "oci", "image", "images", "layer",
+		"layers", "blob", "blobs", "manifest", "manifests", "catalog", "tag", "tags",
+		"repository", "repositories", "pull", "anonymous", "unauthenticated", "container",
+		"supply", "chain", "secret", "secrets", "credential", "baked", "dockerfile"},
 }
 
 // findStopwords are intent words that carry no retrieval signal. Dropping them

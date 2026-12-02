@@ -5,8 +5,11 @@ import (
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/tool"
 	"github.com/dukotah/tyto/internal/tool/builtin/accesscontrol"
+	"github.com/dukotah/tyto/internal/tool/builtin/adpath"
 	"github.com/dukotah/tyto/internal/tool/builtin/apidocs"
 	"github.com/dukotah/tyto/internal/tool/builtin/authmatrix"
+	"github.com/dukotah/tyto/internal/tool/builtin/cloudconf"
+	"github.com/dukotah/tyto/internal/tool/builtin/cloudmeta"
 	"github.com/dukotah/tyto/internal/tool/builtin/cmdexec"
 	"github.com/dukotah/tyto/internal/tool/builtin/cookieaudit"
 	"github.com/dukotah/tyto/internal/tool/builtin/corscheck"
@@ -14,6 +17,7 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/defaultcreds"
 	"github.com/dukotah/tyto/internal/tool/builtin/dirfuzz"
 	"github.com/dukotah/tyto/internal/tool/builtin/dnsenum"
+	"github.com/dukotah/tyto/internal/tool/builtin/domsink"
 	"github.com/dukotah/tyto/internal/tool/builtin/dotgit"
 	"github.com/dukotah/tyto/internal/tool/builtin/emailsec"
 	"github.com/dukotah/tyto/internal/tool/builtin/exploitdb"
@@ -25,8 +29,10 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/httpmethods"
 	"github.com/dukotah/tyto/internal/tool/builtin/httpprobe"
 	"github.com/dukotah/tyto/internal/tool/builtin/hydra"
+	"github.com/dukotah/tyto/internal/tool/builtin/idorprobe"
 	"github.com/dukotah/tyto/internal/tool/builtin/jsmine"
 	"github.com/dukotah/tyto/internal/tool/builtin/jwtcheck"
+	"github.com/dukotah/tyto/internal/tool/builtin/k8sposture"
 	"github.com/dukotah/tyto/internal/tool/builtin/kali"
 	"github.com/dukotah/tyto/internal/tool/builtin/kerberoast"
 	"github.com/dukotah/tyto/internal/tool/builtin/ldapenum"
@@ -36,12 +42,16 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/niktoadapter"
 	"github.com/dukotah/tyto/internal/tool/builtin/nmapscan"
 	"github.com/dukotah/tyto/internal/tool/builtin/nucleiscan"
+	"github.com/dukotah/tyto/internal/tool/builtin/oidccheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/oobcheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/portscan"
+	"github.com/dukotah/tyto/internal/tool/builtin/racecheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/redircheck"
+	"github.com/dukotah/tyto/internal/tool/builtin/registryscan"
 	"github.com/dukotah/tyto/internal/tool/builtin/secretscan"
 	"github.com/dukotah/tyto/internal/tool/builtin/shell"
 	"github.com/dukotah/tyto/internal/tool/builtin/smbenum"
+	"github.com/dukotah/tyto/internal/tool/builtin/sourcemap"
 	"github.com/dukotah/tyto/internal/tool/builtin/spacrawl"
 	"github.com/dukotah/tyto/internal/tool/builtin/sqliexploit"
 	"github.com/dukotah/tyto/internal/tool/builtin/sqlmapadapter"
@@ -75,6 +85,18 @@ func defaultRegistry() *tool.Registry {
 	r.MustRegister(tlscheck.New())
 	r.MustRegister(webcrawl.New())
 	r.MustRegister(jsmine.New())
+	// Client-side (item G8): static source-to-sink analysis for DOM XSS, the one
+	// class no server-side probe can see — a URL fragment never reaches the
+	// server — plus missing SRI on third-party scripts. Reads the code it is
+	// served; it does not execute it (that is spacrawl), so sink findings are
+	// reported unvalidated by construction.
+	r.MustRegister(domsink.New())
+	// Source-map SOURCE DISCLOSURE (item G8): follows a bundle's
+	// sourceMappingURL and reports, with the disclosed lines quoted, what the
+	// published map hands a stranger. secretscan recovers the same sources but
+	// redacts every value and only recognises a few key names, which is why an
+	// exposed SIGNING_KEY came back as nothing at all.
+	r.MustRegister(sourcemap.New())
 	r.MustRegister(dotgit.New())
 	r.MustRegister(cookieaudit.New())
 	r.MustRegister(graphqlcheck.New())
@@ -82,6 +104,22 @@ func defaultRegistry() *tool.Registry {
 	r.MustRegister(webinject.New())
 	r.MustRegister(corscheck.New())
 	r.MustRegister(redircheck.New())
+	// OAuth 2.0 / OpenID Connect protocol audit (item G7): reads the issuer's
+	// discovery document and proves the classes that only the protocol layer
+	// shows — an id_token issued with alg=none (an UNSIGNED JWT, i.e. forgeable
+	// authentication), an empty or unreachable JWKS, implicit-flow response
+	// types, a code flow with no PKCE, and an authorization endpoint that issues
+	// a code with no `state`. Read-only, same-origin only: an endpoint the
+	// discovery document points off-origin is never fetched. Any forged token is
+	// minted for the engagement's own target and no credential is submitted.
+	r.MustRegister(oidccheck.New())
+	// TOCTOU / race conditions (item G10): a small BOUNDED concurrent burst at a
+	// single-use state-changing operation, with single-use-ness proven by a
+	// post-burst request that must be REFUSED before anything is reported. It
+	// changes state on the target by design, so it declares exploit/high and
+	// lets the guard decide; `dos` stays forbidden and is never needed (about a
+	// dozen requests per action).
+	r.MustRegister(racecheck.New())
 	r.MustRegister(httpmethods.New())
 	// Host-header injection (cache/reset poisoning) — reflection-detection only.
 	r.MustRegister(hostheader.New())
@@ -95,6 +133,25 @@ func defaultRegistry() *tool.Registry {
 	// mutates one identity's object ids, this compares identities, which is the
 	// only way the horizontal and vertical classes become visible.
 	r.MustRegister(authmatrix.New())
+	// Cloud tier (item G1+G2), read-only. cloudmeta aims a DISCOVERED
+	// server-side-fetch parameter at each provider's instance metadata service:
+	// the step from "this parameter fetches URLs" to "it fetches the instance's
+	// own credentials", which is where an external SSRF becomes a cloud-account
+	// compromise. cloudconf reads the two cloud misconfigurations that are
+	// visible over plain HTTP with no provider credentials: an object-store ACL
+	// granting a predefined global group, and an anonymously served IAM policy
+	// with a wildcard Allow. Neither links a provider SDK, so no write path to a
+	// cloud API exists to be gated.
+	r.MustRegister(cloudmeta.New())
+	r.MustRegister(cloudconf.New())
+	// Object-id enumeration (the BOLA half of broken access control): varies the
+	// object identifier an ARCHIVED endpoint carries over a bounded adjacent
+	// range under ONE session and diffs the answers. authmatrix compares
+	// identities at a fixed object and `accesscontrol` mutates an id as a side
+	// check on its own target; neither ever asks for an object the engagement was
+	// not handed, which is why object-level authorization was the one authz class
+	// the arsenal could not prove. GET-only, tens of ids, refute-by-default.
+	r.MustRegister(idorprobe.New())
 	r.MustRegister(dnsenum.New())
 	r.MustRegister(sshcheck.New())
 	r.MustRegister(ftpcheck.New())
@@ -107,6 +164,17 @@ func defaultRegistry() *tool.Registry {
 	// endpoints the static crawlers miss. Graceful-degrades (honest info finding)
 	// where no Chromium binary is installed.
 	r.MustRegister(spacrawl.New())
+	// Kubernetes posture (item G4): fingerprint a kube-apiserver, attempt the
+	// anonymous reads a correct cluster refuses, and report any workload whose
+	// spec (privileged, hostPID/hostNetwork, a hostPath mount of the node root,
+	// a dangerous added capability) makes a container escape cheap. GET-only by
+	// construction — there is no write path in the package to gate.
+	r.MustRegister(k8sposture.New())
+	// Container registry exposure + image-layer secret mining (item G4's other
+	// half): an anonymous /v2/, the catalog and tags it discloses, and the
+	// build-time credentials that an immutable layer keeps readable forever.
+	// Reuses secretscan's pattern table rather than a second set of regexes.
+	r.MustRegister(registryscan.New())
 	// Trivy dependency/container/filesystem CVE scanner (shell-out, routed through
 	// the Kali backend). Registered for on-demand image/repo/fs scans; no auto-fire
 	// methodology node since web recon does not emit image/repo assets. Graceful-
@@ -130,6 +198,12 @@ func defaultRegistry() *tool.Registry {
 	// AD/identity tier (identity-category, RiskMedium; read-only enum + roasting).
 	r.MustRegister(ldapenum.New())
 	r.MustRegister(kerberoast.New())
+	// Offline BloodHound-class attack-path analysis over a COLLECTED directory
+	// dataset (item G5): it reads a dataset document and does graph work on it,
+	// so it speaks no directory protocol, uses no credential and writes nothing.
+	// Hence recon/RiskLow rather than the identity tier above, which transacts
+	// with the domain. Collection from a live DC is deliberately out of scope.
+	r.MustRegister(adpath.New())
 	r.MustRegister(exploitdb.New())
 	// Kali shell-out adapters (runtime-detected; degrade gracefully if absent).
 	r.MustRegister(nmapscan.New())

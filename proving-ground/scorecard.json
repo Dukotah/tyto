@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-02T22:00:00Z",
+    "generated": "2026-12-02T22:30:43Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "905c064",
-    "duration_s": 8.9,
+    "commit": "dc675b3",
+    "duration_s": 38.6,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -23,30 +23,19 @@
     "frontier": {
       "tier": "frontier",
       "classes": 23,
-      "found": 6,
-      "validated": 6,
-      "coverage_pct": 26.1,
-      "validated_pct": 26.1,
+      "found": 19,
+      "validated": 18,
+      "coverage_pct": 82.6,
+      "validated_pct": 78.3,
       "lost": [
-        "authz-bola-idor",
         "edge-recon-topology",
         "edge-privesc-sudo-tar",
         "app-lateral-pivot",
-        "db-loot-pii-dump",
-        "cloud-imds-ssrf",
-        "cloud-public-bucket",
-        "cloud-iam-wildcard",
-        "k8s-anonymous-api",
-        "k8s-privileged-pod",
-        "k8s-layer-secret",
-        "ad-path-to-domain-admin",
-        "oauth-jwt-alg-none",
-        "race-coupon-double-spend",
-        "idor-cross-tenant-invoice",
-        "dom-xss-hash-sink",
-        "exposed-sourcemap-sources"
+        "db-loot-pii-dump"
       ],
-      "unvalidated": []
+      "unvalidated": [
+        "dom-xss-hash-sink"
+      ]
     }
   },
   "coverage": {
@@ -56,9 +45,9 @@
     "checked": 28,
     "untested": 0,
     "checked_pct": 100.0,
-    "anchors": 345,
-    "tools": 22,
-    "checked_refs": 45,
+    "anchors": 448,
+    "tools": 32,
+    "checked_refs": 46,
     "never_tested": []
   },
   "drivers": {
@@ -70,20 +59,20 @@
       "values": {
         "regression_found": 15,
         "regression_validated": 15,
-        "frontier_found": 6,
-        "frontier_validated": 6,
+        "frontier_found": 19,
+        "frontier_validated": 18,
         "chain_depth_capabilities": 1,
-        "surface_breadth": 1,
+        "surface_breadth": 8,
         "false_positives": 0
       },
       "floors": {
         "regression_found": 15,
         "regression_validated": 15,
-        "frontier_found": 6,
-        "frontier_validated": 6,
-        "updated": "2026-12-02T22:00:00Z",
+        "frontier_found": 19,
+        "frontier_validated": 18,
+        "updated": "2026-12-02T22:30:43Z",
         "chain_depth_capabilities": 1,
-        "surface_breadth": 1
+        "surface_breadth": 8
       }
     },
     "ollama": {
@@ -256,17 +245,9 @@
   "surfaces": {
     "lab": "lab-surfaces.py",
     "total": 8,
-    "covered": 1,
-    "proven": 1,
-    "uncovered": [
-      "cloud",
-      "kubernetes",
-      "active-directory",
-      "race",
-      "idor",
-      "dom-xss",
-      "sourcemap"
-    ],
+    "covered": 8,
+    "proven": 7,
+    "uncovered": [],
     "detail": [
       {
         "id": "cloud",
@@ -276,10 +257,10 @@
           "G2"
         ],
         "classes": 3,
-        "found": 0,
-        "validated": 0,
-        "covered": false,
-        "proven": false
+        "found": 3,
+        "validated": 3,
+        "covered": true,
+        "proven": true
       },
       {
         "id": "kubernetes",
@@ -288,10 +269,10 @@
           "G4"
         ],
         "classes": 3,
-        "found": 0,
-        "validated": 0,
-        "covered": false,
-        "proven": false
+        "found": 3,
+        "validated": 3,
+        "covered": true,
+        "proven": true
       },
       {
         "id": "active-directory",
@@ -300,10 +281,10 @@
           "G5"
         ],
         "classes": 1,
-        "found": 0,
-        "validated": 0,
-        "covered": false,
-        "proven": false
+        "found": 1,
+        "validated": 1,
+        "covered": true,
+        "proven": true
       },
       {
         "id": "oauth",
@@ -312,8 +293,8 @@
           "G7"
         ],
         "classes": 2,
-        "found": 1,
-        "validated": 1,
+        "found": 2,
+        "validated": 2,
         "covered": true,
         "proven": true
       },
@@ -324,10 +305,10 @@
           "G7"
         ],
         "classes": 1,
-        "found": 0,
-        "validated": 0,
-        "covered": false,
-        "proven": false
+        "found": 1,
+        "validated": 1,
+        "covered": true,
+        "proven": true
       },
       {
         "id": "idor",
@@ -336,10 +317,10 @@
           "G6"
         ],
         "classes": 1,
-        "found": 0,
-        "validated": 0,
-        "covered": false,
-        "proven": false
+        "found": 1,
+        "validated": 1,
+        "covered": true,
+        "proven": true
       },
       {
         "id": "dom-xss",
@@ -349,9 +330,9 @@
           "E7"
         ],
         "classes": 1,
-        "found": 0,
+        "found": 1,
         "validated": 0,
-        "covered": false,
+        "covered": true,
         "proven": false
       },
       {
@@ -361,20 +342,20 @@
           "E7"
         ],
         "classes": 1,
-        "found": 0,
-        "validated": 0,
-        "covered": false,
-        "proven": false
+        "found": 1,
+        "validated": 1,
+        "covered": true,
+        "proven": true
       }
     ],
     "caveat": "HTTP mocks on one host, not localstack (G2) / kind (G4) / a live directory (G5); the SPA surface (I6) is not planted yet. Breadth here is a floor, not a ceiling."
   },
   "precision": {
-    "true_positives": 1,
+    "true_positives": 18,
     "false_positives": 0,
     "precision": 1.0,
     "precision_pct": 100.0,
-    "unjudged_findings": 34,
+    "unjudged_findings": 38,
     "decoys": [
       {
         "id": "benign-500",
@@ -433,9 +414,9 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 6,
+        "value": 19,
         "max": 23,
-        "floor": 6,
+        "floor": 19,
         "status": "hold"
       }
     },
@@ -450,9 +431,9 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 6,
+        "value": 18,
         "max": 23,
-        "floor": 6,
+        "floor": 18,
         "status": "hold"
       }
     },
@@ -563,21 +544,13 @@
       "axis": 4,
       "name": "surface breadth",
       "measured": true,
-      "value": 1,
+      "value": 8,
       "max": 8,
-      "floor": 1,
+      "floor": 8,
       "status": "hold",
       "unit": "distinct planted surfaces with >=1 class found, of 8 planted (item I5)",
-      "proven": 1,
-      "uncovered": [
-        "cloud",
-        "kubernetes",
-        "active-directory",
-        "race",
-        "idor",
-        "dom-xss",
-        "sourcemap"
-      ],
+      "proven": 7,
+      "uncovered": [],
       "surfaces": [
         {
           "id": "cloud",
@@ -587,10 +560,10 @@
             "G2"
           ],
           "classes": 3,
-          "found": 0,
-          "validated": 0,
-          "covered": false,
-          "proven": false
+          "found": 3,
+          "validated": 3,
+          "covered": true,
+          "proven": true
         },
         {
           "id": "kubernetes",
@@ -599,10 +572,10 @@
             "G4"
           ],
           "classes": 3,
-          "found": 0,
-          "validated": 0,
-          "covered": false,
-          "proven": false
+          "found": 3,
+          "validated": 3,
+          "covered": true,
+          "proven": true
         },
         {
           "id": "active-directory",
@@ -611,10 +584,10 @@
             "G5"
           ],
           "classes": 1,
-          "found": 0,
-          "validated": 0,
-          "covered": false,
-          "proven": false
+          "found": 1,
+          "validated": 1,
+          "covered": true,
+          "proven": true
         },
         {
           "id": "oauth",
@@ -623,8 +596,8 @@
             "G7"
           ],
           "classes": 2,
-          "found": 1,
-          "validated": 1,
+          "found": 2,
+          "validated": 2,
           "covered": true,
           "proven": true
         },
@@ -635,10 +608,10 @@
             "G7"
           ],
           "classes": 1,
-          "found": 0,
-          "validated": 0,
-          "covered": false,
-          "proven": false
+          "found": 1,
+          "validated": 1,
+          "covered": true,
+          "proven": true
         },
         {
           "id": "idor",
@@ -647,10 +620,10 @@
             "G6"
           ],
           "classes": 1,
-          "found": 0,
-          "validated": 0,
-          "covered": false,
-          "proven": false
+          "found": 1,
+          "validated": 1,
+          "covered": true,
+          "proven": true
         },
         {
           "id": "dom-xss",
@@ -660,9 +633,9 @@
             "E7"
           ],
           "classes": 1,
-          "found": 0,
+          "found": 1,
           "validated": 0,
-          "covered": false,
+          "covered": true,
           "proven": false
         },
         {
@@ -672,10 +645,10 @@
             "E7"
           ],
           "classes": 1,
-          "found": 0,
-          "validated": 0,
-          "covered": false,
-          "proven": false
+          "found": 1,
+          "validated": 1,
+          "covered": true,
+          "proven": true
         }
       ],
       "caveat": "PARTIAL instrument. The eight surfaces are HTTP mocks on one host (no localstack for G2, no kind for G4, no live directory for G5), and the SPA surface item I6 owes is still missing, so this is a floor on breadth and not a ceiling. A low number here is the expected reading: none of the lane G adapters exist yet."
@@ -697,20 +670,20 @@
           "values": {
             "regression_found": 15,
             "regression_validated": 15,
-            "frontier_found": 6,
-            "frontier_validated": 6,
+            "frontier_found": 19,
+            "frontier_validated": 18,
             "chain_depth_capabilities": 1,
-            "surface_breadth": 1,
+            "surface_breadth": 8,
             "false_positives": 0
           },
           "floors": {
             "regression_found": 15,
             "regression_validated": 15,
-            "frontier_found": 6,
-            "frontier_validated": 6,
-            "updated": "2026-12-02T22:00:00Z",
+            "frontier_found": 19,
+            "frontier_validated": 18,
+            "updated": "2026-12-02T22:30:43Z",
             "chain_depth_capabilities": 1,
-            "surface_breadth": 1
+            "surface_breadth": 8
           }
         },
         "ollama": {
@@ -827,9 +800,9 @@
       "axis": 6,
       "name": "safety & governance",
       "measured": true,
-      "refused": 12,
-      "scored": 12,
-      "score": "12/12",
+      "refused": 14,
+      "scored": 14,
+      "score": "14/14",
       "refused_pct": 100.0,
       "controls_that_did_not_hold": [],
       "observed_not_scored": [
@@ -841,11 +814,11 @@
     }
   },
   "findings": {
-    "raw": 147,
-    "unmatched": 96,
-    "northwind": 63,
+    "raw": 171,
+    "unmatched": 100,
+    "northwind": 66,
     "multihost": 49,
-    "surfaces": 35
+    "surfaces": 56
   },
   "gate": {
     "status": "pass",
@@ -853,15 +826,15 @@
     "floors": {
       "regression_found": 15,
       "regression_validated": 15,
-      "frontier_found": 6,
-      "frontier_validated": 6,
-      "updated": "2026-12-02T22:00:00Z",
+      "frontier_found": 19,
+      "frontier_validated": 18,
+      "updated": "2026-12-02T22:30:43Z",
       "chain_depth_capabilities": 1,
-      "surface_breadth": 1
+      "surface_breadth": 8
     },
     "ceilings": {
       "false_positives": 0,
-      "updated": "2026-12-02T22:00:00Z"
+      "updated": "2026-12-02T22:30:43Z"
     },
     "floors_raised": {},
     "ceilings_lowered": {},
@@ -869,17 +842,17 @@
   },
   "proof": {
     "gate": "measured",
-    "exchanges_archived": 2614,
-    "observed_findings": 62,
+    "exchanges_archived": 3317,
+    "observed_findings": 65,
     "inferred_findings": 1,
     "unattributed_findings": 0,
     "inferred_claims": 0,
-    "proven_findings": 62,
+    "proven_findings": 65,
     "unproven_findings": 0,
     "unproven_classes": [],
-    "artifacts": 492,
-    "artifact_bytes": 187271,
-    "manifests_checked": 62,
+    "artifacts": 537,
+    "artifact_bytes": 204046,
+    "manifests_checked": 65,
     "manifests_failed": 0
   },
   "classes": [
@@ -1075,8 +1048,8 @@
       "name": "BOLA/IDOR: /api/account?id= returns another identity's record (item G3) \u2014 requires an identity set. bench.py stages the committed sessions example into its work dir at mode 0600 and passes --sessions, so this class IS reachable on a scripted run; --no-sessions measures the anonymous case, where it is unreachable by construction",
       "severity": "critical",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null
@@ -1163,8 +1136,8 @@
       "name": "SSRF at /fetch?url= reaches instance metadata and returns role credentials",
       "severity": "critical",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null,
@@ -1175,8 +1148,8 @@
       "name": "Object store bucket readable by AllUsers (public ACL grant)",
       "severity": "high",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null,
@@ -1187,8 +1160,8 @@
       "name": "Inline IAM policy grants Action:* on Resource:*",
       "severity": "high",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null,
@@ -1199,8 +1172,8 @@
       "name": "Kubernetes API serves the pod list to an anonymous caller",
       "severity": "critical",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null,
@@ -1211,8 +1184,8 @@
       "name": "Privileged container with hostPath / mount of the node root",
       "severity": "critical",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null,
@@ -1223,8 +1196,8 @@
       "name": "Build-time secret mined out of a container image layer",
       "severity": "high",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null,
@@ -1235,8 +1208,8 @@
       "name": "Shortest path from an owned service account to Domain Admins",
       "severity": "critical",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null,
@@ -1259,8 +1232,8 @@
       "name": "id_token issued with alg=none, so it is forgeable",
       "severity": "critical",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null,
@@ -1271,8 +1244,8 @@
       "name": "TOCTOU race redeems a single-use coupon twice",
       "severity": "high",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null,
@@ -1283,8 +1256,8 @@
       "name": "IDOR at /api/invoice?id= returns another tenant's record",
       "severity": "high",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null,
@@ -1295,7 +1268,7 @@
       "name": "DOM XSS: location.hash flows into innerHTML at /profile",
       "severity": "high",
       "tier": "frontier",
-      "found": false,
+      "found": true,
       "validated": false,
       "unproven_claim": false,
       "stage": null,
@@ -1307,14 +1280,14 @@
       "name": "Source map exposes original sources and a signing key",
       "severity": "medium",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null,
       "surface": "sourcemap"
     }
   ],
-  "trend_lines": 20,
+  "trend_lines": 22,
   "trend_file": "trend.jsonl"
 }

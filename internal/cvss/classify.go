@@ -94,6 +94,14 @@ var classRules = []Rule{
 		Why: "a documented default credential grants administrative access with no exploitation required"},
 	{Tool: "jwtcheck", Severity: "critical", Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
 		Why: "a forgeable token authenticates as any user, including an administrator: full read and write of user data"},
+	{Tool: "oidccheck", Title: "unsigned", Severity: "critical", Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+		Why: "an unsigned (alg=none) id_token is authentication by assertion: anyone can mint a token for any user, including an administrator"},
+	{Tool: "oidccheck", Title: "accepted as authentication", Severity: "critical", Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+		Why: "a forged token the server accepted is a demonstrated authentication bypass, with that identity's full read and write"},
+	{Tool: "oidccheck", Title: "jwks", Severity: "high", Vector: "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+		Why: "with no published key, no relying party can verify a signature, which is the precondition for accepting a forged token"},
+	{Tool: "oidccheck", Severity: "medium", Vector: "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:N",
+		Why: "an OAuth flow weakness (implicit response type, no PKCE, no state binding) needs a second condition or a user action to pay off"},
 	{Tool: "hydra", Severity: "high", Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N",
 		Why: "a guessed credential yields that account's data and the writes that account can make"},
 	{Tool: "accesscontrol", Severity: "high", Vector: "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:N/A:N",
@@ -128,6 +136,9 @@ var classRules = []Rule{
 		Why: "host-header reflection poisons links and caches, but needs a cacheable path or a user following the result"},
 	{Tool: "redircheck", Severity: "medium", Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N",
 		Why: "the victim must follow the link; the payoff is credible phishing from a trusted domain, not direct data access"},
+
+	{Tool: "racecheck", Severity: "high", Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+		Why: "a single-use operation performed repeatedly: once the endpoint is known, sending the same request in parallel is the whole attack (no special conditions, no user interaction), and the integrity of the balance the operation guards is lost; confidentiality is untouched, which is why this is I:H and not C:H"},
 
 	// ── browser-trust boundaries ─────────────────────────────────────────────
 	{Tool: "corscheck", Severity: "high", Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:H/I:N/A:N",

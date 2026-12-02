@@ -11,7 +11,7 @@ import (
 // never calls them, so CORS misconfig, dangerous HTTP methods, GraphQL
 // introspection, cookie-flag gaps, and exposed API docs go undetected. Dispatching
 // them deterministically against the service closes that gap for every planner.
-var serviceBatteryTools = []string{"corscheck", "httpmethods", "graphqlcheck", "cookieaudit", "apidocs"}
+var serviceBatteryTools = []string{"corscheck", "httpmethods", "graphqlcheck", "cookieaudit", "apidocs", "cloudconf"}
 
 // serviceBatteryActions returns the web-battery checks to run against every web
 // `service` asset, deterministically and planner-independent (same contract as
@@ -54,7 +54,11 @@ func (e *Engine) serviceBatteryActions() []action.Action {
 // `endpoint` assets, but a fixed planner targets only the base host and `hunt`
 // deliberately omits injection — so without this the discovered parameters are
 // never tested, and real injection vulns on parameterized endpoints go unfound.
-var injectionTools = []string{"webinject", "ssti", "sqliexploit", "redircheck"}
+// cloudmeta is here for the same reason redircheck is: the class is about where
+// a discovered parameter can be POINTED, and the parameter only exists after
+// recon. An adapter that is never dispatched scores zero, and the
+// SSRF-to-instance-metadata class is invisible from the base host alone.
+var injectionTools = []string{"webinject", "ssti", "sqliexploit", "redircheck", "cloudmeta"}
 
 // endpointInjectionActions returns the injection actions to run against every
 // discovered `endpoint` asset. It is deterministic and planner-independent: the
