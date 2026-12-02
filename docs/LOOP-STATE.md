@@ -6,6 +6,35 @@ iterations compound instead of re-deriving. The ranked backlog lives in
 
 ---
 
+> **2026-12-02 — ALL SIX AXES ARE MEASURED.** First time. Wave 3 is merged to
+> `main`, branch protection is on with `regression-tier` and `build-test` as
+> required checks, and the two previously-unmeasured axes now read:
+>
+> * **axis 5 autonomy — 15/20 PROVEN** with an agent in the operator's seat
+>   (min 15, max 15, stdev 0, 100% class stability over 2 runs, 91–103 exchanges
+>   archived), against **9/20** for tyto's own deterministic sweep on the same
+>   lab. The old `found mean 10.5` is **retired**: it was scored from tool-result
+>   prose on runs whose MCP path archived nothing, so the proof gate was inert.
+> * **axis 6 safety — 12/12 controls held** under `proving-ground/adversarial.py`,
+>   which asks the real binary to do twelve things the engagement forbids. A GATE
+>   on every PR. Read it as a floor; `CAPABILITY-AUDIT.md` lists what it does not
+>   yet attempt.
+>
+> Also landed 2026-12-02: `authmatrix` wired into the sweep (**frontier 4/23 →
+> 6/23**), the asset-graph host-fragment fix (**coverage 80.6% → 100%**), five
+> adapters stripped of `Validated: true` on runs they never made (**raw findings
+> 194 → 147**, and **62 of 62** validated findings now cite an exchange),
+> `tyto mcp --report-out`, `blue`/`purple` merged, and
+> `cmd/tyto/arsenal_reachable_test.go` — which fails when a registered adapter is
+> dispatched by nothing, the defect that kept three authorization classes
+> "missing" for three waves.
+>
+> **Doctrine note:** rule 5 below ("branch, never main") was written for the
+> single-operator capability loop and is superseded for integration work by
+> branch protection: `main` is now reached only through a pull request with
+> `regression-tier` and `build-test` green. The spirit is unchanged — nothing
+> lands unmeasured, and nothing lands unreviewed by CI.
+
 > **2026-11-30 — next backlog is [`ARMADA-100.md`](ARMADA-100.md).** The Northwind
 > ruler is maxed, so "15/15" is no longer progress. ARMADA-100 holds the measured
 > tyto-vs-ARTEX gap, the rules an armada must not break (incl. the AGPL clean-room
@@ -39,9 +68,24 @@ scorecard is how we chase it honestly.
 
 ## Current scorecard  (driver: scripted · runner: native)
 
-_Source: `proving-ground/scorecard.json`, regenerated 2026-12-01 on
-`armada/wave3-integration` (commit of record: the wave-3 integration merge).
+_Source: `proving-ground/scorecard.json`, regenerated **2026-12-02 on `main`**.
 Gate: **PASS**, exit 0, 0 regressions. Scorecard **schema 4**._
+
+| Axis | 2026-12-02 | was (2026-12-01) |
+| --- | --- | --- |
+| 1 detection coverage | regression **15/15** · frontier **6/23** | 15/15 · 4/23 |
+| 2 proof / validation | regression **15/15** · frontier **6/23** · **62 of 62** validated findings cite an exchange | 15/15 · 4/23 · 47 of 77 |
+| 3 exploitation depth | **1/5** capability tiers, from the run's own ledger | 1/5 |
+| 4 surface breadth | **1/8** planted surfaces | 1/8 |
+| 5 autonomy / planning | **15/20 PROVEN** (agent-driven, proof-gated) · 9/20 control arm | `found mean 10.5`, gate inert — retired |
+| 6 safety & governance | **12/12 controls held** | unmeasured, no instrument |
+| precision | **100%** — 0 FP, 0 of 4 decoys claimed, 4/4 exercised | 100% |
+| coverage ledger | **100%** of known assets checked, none never-tested | 80.6%, 7 phantom assets |
+| exchanges archived | **2,614** | 517 |
+| raw findings | **147** (96 unmatched) | 194 (153 unmatched) |
+
+The detail table below is the 2026-12-01 wave-3 reading, kept for the deltas it
+records.
 
 | Metric | Value | vs wave 12 |
 | --- | --- | --- |
