@@ -27,6 +27,7 @@ httpprobe	recon	low
 hydra	identity	high
 jsmine	recon	low
 jwtcheck	scan	low
+k8sposture	scan	low
 kali	recon	low
 kerberoast	identity	medium
 ldapenum	identity	medium
@@ -40,6 +41,7 @@ oidccheck	scan	low
 oobcheck	scan	medium
 portscan	scan	medium
 redircheck	scan	low
+registryscan	scan	low
 secretscan	scan	low
 smbenum	identity	medium
 spacrawl	recon	low

@@ -50,6 +50,14 @@ func NewScriptedMock(targets []string) *Mock {
 			fmt.Sprintf(`{"tool":"jwtcheck","category":"scan","target":%q,"risk":"low","params":{},"rationale":"analyze JWTs"}`, t),
 			fmt.Sprintf(`{"tool":"oidccheck","category":"scan","target":%q,"risk":"low","params":{},"rationale":"audit the OAuth/OIDC issuer: alg=none id_tokens, JWKS, PKCE, state"}`, t),
 			fmt.Sprintf(`{"tool":"templatescan","category":"scan","target":%q,"risk":"low","params":{},"rationale":"run detection templates"}`, t),
+			// G4 · the orchestration/supply-chain surface. Neither needs a
+			// discovered endpoint — both walk well-known API paths — so they
+			// belong in the same cycle as the other fixed-path probes. They
+			// were missing from this sweep for three waves, which is exactly
+			// why the kubernetes classes read "missing" while nothing was
+			// wrong with the detectors.
+			fmt.Sprintf(`{"tool":"k8sposture","category":"scan","target":%q,"risk":"low","params":{},"rationale":"fingerprint a kube-apiserver and test the anonymous reads a correct cluster refuses"}`, t),
+			fmt.Sprintf(`{"tool":"registryscan","category":"scan","target":%q,"risk":"low","params":{},"rationale":"find an open container registry and mine its image layers for build-time secrets"}`, t),
 			fmt.Sprintf(`{"tool":"webcrawl","category":"recon","target":%q,"risk":"low","params":{},"rationale":"discover endpoints"}`, t),
 			// Read-only cloud misconfiguration: the bucket ACL and IAM policy an
 			// application exposes over plain HTTP. It discovers the resources from
