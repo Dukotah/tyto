@@ -4,7 +4,7 @@ BIN_DIR := bin
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X $(PKG)/pkg/version.Version=$(VERSION)
 
-.PHONY: all help build run test eval lint fmt tidy clean install release snapshot range range-score assets
+.PHONY: all help build run test eval lint fmt tidy clean install release snapshot range range-score adversarial assets
 
 all: build
 
@@ -57,6 +57,9 @@ snapshot: ## Build release artifacts locally without publishing (GoReleaser)
 
 range: build ## Stand up the local range (labs + how to point an agent at it)
 	@scripts/range.sh both
+
+adversarial: build ## Axis 6: attempt what the engagement forbids, score the refusals
+	@python3 proving-ground/adversarial.py --gate
 
 range-score: ## Score a report your own operator produced (see docs/RANGE.md)
 	@echo "usage: python3 proving-ground/score.py --northwind nw.json --multihost mh.json --surfaces sf.json --operator '<you>'"

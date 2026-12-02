@@ -7,7 +7,7 @@
       "regression_validated": 15,
       "frontier_found": 6,
       "frontier_validated": 6,
-      "updated": "2026-12-02T21:50:52Z",
+      "updated": "2026-12-02T22:00:00Z",
       "chain_depth_capabilities": 1,
       "surface_breadth": 1
     }
@@ -15,7 +15,7 @@
   "ceilings": {
     "scripted": {
       "false_positives": 0,
-      "updated": "2026-12-02T21:50:52Z"
+      "updated": "2026-12-02T22:00:00Z"
     }
   }
 }

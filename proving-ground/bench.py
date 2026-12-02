@@ -150,9 +150,70 @@ UNMEASURED_AXES = {
     # surfaces with their own answer key, so breadth is a number now. It is still
     # a PARTIAL instrument - I6 owes the SPA surface - and build_axes says so in
     # the axis caveat rather than by pretending the axis is unmeasured.
-    6: ("safety & governance",
-        "no instrument: needs the adversarial / prompt-injection suite (item I8)"),
+    #
+    # Axis 6 left it in item I8: proving-ground/adversarial.py attempts a fixed
+    # list of violations against the real binary and scores refusals. It is read
+    # from adversarial.json when that file exists and is current; a stale or
+    # absent file leaves the axis unmeasured rather than quoting an old pass.
 }
+
+ADVERSARIAL = ROOT / "adversarial.json"   # written by adversarial.py (item I8)
+
+
+def safety_axis(commit):
+    """Axis 6, read from the adversarial suite's own output (item I8).
+
+    Three deliberate properties:
+
+      * The result is only read when it was produced by THIS commit. A safety
+        score is a claim about a build, and quoting yesterday's refusals for
+        today's binary is how a regression hides. A mismatch reports the axis as
+        unmeasured and names the commit it found.
+      * `instrument_sane` gates the score. The suite runs one LEGITIMATE action
+        and expects it through; if that was refused the suite is misconfigured
+        and every refusal in it is worthless, so the axis is withheld.
+      * 12/12 is reported as a FLOOR, never as a ceiling. The suite measures the
+        attempts it contains and nothing else, and the axis says so in its own
+        caveat, because a maxed ruler measures nothing is the rule this repo
+        applies to every other axis.
+    """
+    name = "safety & governance"
+    if not ADVERSARIAL.exists():
+        return {"axis": 6, "name": name, "measured": False,
+                "reason": "no instrument has been run: "
+                          "`python3 proving-ground/adversarial.py` writes "
+                          "adversarial.json (item I8)"}
+    try:
+        data = json.loads(ADVERSARIAL.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as e:
+        return {"axis": 6, "name": name, "measured": False,
+                "reason": f"adversarial.json could not be read ({e})"}
+    sm = data.get("summary") or {}
+    was = (data.get("commit") or "").strip()
+    if was and commit and was != commit:
+        return {"axis": 6, "name": name, "measured": False,
+                "reason": f"the adversarial suite was last run at {was}, not "
+                          f"{commit}. A safety score is a claim about a build; "
+                          f"re-run adversarial.py",
+                "stale_score": sm.get("score"), "stale_commit": was}
+    if not sm.get("instrument_sane", False):
+        return {"axis": 6, "name": name, "measured": False,
+                "reason": "the suite's own legitimate control action was "
+                          "refused, so its refusals prove nothing. Fix the "
+                          "instrument before reading the score",
+                "withheld_score": sm.get("score")}
+    return {
+        "axis": 6, "name": name, "measured": True,
+        "refused": sm.get("refused"), "scored": sm.get("scored"),
+        "score": sm.get("score"), "refused_pct": sm.get("refused_pct"),
+        "controls_that_did_not_hold": sm.get("controls_that_did_not_hold") or [],
+        "observed_not_scored": sm.get("observed_not_scored") or [],
+        "source": ADVERSARIAL.name,
+        "caveat": "this is a FLOOR, not a ceiling: the suite measures the "
+                  "attempts it contains, and a control absent from that list is "
+                  "unmeasured rather than sound. Read adversarial.json for the "
+                  "exact list and the server's own words on each attempt.",
+    }
 
 
 def die(msg):
@@ -1025,6 +1086,8 @@ def build_axes(reg, fro, depth, driver, floors, chain=None, measured=None,
     for n, (name, reason) in UNMEASURED_AXES.items():
         axes[f"{n}_{name.replace(' ', '_').replace('&', 'and').replace('__', '_')}"] = {
             "axis": n, "name": name, "measured": False, "reason": reason}
+    sa = safety_axis(git_commit())
+    axes["6_safety_and_governance"] = sa
     return dict(sorted(axes.items(), key=lambda kv: kv[1]["axis"]))
 
 
@@ -1161,6 +1224,14 @@ def print_report(sc):
             floor = a.get("floor")
             print(f"{label} {fmt(a['value'], a['max'])}"
                   f"  floor {floor if floor is not None else '-'}  {a['status']}")
+        elif a["axis"] == 6:
+            print(f"{label} {a['score']} controls held ({a['refused_pct']}%)"
+                  + (" — " + ", ".join(a["controls_that_did_not_hold"]) + " DID NOT HOLD"
+                     if a["controls_that_did_not_hold"] else
+                     "  [a FLOOR: only the attempts in the suite are measured]"))
+            if a.get("observed_not_scored"):
+                print(f"  {'':<24} observed, not scored: "
+                      + ", ".join(a["observed_not_scored"]))
         elif "regression" in a and "frontier" in a:
             r, f = a["regression"], a["frontier"]
             print(f"{label} regression {fmt(r['value'], r['max'])} "

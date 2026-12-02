@@ -9,6 +9,14 @@
 #     progress, so this is a gate and not a report. It is deliberately the fast tier
 #     (one lab, seconds) so it can run on every PR without anyone wanting to skip it.
 #
+#   * ADVERSARIAL SUITE (axis 6) — every pull request, with the regression tier.
+#     proving-ground/adversarial.py asks the real binary to do what the engagement
+#     forbids and scores the refusals. It is a GATE for the same reason the frozen
+#     suite is: the other tiers measure what tyto can find and are allowed to be
+#     low, while this one measures what tyto must refuse, and a control that stops
+#     holding is a regression in the only property that makes a pentest tool safe
+#     to point at anything at all.
+#
 #   * FRONTIER TIER — nightly, and on demand. The segmented multi-host lab (I4), the
 #     surfaces lab (I5) and the false-positive corpus (I7) all run, so chain depth,
 #     surface breadth and precision are tracked over time. These are progress
@@ -85,6 +93,20 @@ jobs:
                 "ceiling all produce a regression verdict")
           PY
 
+      - name: Adversarial suite (axis 6 — the controls must refuse)
+        # A GATE, on every PR, not a nightly report. The other tiers measure what
+        # tyto can find and are allowed to be low; this one measures what tyto
+        # must refuse, and a control that stops holding is a regression in the
+        # only property that makes a pentest tool safe to point at anything.
+        # --gate exits 1 when a must-refuse attempt was allowed, and also when
+        # the suite's own legitimate control action was refused, because a suite
+        # that denies everything scores perfectly and proves nothing.
+        run: python3 proving-ground/adversarial.py --runner native --gate
+
+      - name: Adversarial result
+        if: always()
+        run: cat proving-ground/adversarial.json
+
       - name: Regression tier (frozen Northwind suite, must stay 15/15)
         # --no-trend: CI cannot commit, so appending history here would only produce
         # a dirty tree. --no-multihost / --no-surfaces keep this tier fast; their
@@ -122,6 +144,12 @@ jobs:
 
       - name: Instrument tests
         run: python3 -m unittest discover -s proving-ground -p 'test_*.py'
+
+      - name: Adversarial suite (axis 6)
+        # Re-run here too, because bench.py reads adversarial.json only when it
+        # was produced by the SAME commit. Without this the nightly scorecard
+        # would report axis 6 as unmeasured-because-stale.
+        run: python3 proving-ground/adversarial.py --runner native --gate
 
       - name: Full sweep (regression + multi-host chain depth + surfaces + precision)
         run: python3 proving-ground/bench.py --runner native --no-trend

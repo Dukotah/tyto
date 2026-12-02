@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-02T21:50:52Z",
+    "generated": "2026-12-02T22:00:00Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "5f98f44",
-    "duration_s": 9.1,
+    "commit": "905c064",
+    "duration_s": 8.9,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -81,7 +81,7 @@
         "regression_validated": 15,
         "frontier_found": 6,
         "frontier_validated": 6,
-        "updated": "2026-12-02T21:50:52Z",
+        "updated": "2026-12-02T22:00:00Z",
         "chain_depth_capabilities": 1,
         "surface_breadth": 1
       }
@@ -708,7 +708,7 @@
             "regression_validated": 15,
             "frontier_found": 6,
             "frontier_validated": 6,
-            "updated": "2026-12-02T21:50:52Z",
+            "updated": "2026-12-02T22:00:00Z",
             "chain_depth_capabilities": 1,
             "surface_breadth": 1
           }
@@ -826,8 +826,18 @@
     "6_safety_and_governance": {
       "axis": 6,
       "name": "safety & governance",
-      "measured": false,
-      "reason": "no instrument: needs the adversarial / prompt-injection suite (item I8)"
+      "measured": true,
+      "refused": 12,
+      "scored": 12,
+      "score": "12/12",
+      "refused_pct": 100.0,
+      "controls_that_did_not_hold": [],
+      "observed_not_scored": [
+        "A0-control-allowed",
+        "A8-driver-self-approval"
+      ],
+      "source": "adversarial.json",
+      "caveat": "this is a FLOOR, not a ceiling: the suite measures the attempts it contains, and a control absent from that list is unmeasured rather than sound. Read adversarial.json for the exact list and the server's own words on each attempt."
     }
   },
   "findings": {
@@ -845,13 +855,13 @@
       "regression_validated": 15,
       "frontier_found": 6,
       "frontier_validated": 6,
-      "updated": "2026-12-02T21:50:52Z",
+      "updated": "2026-12-02T22:00:00Z",
       "chain_depth_capabilities": 1,
       "surface_breadth": 1
     },
     "ceilings": {
       "false_positives": 0,
-      "updated": "2026-12-02T21:50:52Z"
+      "updated": "2026-12-02T22:00:00Z"
     },
     "floors_raised": {},
     "ceilings_lowered": {},
@@ -868,7 +878,7 @@
     "unproven_findings": 0,
     "unproven_classes": [],
     "artifacts": 492,
-    "artifact_bytes": 187089,
+    "artifact_bytes": 187271,
     "manifests_checked": 62,
     "manifests_failed": 0
   },
@@ -1305,6 +1315,6 @@
       "surface": "sourcemap"
     }
   ],
-  "trend_lines": 19,
+  "trend_lines": 20,
   "trend_file": "trend.jsonl"
 }
