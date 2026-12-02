@@ -43,6 +43,7 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/oidccheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/oobcheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/portscan"
+	"github.com/dukotah/tyto/internal/tool/builtin/racecheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/redircheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/registryscan"
 	"github.com/dukotah/tyto/internal/tool/builtin/secretscan"
@@ -97,6 +98,13 @@ func defaultRegistry() *tool.Registry {
 	// discovery document points off-origin is never fetched. Any forged token is
 	// minted for the engagement's own target and no credential is submitted.
 	r.MustRegister(oidccheck.New())
+	// TOCTOU / race conditions (item G10): a small BOUNDED concurrent burst at a
+	// single-use state-changing operation, with single-use-ness proven by a
+	// post-burst request that must be REFUSED before anything is reported. It
+	// changes state on the target by design, so it declares exploit/high and
+	// lets the guard decide; `dos` stays forbidden and is never needed (about a
+	// dozen requests per action).
+	r.MustRegister(racecheck.New())
 	r.MustRegister(httpmethods.New())
 	// Host-header injection (cache/reset poisoning) — reflection-detection only.
 	r.MustRegister(hostheader.New())

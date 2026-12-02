@@ -30,7 +30,8 @@ func (m *Mock) Generate(_ context.Context, _, _ string) (string, error) {
 // pass over the given targets, deterministically and with NO model — useful for
 // an offline demo of the full pipeline. Cycle 1 port-scans each target; cycle 2
 // fingerprints and safety-checks each as an HTTP service; cycle 3 runs the
-// cross-identity authorization matrix over what cycles 1-2 archived.
+// cross-identity authorization matrix over what cycles 1-2 archived, plus the
+// state-changing race probe, which runs last for that reason.
 func NewScriptedMock(targets []string) *Mock {
 	var scan, web, authz []string
 	for _, t := range targets {
@@ -93,6 +94,13 @@ func NewScriptedMock(targets []string) *Mock {
 		authz = append(authz,
 			fmt.Sprintf(`{"tool":"cloudmeta","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"aim any server-side-fetch parameter at cloud instance metadata"}`, t),
 			fmt.Sprintf(`{"tool":"authmatrix","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"replay archived authenticated exchanges under every other identity and diff: BOLA, BFLA, forced browsing"}`, t),
+			// Last, because it is the one adapter in the sweep that deliberately
+			// CHANGES STATE: it fires a small bounded concurrent burst at a
+			// single-use operation and reports only when the operation is
+			// refused afterwards. Running it after the read-only cycles means a
+			// crawler cannot have consumed the single use out from under it, and
+			// means nothing downstream inherits the state it changed.
+			fmt.Sprintf(`{"tool":"racecheck","category":"exploit","target":%q,"risk":"high","params":{},"rationale":"probe single-use state-changing operations for a TOCTOU read-modify-write window with a bounded concurrent burst"}`, t),
 		)
 	}
 	return &Mock{Responses: []string{

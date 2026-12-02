@@ -325,6 +325,7 @@ var impactByTool = map[string]string{
 	"testssl":      "Traffic can be downgraded or decrypted by an attacker positioned on the network, exposing credentials and session tokens in transit.",
 	"corscheck":    "Any site a logged-in user visits can read authenticated responses from this application, turning a visit to an unrelated page into data theft.",
 	"secretscan":   "A credential shipped to every visitor is effectively public; anyone who views the page can use it until it is rotated.",
+	"racecheck":    "Anything the application rations once per customer — a discount, a voucher, a credit, a withdrawal — can be claimed repeatedly by sending the request in parallel, which is direct and repeatable financial loss rather than a one-off.",
 	"authmatrix":   "Any logged-in user can read other customers' records, or reach administrative functions, simply by asking for them — the kind of flaw that is enumerated at scale and becomes a reportable data breach rather than a single incident.",
 	"jsmine":       "A credential shipped to every visitor is effectively public; anyone who views the page can use it until it is rotated.",
 	"jwtcheck":     "Tokens can be forged, letting an attacker authenticate as any user, including an administrator, without a password.",

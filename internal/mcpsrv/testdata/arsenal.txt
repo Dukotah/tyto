@@ -40,6 +40,7 @@ nucleiscan	scan	medium
 oidccheck	scan	low
 oobcheck	scan	medium
 portscan	scan	medium
+racecheck	exploit	high
 redircheck	scan	low
 registryscan	scan	low
 secretscan	scan	low

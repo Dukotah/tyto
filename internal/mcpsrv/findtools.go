@@ -87,6 +87,7 @@ var toolSynonyms = map[string][]string{
 	"sqlmap":       {"sql", "sqli", "injection", "database", "dump", "union", "boolean", "blind"},
 	"sqliexploit":  {"sql", "sqli", "injection", "exploit", "extract", "database", "dump"},
 	"webinject":    {"xss", "injection", "reflected", "payload", "parameter", "inject", "cross-site", "scripting"},
+	"racecheck":    {"race", "races", "condition", "toctou", "concurrency", "concurrent", "parallel", "double", "spend", "double-spend", "coupon", "voucher", "promo", "redeem", "redemption", "single-use", "atomic", "atomicity", "logic", "business", "limit", "twice"},
 	"corscheck":    {"cors", "origin", "cross-origin", "acao", "preflight", "misconfiguration", "misconfigured"},
 	"redircheck":   {"redirect", "open", "location", "forward", "unvalidated"},
 	"hostheader":   {"host", "header", "cache", "poisoning", "reset", "absolute"},
