@@ -248,6 +248,7 @@ var remediationByTool = map[string]string{
 	"testssl":      "Disable deprecated TLS versions and weak ciphers; renew or repair the certificate chain.",
 	"corscheck":    "Restrict Access-Control-Allow-Origin to a vetted allowlist; never reflect arbitrary origins together with credentials.",
 	"secretscan":   "Remove the secret from client-delivered code and rotate it; serve secrets only from the server side.",
+	"adpath":       "Break the shortest path first: remove the ACL or group membership that carries each hop (the DCSync-equivalent right above all), take service accounts out of privileged groups, and re-collect to confirm the path is gone.",
 	"authmatrix":   "Authorize every request against the CALLER, not the identifier it supplies: check object ownership server-side on each object lookup, enforce the role on every privileged function, and require authentication on internal endpoints.",
 	"jsmine":       "Remove the secret from JavaScript bundles and rotate it; keep credentials server-side.",
 	"jwtcheck":     "Reject alg:none, sign with a strong key/secret, and validate every claim (exp, aud, iss).",

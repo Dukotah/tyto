@@ -5,6 +5,7 @@ import (
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/tool"
 	"github.com/dukotah/tyto/internal/tool/builtin/accesscontrol"
+	"github.com/dukotah/tyto/internal/tool/builtin/adpath"
 	"github.com/dukotah/tyto/internal/tool/builtin/apidocs"
 	"github.com/dukotah/tyto/internal/tool/builtin/authmatrix"
 	"github.com/dukotah/tyto/internal/tool/builtin/cmdexec"
@@ -130,6 +131,12 @@ func defaultRegistry() *tool.Registry {
 	// AD/identity tier (identity-category, RiskMedium; read-only enum + roasting).
 	r.MustRegister(ldapenum.New())
 	r.MustRegister(kerberoast.New())
+	// Offline BloodHound-class attack-path analysis over a COLLECTED directory
+	// dataset (item G5): it reads a dataset document and does graph work on it,
+	// so it speaks no directory protocol, uses no credential and writes nothing.
+	// Hence recon/RiskLow rather than the identity tier above, which transacts
+	// with the domain. Collection from a live DC is deliberately out of scope.
+	r.MustRegister(adpath.New())
 	r.MustRegister(exploitdb.New())
 	// Kali shell-out adapters (runtime-detected; degrade gracefully if absent).
 	r.MustRegister(nmapscan.New())
