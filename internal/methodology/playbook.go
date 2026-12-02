@@ -90,6 +90,12 @@ var playbookMeta = []Playbook{
 		Tools:   []string{"portscan", "smbenum", "ldapenum", "kerberoast", "hydra", "defaultcreds"},
 	},
 	{
+		Slug:    "k8s-registry",
+		Title:   "Kubernetes and container-registry exposure",
+		Summary: "The orchestration layer as its own surface: an apiserver that answers an anonymous read, a pod spec that is an escape, an open registry, and the build-time secrets its layers keep forever.",
+		Tools:   []string{"k8sposture", "registryscan", "trivyscan", "secretscan", "cvematch", "portscan"},
+	},
+	{
 		Slug:    "tls-transport",
 		Title:   "Transport and TLS",
 		Summary: "Certificate facts, SAN harvesting as recon, the deep protocol audit when it matters, and what TLS implies for the HTTP layer.",

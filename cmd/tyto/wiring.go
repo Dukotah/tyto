@@ -27,6 +27,7 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/hydra"
 	"github.com/dukotah/tyto/internal/tool/builtin/jsmine"
 	"github.com/dukotah/tyto/internal/tool/builtin/jwtcheck"
+	"github.com/dukotah/tyto/internal/tool/builtin/k8sposture"
 	"github.com/dukotah/tyto/internal/tool/builtin/kali"
 	"github.com/dukotah/tyto/internal/tool/builtin/kerberoast"
 	"github.com/dukotah/tyto/internal/tool/builtin/ldapenum"
@@ -39,6 +40,7 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/oobcheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/portscan"
 	"github.com/dukotah/tyto/internal/tool/builtin/redircheck"
+	"github.com/dukotah/tyto/internal/tool/builtin/registryscan"
 	"github.com/dukotah/tyto/internal/tool/builtin/secretscan"
 	"github.com/dukotah/tyto/internal/tool/builtin/shell"
 	"github.com/dukotah/tyto/internal/tool/builtin/smbenum"
@@ -107,6 +109,17 @@ func defaultRegistry() *tool.Registry {
 	// endpoints the static crawlers miss. Graceful-degrades (honest info finding)
 	// where no Chromium binary is installed.
 	r.MustRegister(spacrawl.New())
+	// Kubernetes posture (item G4): fingerprint a kube-apiserver, attempt the
+	// anonymous reads a correct cluster refuses, and report any workload whose
+	// spec (privileged, hostPID/hostNetwork, a hostPath mount of the node root,
+	// a dangerous added capability) makes a container escape cheap. GET-only by
+	// construction — there is no write path in the package to gate.
+	r.MustRegister(k8sposture.New())
+	// Container registry exposure + image-layer secret mining (item G4's other
+	// half): an anonymous /v2/, the catalog and tags it discloses, and the
+	// build-time credentials that an immutable layer keeps readable forever.
+	// Reuses secretscan's pattern table rather than a second set of regexes.
+	r.MustRegister(registryscan.New())
 	// Trivy dependency/container/filesystem CVE scanner (shell-out, routed through
 	// the Kali backend). Registered for on-demand image/repo/fs scans; no auto-fire
 	// methodology node since web recon does not emit image/repo assets. Graceful-

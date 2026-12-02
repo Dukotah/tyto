@@ -107,6 +107,18 @@ var toolSynonyms = map[string][]string{
 	"sshcheck":     {"ssh", "openssh", "auth", "authentication", "key", "banner", "version"},
 	"ftpcheck":     {"ftp", "anonymous", "upload", "listing", "banner"},
 	"templatescan": {"template", "scan", "signature", "fingerprint"},
+	// G4's two adapters have no methodology catalog node, so these synonyms are
+	// their ONLY retrieval terms. An operator asks for this surface by the
+	// vocabulary of the thing ("kubernetes", "cluster", "pod", "privileged",
+	// "registry", "image layer"), never by the adapter's name.
+	"k8sposture": {"kubernetes", "k8s", "cluster", "apiserver", "kubelet", "pod", "pods",
+		"podlist", "namespace", "namespaces", "rbac", "anonymous", "unauthenticated",
+		"privileged", "hostpath", "hostpid", "hostnetwork", "escape", "container",
+		"serviceaccount", "orchestration", "workload", "workloads", "posture", "kubeconfig"},
+	"registryscan": {"registry", "registries", "docker", "oci", "image", "images", "layer",
+		"layers", "blob", "blobs", "manifest", "manifests", "catalog", "tag", "tags",
+		"repository", "repositories", "pull", "anonymous", "unauthenticated", "container",
+		"supply", "chain", "secret", "secrets", "credential", "baked", "dockerfile"},
 }
 
 // findStopwords are intent words that carry no retrieval signal. Dropping them
