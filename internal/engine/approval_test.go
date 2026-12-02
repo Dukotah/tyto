@@ -19,10 +19,10 @@ import (
 // approver) even when the run's global RequireApproval is off.
 type gaterTool struct{ ran *bool }
 
-func (gaterTool) Name() string                          { return "gater" }
-func (gaterTool) Category() action.Category             { return action.CategoryRecon }
-func (gaterTool) MaxRisk() action.RiskLevel             { return action.RiskLow }
-func (gaterTool) NeedsApproval(map[string]string) bool  { return true }
+func (gaterTool) Name() string                         { return "gater" }
+func (gaterTool) Category() action.Category            { return action.CategoryRecon }
+func (gaterTool) MaxRisk() action.RiskLevel            { return action.RiskLow }
+func (gaterTool) NeedsApproval(map[string]string) bool { return true }
 func (g gaterTool) Execute(_ context.Context, a action.Action) (action.Result, error) {
 	*g.ran = true
 	return action.Result{ActionID: a.ID, Tool: "gater", Success: true}, nil

@@ -244,11 +244,11 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	}
 
 	res.Findings = append(res.Findings, state.Finding{
-		ID:       "JSMINE-" + a.ID,
-		Title:    fmt.Sprintf("JS mining: %d endpoint(s), %d parameter(s), %d secret(s) across %d script(s)", len(res.Assets), len(params), secrets, scriptCount),
-		Severity: state.SeverityInfo,
-		Target:   base.String(),
-		Tool:     t.Name(),
+		ID:        "JSMINE-" + a.ID,
+		Title:     fmt.Sprintf("JS mining: %d endpoint(s), %d parameter(s), %d secret(s) across %d script(s)", len(res.Assets), len(params), secrets, scriptCount),
+		Severity:  state.SeverityInfo,
+		Target:    base.String(),
+		Tool:      t.Name(),
 		Validated: true,
 	})
 	res.Success = true
