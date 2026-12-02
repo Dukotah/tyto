@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-01T20:25:22Z",
+    "generated": "2026-12-02T21:07:19Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "cd69cf8",
-    "duration_s": 9.8,
+    "commit": "9a2d041",
+    "duration_s": 8.1,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -1221,6 +1221,6 @@
       "surface": "sourcemap"
     }
   ],
-  "trend_lines": 16,
+  "trend_lines": 17,
   "trend_file": "trend.jsonl"
 }
