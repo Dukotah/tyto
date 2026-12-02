@@ -38,6 +38,7 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/nucleiscan"
 	"github.com/dukotah/tyto/internal/tool/builtin/oobcheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/portscan"
+	"github.com/dukotah/tyto/internal/tool/builtin/racecheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/redircheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/secretscan"
 	"github.com/dukotah/tyto/internal/tool/builtin/shell"
@@ -82,6 +83,13 @@ func defaultRegistry() *tool.Registry {
 	r.MustRegister(webinject.New())
 	r.MustRegister(corscheck.New())
 	r.MustRegister(redircheck.New())
+	// TOCTOU / race conditions (item G10): a small BOUNDED concurrent burst at a
+	// single-use state-changing operation, with single-use-ness proven by a
+	// post-burst request that must be REFUSED before anything is reported. It
+	// changes state on the target by design, so it declares exploit/high and
+	// lets the guard decide; `dos` stays forbidden and is never needed (about a
+	// dozen requests per action).
+	r.MustRegister(racecheck.New())
 	r.MustRegister(httpmethods.New())
 	// Host-header injection (cache/reset poisoning) — reflection-detection only.
 	r.MustRegister(hostheader.New())

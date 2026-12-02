@@ -129,6 +129,9 @@ var classRules = []Rule{
 	{Tool: "redircheck", Severity: "medium", Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N",
 		Why: "the victim must follow the link; the payoff is credible phishing from a trusted domain, not direct data access"},
 
+	{Tool: "racecheck", Severity: "high", Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+		Why: "a single-use operation performed repeatedly: once the endpoint is known, sending the same request in parallel is the whole attack (no special conditions, no user interaction), and the integrity of the balance the operation guards is lost; confidentiality is untouched, which is why this is I:H and not C:H"},
+
 	// ── browser-trust boundaries ─────────────────────────────────────────────
 	{Tool: "corscheck", Severity: "high", Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:H/I:N/A:N",
 		Why: "any origin reads authenticated responses (scope change to the victim's session) once a logged-in user visits an attacker page"},

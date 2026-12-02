@@ -90,6 +90,12 @@ var playbookMeta = []Playbook{
 		Tools:   []string{"portscan", "smbenum", "ldapenum", "kerberoast", "hydra", "defaultcreds"},
 	},
 	{
+		Slug:    "logic-race",
+		Title:   "Business logic and race conditions",
+		Summary: "The class with no payload: inventory the rationed operations, quote the rule, then break it — TOCTOU double-spend with a bounded concurrent burst, and the refutations that keep it honest.",
+		Tools:   []string{"apidocs", "webcrawl", "jsmine", "login", "racecheck", "authmatrix", "accesscontrol"},
+	},
+	{
 		Slug:    "tls-transport",
 		Title:   "Transport and TLS",
 		Summary: "Certificate facts, SAN harvesting as recon, the deep protocol audit when it matters, and what TLS implies for the HTTP layer.",

@@ -35,6 +35,7 @@ nmapscan	scan	low
 nucleiscan	scan	medium
 oobcheck	scan	medium
 portscan	scan	medium
+racecheck	exploit	high
 redircheck	scan	low
 secretscan	scan	low
 smbenum	identity	medium
