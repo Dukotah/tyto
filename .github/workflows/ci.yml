@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Manual trigger. Added because this repository had Actions enabled and both
+  # workflows active, yet zero runs had ever been recorded — with no
+  # workflow_dispatch there was no way to start one by hand to find out why.
+  workflow_dispatch:
 
 permissions:
   contents: read
