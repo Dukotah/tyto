@@ -46,6 +46,10 @@ func NewScriptedMock(targets []string) *Mock {
 			fmt.Sprintf(`{"tool":"jwtcheck","category":"scan","target":%q,"risk":"low","params":{},"rationale":"analyze JWTs"}`, t),
 			fmt.Sprintf(`{"tool":"templatescan","category":"scan","target":%q,"risk":"low","params":{},"rationale":"run detection templates"}`, t),
 			fmt.Sprintf(`{"tool":"webcrawl","category":"recon","target":%q,"risk":"low","params":{},"rationale":"discover endpoints"}`, t),
+			// Read-only cloud misconfiguration: the bucket ACL and IAM policy an
+			// application exposes over plain HTTP. It discovers the resources from
+			// the app's own surface, so the base target is the right place for it.
+			fmt.Sprintf(`{"tool":"cloudconf","category":"scan","target":%q,"risk":"low","params":{},"rationale":"read the exposed object-store ACL and IAM policy documents"}`, t),
 			fmt.Sprintf(`{"tool":"dirfuzz","category":"scan","target":%q,"risk":"low","params":{},"rationale":"content discovery"}`, t),
 			fmt.Sprintf(`{"tool":"webinject","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"injection testing"}`, t),
 			fmt.Sprintf(`{"tool":"ssti","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"template injection testing"}`, t),
@@ -67,7 +71,14 @@ func NewScriptedMock(targets []string) *Mock {
 		// With no named identity it reports the coverage gap and tests nothing,
 		// which is cheap and honest; with `--sessions` it proves BOLA, BFLA and
 		// forced browsing, or refutes them per identity/endpoint pair.
+		// cloudmeta belongs in the LATE cycle for the same reason authmatrix
+		// does: it is only meaningful against a parameter the run has already
+		// DISCOVERED. The engine dispatches it at every discovered endpoint
+		// asset (see engine/followup.go); this entry is the base-target pass, so
+		// a scripted run with no crawl still aims at the conventional
+		// fetch-parameter names rather than skipping the class entirely.
 		authz = append(authz,
+			fmt.Sprintf(`{"tool":"cloudmeta","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"aim any server-side-fetch parameter at cloud instance metadata"}`, t),
 			fmt.Sprintf(`{"tool":"authmatrix","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"replay archived authenticated exchanges under every other identity and diff: BOLA, BFLA, forced browsing"}`, t),
 		)
 	}

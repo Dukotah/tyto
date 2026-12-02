@@ -59,7 +59,12 @@ var toolSynonyms = map[string][]string{
 	// ONLY retrieval terms are these. Without them the cross-identity authz
 	// adapter is unreachable by any natural-language intent, which is how it
 	// landed: lane G built it and lane A had already frozen its corpus.
-	"authmatrix":   {"authz", "authorization", "matrix", "bola", "bfla", "idor", "cross", "tenant", "tenants", "identity", "identities", "another", "user", "users", "role", "roles", "forced", "browsing", "object", "horizontal", "vertical", "session", "sessions", "replay"},
+	"authmatrix": {"authz", "authorization", "matrix", "bola", "bfla", "idor", "cross", "tenant", "tenants", "identity", "identities", "another", "user", "users", "role", "roles", "forced", "browsing", "object", "horizontal", "vertical", "session", "sessions", "replay"},
+	// The cloud tier (item G1+G2) has no methodology catalog node, so these
+	// synonyms are its ONLY retrieval terms — the same gap that left authmatrix
+	// unreachable by intent for a whole wave.
+	"cloudmeta":    {"cloud", "metadata", "imds", "imdsv1", "imdsv2", "instance", "ssrf", "169.254.169.254", "link-local", "linklocal", "credentials", "role", "aws", "ec2", "gcp", "azure", "alibaba", "provider", "fetch", "server-side", "serverside", "token", "keys"},
+	"cloudconf":    {"cloud", "bucket", "buckets", "s3", "acl", "public", "allusers", "object", "store", "storage", "blob", "gcs", "iam", "policy", "policies", "wildcard", "privilege", "least", "permissions", "role", "roles", "misconfiguration", "misconfigured", "exposed", "aws", "azure", "gcp"},
 	"subtakeover":  {"takeover", "dangling", "cname", "subdomain", "orphan"},
 	"subfinder":    {"subdomain", "subdomains", "enumerate", "passive", "dns", "brute"},
 	"secretscan":   {"secret", "secrets", "key", "keys", "token", "credential", "apikey", "leak", "leaked", "hardcoded"},
