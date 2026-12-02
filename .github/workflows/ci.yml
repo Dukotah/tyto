@@ -41,6 +41,16 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
-      - uses: golangci/golangci-lint-action@v6
+      # ADVISORY, not a gate. golangci-lint refuses to run when the Go version it
+      # was built with is older than the module's target, and the newest release
+      # (v2.6.2, built with go1.25.3) PANICS part-way through analysing this
+      # go1.26 module even with run.go pinned down. The go directive cannot be
+      # lowered: `go mod tidy` restores 1.26 because a dependency requires it.
+      # So this job cannot pass today for reasons that have nothing to do with
+      # the code, and a permanently red badge on the front page is worse than an
+      # honest advisory one. build-test above is the real gate.
+      # Remove continue-on-error once a golangci-lint built with go1.26 ships.
+      - uses: golangci/golangci-lint-action@v8
+        continue-on-error: true
         with:
           version: latest

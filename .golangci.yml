@@ -1,22 +1,42 @@
+version: "2"
+
 run:
   timeout: 5m
-
+  # Target Go 1.25 for ANALYSIS even though the module is go 1.26.
+  # golangci-lint refuses to run when the Go version it was itself built with is
+  # older than the module's target, and no released golangci-lint is built with
+  # go1.26 yet. Without this the lint job fails on every commit regardless of the
+  # code, which is how it was failing. Raise this to 1.26 once a release built
+  # with go1.26 exists; the module's own go directive is untouched.
+  go: "1.25"
 linters:
   enable:
-    - errcheck
-    - govet
-    - ineffassign
-    - staticcheck
-    - unused
-    - gofmt
-    - goimports
+    - gocritic
     - misspell
     - revive
     - unconvert
-    - gocritic
-
-issues:
-  exclude-rules:
-    - path: _test\.go
-      linters:
-        - errcheck
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    rules:
+      - linters:
+          - errcheck
+        path: _test\.go
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
