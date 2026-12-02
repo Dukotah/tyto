@@ -5,11 +5,20 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/time/rate"
+
 	"github.com/dukotah/tyto/internal/engagement"
+	"github.com/dukotah/tyto/internal/pace"
 )
 
+// testThrottle builds a throttle over a PRIVATE rate authority, so one test's
+// pacing can never leak into another's through the shared registry.
+func testThrottle(r engagement.RoE) *throttle {
+	return newThrottleWith(pace.New(pace.FromRoE(r)))
+}
+
 func TestThrottleConcurrencyLimit(t *testing.T) {
-	th := newThrottle(engagement.RoE{MaxConcurrent: 1})
+	th := testThrottle(engagement.RoE{MaxConcurrent: 1})
 	rel1, err := th.acquire(context.Background(), "h1")
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +38,7 @@ func TestThrottleConcurrencyLimit(t *testing.T) {
 }
 
 func TestThrottleRateLimitsPerTarget(t *testing.T) {
-	th := newThrottle(engagement.RoE{MaxRPS: 5}) // burst = 5
+	th := testThrottle(engagement.RoE{MaxRPS: 5}) // burst = 5
 	for i := 0; i < 5; i++ {
 		rel, err := th.acquire(context.Background(), "h")
 		if err != nil {
@@ -45,22 +54,28 @@ func TestThrottleRateLimitsPerTarget(t *testing.T) {
 	}
 }
 
-func TestThrottleTargetsAreIndependent(t *testing.T) {
-	th := newThrottle(engagement.RoE{MaxRPS: 1}) // burst 1 per target
-	rel, _ := th.acquire(context.Background(), "a")
+// TestThrottleGlobalRateIsSharedAcrossTargets pins the behaviour change item D7
+// is for. The engagement's request rate is a GLOBAL ceiling: spreading the work
+// over more targets must not buy more requests per second. Before D7 each target
+// had its own bucket, so N targets meant N× the agreed rate at the client.
+func TestThrottleGlobalRateIsSharedAcrossTargets(t *testing.T) {
+	th := testThrottle(engagement.RoE{MaxRPS: 1}) // one request per second, globally
+	rel, err := th.acquire(context.Background(), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
 	rel()
-	// A different target has its own fresh limiter and must not be delayed.
+	// The global burst is spent; a DIFFERENT target must still wait, because the
+	// ceiling belongs to the engagement, not to the target.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
-	relb, err := th.acquire(ctx, "b")
-	if err != nil {
-		t.Fatalf("a saturated limiter for 'a' must not delay 'b': %v", err)
+	if _, err := th.acquire(ctx, "b"); err == nil {
+		t.Fatal("a spent global budget must delay every target, not just the one that spent it")
 	}
-	relb()
 }
 
 func TestThrottleCancelledContext(t *testing.T) {
-	th := newThrottle(engagement.RoE{MaxConcurrent: 1})
+	th := testThrottle(engagement.RoE{MaxConcurrent: 1})
 	rel, _ := th.acquire(context.Background(), "h")
 	defer rel()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -71,9 +86,9 @@ func TestThrottleCancelledContext(t *testing.T) {
 }
 
 func TestThrottleUnlimitedByDefault(t *testing.T) {
-	th := newThrottle(engagement.RoE{})
-	if th.sem != nil {
-		t.Fatal("no MaxConcurrent should mean a nil (unlimited) semaphore")
+	th := testThrottle(engagement.RoE{})
+	if got := th.auth.Limit(); got != rate.Inf {
+		t.Fatalf("no MaxRPS should mean an unpaced authority, got %v", got)
 	}
 	for i := 0; i < 50; i++ {
 		rel, err := th.acquire(context.Background(), "h")

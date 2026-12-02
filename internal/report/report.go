@@ -7,8 +7,9 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
-	"github.com/dukotah/tyto/internal/cvss"
+	"github.com/dukotah/tyto/internal/chain"
 	"github.com/dukotah/tyto/internal/engagement"
 	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/state"
@@ -26,11 +27,63 @@ type Report struct {
 	Findings     []FindingView    `json:"findings"`
 	Assets       []AssetView      `json:"assets"`
 	Credentials  []CredentialView `json:"credentials,omitempty"`
+	// Chains holds the exploitation chains recorded during the run (F1). They
+	// are attached by the driver with AttachChains rather than built from state,
+	// because a chain is a sequence of ACTIONS, and state only remembers their
+	// results. An empty list renders no section.
+	Chains []*chain.Chain `json:"chains,omitempty"`
+	// Capabilities is the run's capability ledger (F2): what the run can now DO,
+	// derived from the typed facts in state plus whatever a recorded chain stage
+	// actually gained. CapabilityDepth is the honest chain-depth measurement the
+	// benchmark reads (F7) — sourced from this ledger, not from an answer key.
+	Capabilities    []chain.Capability `json:"capabilities,omitempty"`
+	CapabilityDepth *CapabilityDepth   `json:"capability_depth,omitempty"`
 	// Withheld holds the findings the quality gate kept out of a CLIENT report
 	// (H2), each carrying the score and the reason. It is populated only by
 	// BuildClient, and it exists so blocking is visible: the operator's copy
 	// shows exactly what the client did not receive, and why.
 	Withheld []FindingView `json:"withheld,omitempty"`
+	// Coverage is the coverage-ledger projection (item C3): what was checked,
+	// on what asset, with what tool, when — and what was never tested. Nil when
+	// the run recorded no coverage at all, so an older/empty run is unchanged.
+	Coverage *CoverageView `json:"coverage,omitempty"`
+	// ObservedOnly marks a report FilterObserved produced, so a reader can tell
+	// a filtered deliverable from a complete one (item C6).
+	ObservedOnly bool `json:"observed_only,omitempty"`
+}
+
+// CapabilityDepth is the measured chain depth and the per-rung detail behind it.
+// Max is derived from the capability ladder, never written down here, so adding a
+// rung cannot leave a stale total behind.
+type CapabilityDepth struct {
+	Depth int          `json:"depth"`
+	Max   int          `json:"max"`
+	Rungs []chain.Rung `json:"rungs"`
+	// Source names where the number came from, so a reader of the JSON can tell
+	// a ledger-derived measurement from the answer-key proxy it replaced.
+	Source string `json:"source"`
+}
+
+// ledgerFor builds the run's ledger: the typed state facts, plus every
+// capability a recorded chain stage actually gained.
+func ledgerFor(st *state.State, chains []*chain.Chain) *chain.Ledger {
+	l := chain.LedgerFromState(st)
+	for _, c := range chains {
+		for _, cp := range c.LedgerCaps {
+			l.Grant(cp)
+		}
+	}
+	return l
+}
+
+// setCapabilities recomputes the ledger view on the report. It is called at
+// build time and again whenever chains are attached, so the two can never drift.
+func (r *Report) setCapabilities(st *state.State) {
+	l := ledgerFor(st, r.Chains)
+	depth, max, rungs := l.Depth()
+	r.Capabilities = l.Capabilities()
+	r.CapabilityDepth = &CapabilityDepth{Depth: depth, Max: max, Rungs: rungs,
+		Source: "capability ledger (internal/chain)"}
 }
 
 // CredentialView is the report-facing projection of a recovered credential.
@@ -76,22 +129,43 @@ type Totals struct {
 	MeanQuality int `json:"mean_quality,omitempty"`
 	// ByGrade counts findings per letter grade, over the whole scored set.
 	ByGrade map[string]int `json:"by_grade,omitempty"`
+
+	// ── fact confidence (C6) ────────────────────────────────────────────────
+	// How the findings in THIS report split by provenance-derived confidence.
+	// Observed + Inferred + Unattributed == Findings.
+	Observed     int `json:"observed,omitempty"`
+	Inferred     int `json:"inferred,omitempty"`
+	Unattributed int `json:"unattributed,omitempty"`
 }
 
 // FindingView is the report-facing projection of a finding.
 type FindingView struct {
-	Severity    string  `json:"severity"`
-	Title       string  `json:"title"`
-	Target      string  `json:"target"`
-	Tool        string  `json:"tool"`
-	Validated   bool    `json:"validated"`
-	CVSS        float64 `json:"cvss,omitempty"`
-	CVSSVector  string  `json:"cvss_vector,omitempty"`
-	Description string  `json:"description,omitempty"`
-	Repro       string  `json:"repro,omitempty"`
-	Impact      string  `json:"impact,omitempty"`
-	Evidence    string  `json:"evidence,omitempty"`
-	Remediation string  `json:"remediation,omitempty"`
+	Severity   string  `json:"severity"`
+	Title      string  `json:"title"`
+	Target     string  `json:"target"`
+	Tool       string  `json:"tool"`
+	Validated  bool    `json:"validated"`
+	CVSS       float64 `json:"cvss,omitempty"`
+	CVSSVector string  `json:"cvss_vector,omitempty"`
+	// CVSSSeverity is the band the VECTOR scores, which can differ from
+	// Severity above (what the producing tool declared). Both are printed: a
+	// client is entitled to see where the metrics and the operator's judgement
+	// disagree rather than having one quietly overwrite the other.
+	CVSSSeverity string `json:"cvss_severity,omitempty"`
+	// CVSSSource is "adapter" (the tool that observed the condition supplied the
+	// vector), "class" (this vulnerability class's curated vector) or
+	// "severity-band" (the declared severity expressed as metrics — the weakest,
+	// and the one to go fix). CVSSDerived is true for the latter two.
+	CVSSSource  string `json:"cvss_source,omitempty"`
+	CVSSDerived bool   `json:"cvss_derived,omitempty"`
+	// CVSSNote justifies the metric choices, plus any engagement-context
+	// adjustment that was applied.
+	CVSSNote    string `json:"cvss_note,omitempty"`
+	Description string `json:"description,omitempty"`
+	Repro       string `json:"repro,omitempty"`
+	Impact      string `json:"impact,omitempty"`
+	Evidence    string `json:"evidence,omitempty"`
+	Remediation string `json:"remediation,omitempty"`
 	// EvidenceRecords are the captured HTTP request/response pairs proving this
 	// finding, attached by finding ID from an evidence.Store. Empty (and omitted
 	// from JSON) when no store was supplied or the finding has no captured
@@ -128,6 +202,25 @@ type FindingView struct {
 	// recorded fact.
 	ReproDerived  bool `json:"repro_derived,omitempty"`
 	ImpactDerived bool `json:"impact_derived,omitempty"`
+	// Fingerprint is the finding's stable cross-run identity (item C5), and
+	// Param the input it is about. Occurrences/FirstSeen/LastSeen say how often
+	// and over what span it was observed — the difference between "found once"
+	// and "still there on every run", which a client and a retest both need.
+	// Origin names the action that produced the finding, the tool it ran and
+	// when (item C6), and Confidence is the grade DERIVED from that provenance:
+	// observed (a tool saw it), inferred (a candidate, or an implied fact), or
+	// unattributed. It is a label, never a gate — an inferred finding stays in
+	// the report, said to be inferred.
+	Origin          string    `json:"origin,omitempty"`
+	OriginTool      string    `json:"origin_tool,omitempty"`
+	OriginAt        time.Time `json:"origin_at,omitempty"`
+	Confidence      string    `json:"confidence,omitempty"`
+	ConfidenceScore int       `json:"confidence_score,omitempty"`
+	Fingerprint     string    `json:"fingerprint,omitempty"`
+	Param           string    `json:"param,omitempty"`
+	Occurrences     int       `json:"occurrences,omitempty"`
+	FirstSeen       time.Time `json:"first_seen,omitempty"`
+	LastSeen        time.Time `json:"last_seen,omitempty"`
 }
 
 // ArtifactHashes returns the content hashes of every artefact this finding
@@ -155,6 +248,7 @@ var remediationByTool = map[string]string{
 	"testssl":      "Disable deprecated TLS versions and weak ciphers; renew or repair the certificate chain.",
 	"corscheck":    "Restrict Access-Control-Allow-Origin to a vetted allowlist; never reflect arbitrary origins together with credentials.",
 	"secretscan":   "Remove the secret from client-delivered code and rotate it; serve secrets only from the server side.",
+	"authmatrix":   "Authorize every request against the CALLER, not the identifier it supplies: check object ownership server-side on each object lookup, enforce the role on every privileged function, and require authentication on internal endpoints.",
 	"jsmine":       "Remove the secret from JavaScript bundles and rotate it; keep credentials server-side.",
 	"jwtcheck":     "Reject alg:none, sign with a strong key/secret, and validate every claim (exp, aud, iss).",
 	"sqliexploit":  "Use parameterized queries/prepared statements and validate input; never concatenate user input into SQL.",
@@ -374,6 +468,7 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 		ScopeHash:    eng.ScopeHash(),
 		Totals:       Totals{Assets: len(st.Assets()), Findings: len(findings), BySeverity: map[string]int{}},
 	}
+	cctx := engagementCVSSContext(eng)
 	for _, f := range findings {
 		r.Totals.BySeverity[f.Severity.String()]++
 		if f.Validated {
@@ -383,12 +478,30 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 			Severity: f.Severity.String(), Title: f.Title, Target: f.Target, Tool: f.Tool,
 			Validated: f.Validated, Description: f.Description, Evidence: f.Evidence,
 			Repro: f.Repro, Impact: f.Impact, Remediation: remediationFor(f.Tool),
+			Fingerprint: f.Fingerprint, Param: f.Param, Occurrences: f.Occurrences,
+			FirstSeen: f.FoundAt, LastSeen: f.LastSeen,
+			Origin: f.Prov.Action, OriginTool: f.Prov.Tool, OriginAt: f.Prov.At,
+			Confidence: string(f.Confidence()), ConfidenceScore: f.Confidence().Score(),
 		}
-		if f.CVSS != "" {
-			if score, err := cvss.BaseScore(f.CVSS); err == nil {
-				fv.CVSS = score
-				fv.CVSSVector = f.CVSS
-			}
+		switch f.Confidence() {
+		case state.ConfObserved:
+			r.Totals.Observed++
+		case state.ConfInferred:
+			r.Totals.Inferred++
+		default:
+			r.Totals.Unattributed++
+		}
+		// H3: every finding carries a vector, adapter-supplied where one exists
+		// and class- or severity-derived otherwise, labelled either way.
+		a := assessFinding(f, cctx)
+		fv.CVSS = a.Score
+		fv.CVSSVector = a.Vector
+		fv.CVSSSeverity = a.Severity
+		fv.CVSSSource = string(a.Source)
+		fv.CVSSDerived = a.Derived()
+		fv.CVSSNote = a.Why
+		if a.ContextNote != "" {
+			fv.CVSSNote += "; " + a.ContextNote
 		}
 		if ev != nil {
 			fv.EvidenceRecords = ev.For(f.ID)
@@ -421,8 +534,32 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 	for _, a := range st.Assets() {
 		r.Assets = append(r.Assets, AssetView{Type: a.Type, Value: a.Value, Attrs: a.Attrs})
 	}
+	if cv := BuildCoverage(st); cv.Anchors > 0 {
+		r.Coverage = &cv
+	}
 	sort.SliceStable(r.Assets, func(i, j int) bool { return r.Assets[i].Value < r.Assets[j].Value })
+	r.setCapabilities(st)
 	return r
+}
+
+// AttachChains records the run's exploitation chains on the report. It is a
+// setter rather than a Build argument so every existing Build/Render path keeps
+// working untouched: a report with no chains renders exactly as it did before.
+func (r *Report) AttachChains(cs []*chain.Chain) {
+	r.Chains = append(r.Chains, cs...)
+	l := chain.NewLedger()
+	for _, cp := range r.Capabilities {
+		l.Grant(cp)
+	}
+	for _, c := range cs {
+		for _, cp := range c.LedgerCaps {
+			l.Grant(cp)
+		}
+	}
+	depth, max, rungs := l.Depth()
+	r.Capabilities = l.Capabilities()
+	r.CapabilityDepth = &CapabilityDepth{Depth: depth, Max: max, Rungs: rungs,
+		Source: "capability ledger (internal/chain)"}
 }
 
 // RenderJSON returns the report as indented JSON.
@@ -480,6 +617,7 @@ func RenderReport(r Report) string {
 		fmt.Fprintf(&b, "- Evidence artefacts (distinct, content-addressed): %d (%d bytes)\n",
 			r.Totals.Artifacts, r.Totals.ArtifactBytes)
 	}
+	writeConfidence(&b, r)
 	if r.Totals.QualityThreshold != 0 {
 		fmt.Fprintf(&b, "- Finding quality: mean %d/100, bar %d/100",
 			r.Totals.MeanQuality, r.Totals.QualityThreshold)
@@ -497,6 +635,10 @@ func RenderReport(r Report) string {
 		}
 	}
 	b.WriteString("\n")
+
+	// Exploitation chains come before the findings list on purpose: a chain is
+	// the part of the run a reader cannot reconstruct from a flat finding list.
+	b.WriteString(chain.Markdown(r.Chains))
 
 	if len(r.Findings) == 0 {
 		b.WriteString("No findings recorded.\n")
@@ -542,6 +684,16 @@ func RenderReport(r Report) string {
 				if f.Description != "" {
 					fmt.Fprintf(&b, "  - %s\n", f.Description)
 				}
+				if f.CVSSVector != "" {
+					tag := ""
+					if f.CVSSDerived {
+						tag = " _(" + f.CVSSSource + "-level)_"
+					}
+					fmt.Fprintf(&b, "  - cvss%s: `%s` = %.1f (%s)\n", tag, f.CVSSVector, f.CVSS, f.CVSSSeverity)
+					if f.CVSSNote != "" {
+						fmt.Fprintf(&b, "    - %s\n", f.CVSSNote)
+					}
+				}
 				if f.Impact != "" {
 					tag := ""
 					if f.ImpactDerived {
@@ -569,6 +721,8 @@ func RenderReport(r Report) string {
 		}
 		b.WriteString("\n")
 	}
+
+	writeCoverage(&b, r.Coverage)
 
 	writeFindings("Validated findings", true)
 	writeFindings("Candidate findings (unvalidated)", false)

@@ -20,15 +20,19 @@ func newRootCmd() *cobra.Command {
 	}
 	root.SetVersionTemplate("tyto {{.Version}}\n")
 	root.AddCommand(
+		newDoctorCmd(),
 		newRunCmd(),
 		newHuntCmd(),
 		newEngagementCmd(),
+		newAuditCmd(),
 		newAuthorizeCmd(),
 		newToolsCmd(),
 		newMethodologyCmd(),
 		newFeedsCmd(),
 		newServeCmd(),
+		newProxyCmd(),
 		newMcpCmd(),
+		newApprovalsCmd(),
 		newWatchCmd(),
 		newVersionCmd(),
 	)

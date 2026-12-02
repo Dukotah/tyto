@@ -259,10 +259,27 @@ func scoreImpact(f FindingView) Check {
 // scoreCVSS grades severity defensibility. Only a vector that the CVSS parser
 // accepted scores — BuildWithEvidence sets CVSSVector solely on a successful
 // parse, so an unparseable vector reaches here as absent and is not credited.
+//
+// H3 made a vector universal, which would make this dimension free and
+// therefore meaningless if every vector paid the same. It does not: a vector
+// from the tool that OBSERVED the condition is an assertion about this
+// instance and earns the maximum, while a class-level or severity-band vector
+// (internal/cvss/classify.go) earns most of it. The gap is deliberately the
+// same shape as the repro and impact dimensions — a derived answer is worth
+// real credit and still worth replacing with an observed one.
 func scoreCVSS(f FindingView) Check {
 	c := Check{Dimension: DimCVSS, Max: WeightCVSS}
 	if f.CVSSVector == "" {
 		c.Note = "no CVSS vector; severity is an adjective a client cannot audit"
+		return c
+	}
+	if f.CVSSDerived {
+		c.Points = WeightCVSS - 5
+		src := f.CVSSSource
+		if src == "" {
+			src = "derived"
+		}
+		c.Note = fmt.Sprintf("CVSS %.1f (%s) — %s vector, not observed per-instance", f.CVSS, f.CVSSVector, src)
 		return c
 	}
 	c.Points = WeightCVSS
@@ -284,11 +301,17 @@ func scoreCVSS(f FindingView) Check {
 // alg:none JWT acceptance is a property of the vulnerability class, which is
 // exactly how remediationByTool above has always worked. Flagged as class-level.
 //
-// It must NOT invent a CVSS vector. A vector encodes attack prerequisites and a
-// confidentiality/integrity/availability judgement for a specific deployment.
-// Guessing one would be a fabricated technical claim wearing a precise-looking
-// format, which is worse than the honest zero the scorer gives. Vectors come
-// from the adapters (H3's job), so most lab findings legitimately score 0 there.
+// It must NOT invent a PER-INSTANCE CVSS vector. A vector that claims to encode
+// the attack prerequisites of one specific deployment, guessed, would be a
+// fabricated technical claim wearing a precise-looking format.
+//
+// H3 resolved that tension rather than crossing the line: a vector is now
+// always present, but it is the vulnerability CLASS's vector (or, failing that,
+// the declared severity expressed as metrics), carried with its source and its
+// justification all the way into the report — the same curated, class-level
+// footing as remediationByTool and impactByTool above. scoreCVSS pays less for
+// one of those than for a vector the observing adapter supplied, so filling the
+// gap did not make the dimension free.
 
 // impactByTool is the class-level consequence of each finding class, in client
 // language. Parallel to remediationByTool: curated, static, and about the class
@@ -302,6 +325,7 @@ var impactByTool = map[string]string{
 	"testssl":      "Traffic can be downgraded or decrypted by an attacker positioned on the network, exposing credentials and session tokens in transit.",
 	"corscheck":    "Any site a logged-in user visits can read authenticated responses from this application, turning a visit to an unrelated page into data theft.",
 	"secretscan":   "A credential shipped to every visitor is effectively public; anyone who views the page can use it until it is rotated.",
+	"authmatrix":   "Any logged-in user can read other customers' records, or reach administrative functions, simply by asking for them — the kind of flaw that is enumerated at scale and becomes a reportable data breach rather than a single incident.",
 	"jsmine":       "A credential shipped to every visitor is effectively public; anyone who views the page can use it until it is rotated.",
 	"jwtcheck":     "Tokens can be forged, letting an attacker authenticate as any user, including an administrator, without a password.",
 	"jwt":          "Tokens can be forged, letting an attacker authenticate as any user, including an administrator, without a password.",
@@ -502,20 +526,43 @@ func writeQuality(b *strings.Builder, q *Quality) {
 // writeWithheld renders the withheld-findings section: what was kept out of the
 // client report, and precisely why. Blocking without this section would be
 // hiding, which is the failure mode this feature has to avoid.
+// withheldReason names why a finding is in the withheld section, whichever
+// mechanism put it there.
+func withheldReason(f FindingView) string {
+	if f.Quality != nil {
+		return f.Quality.Reason()
+	}
+	if f.ProofNote != "" {
+		return f.ProofNote
+	}
+	if f.Confidence != "" {
+		return "confidence " + f.Confidence
+	}
+	return "withheld"
+}
+
 func writeWithheld(b *strings.Builder, r Report) {
 	if len(r.Withheld) == 0 {
 		return
 	}
 	fmt.Fprintf(b, "## Withheld from the client report (%d)\n\n", len(r.Withheld))
-	b.WriteString("These findings did not reach the quality bar of ")
-	fmt.Fprintf(b, "%d/100 and are listed here for the operator, not the client. ", r.Totals.QualityThreshold)
+	if r.Totals.QualityThreshold != 0 {
+		b.WriteString("These findings did not reach the quality bar of ")
+		fmt.Fprintf(b, "%d/100 and are listed here for the operator, not the client. ", r.Totals.QualityThreshold)
+	} else {
+		b.WriteString("These findings are listed here for the operator, not the client. ")
+	}
 	b.WriteString("Each is withheld because it cannot be acted on or verified as written — not because it is believed false. ")
 	b.WriteString("Supply the missing dimension and it ships.\n\n")
 
 	byReason := map[string][]FindingView{}
 	var order []string
 	for _, f := range r.Withheld {
-		key := f.Quality.Reason()
+		// A finding may be withheld by the quality gate (H2), which scores it,
+		// or by the observed-only filter (C6), which does not. Group by
+		// whichever reason the finding actually carries rather than assuming a
+		// score is present.
+		key := withheldReason(f)
 		if _, ok := byReason[key]; !ok {
 			order = append(order, key)
 		}

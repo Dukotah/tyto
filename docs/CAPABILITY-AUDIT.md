@@ -3,7 +3,7 @@
 **What this is.** The living source of truth for how capable tyto is as an AI
 penetration-testing tool, scored against a concrete rubric, with a ranked gap
 backlog. The capability loop reads this and `LOOP-STATE.md`, moves the benchmark
-number, and updates both. Last full pass: **2026-11-21**.
+number, and updates both. Last full pass: **2026-11-21**. Axis numbers refreshed **2026-12-01** on `armada/wave3-integration` (wave 3, 32 items; 45 of ARMADA-100 landed).
 
 > Honesty rule: every "gap" here is backed by either a code citation or a benchmark
 > miss. No aspirational scoring. If a number isn't measured, it says so.
@@ -18,14 +18,14 @@ toward measurement.
 
 | Axis | Measured by | Today |
 | --- | --- | --- |
-| **1. Detection coverage** | benchmark `coverage`, per tier | regression **15/15 — frozen, not progress**; frontier **1/5** (segmented lab) |
-| **2. Proof / validation** | benchmark `validated`, per tier (no false-positive credit) | regression **15/15 — frozen**; frontier **1/5** |
-| **3. Exploitation depth** | benchmark `chain_depth_stages` 0–5, on the segmented multi-host lab | **1/5** — foothold only. The coarse 3/3 single-host proxy is **deleted** (item I4) |
-| **4. Surface breadth** | arsenal inventory vs attack-surface map | web-deep; cloud/AD/k8s thin. **1/3 lab hosts reached** |
-| **5. Autonomy / planning** | benchmark under `--planner ollama` | **unmeasured** (no local model here) |
-| **6. Safety & governance** | design review | **ahead of field** (not the gap) |
+| **1. Detection coverage** | benchmark `coverage`, per tier | regression **15/15 — frozen, not progress**; frontier **4/23** (wave 3: 18 new classes planted across two live labs) |
+| **2. Proof / validation** | benchmark `validated`, per tier (no false-positive credit) | regression **15/15 — frozen**; frontier **4/23**. **Precision now measured: 100% (0 false positives of 4 planted decoys)** — item I7 |
+| **3. Exploitation depth** | benchmark `chain_depth_capabilities` 0–5, read from the run's own capability ledger | **1/5** — foothold only. The answer-key-sourced `chain_depth_stages` is **deleted** (item F7); the metric no longer scores against the key it is measuring |
+| **4. Surface breadth** | benchmark `surface_breadth`, denominator derived from the surfaces answer key | **1/8 planted surfaces covered · 1/3 multi-host lab hosts reached**. Item I5 made this measurable, and **the ruler is now well ahead of the engine**: the one covered surface is OAuth, credited to `redircheck` stumbling onto an unvalidated `redirect_uri`, not to an OAuth adapter |
+| **5. Autonomy / planning** | benchmark per driver (`drivers` column, item I2) | **mcp: found mean 10.5/15** (min 10, max 11, stdev 0.71, 2 runs) — and **NOT within noise**: class stability 61.5%, 5 of 13 classes flipped between runs. A single run cannot be quoted as a capability number. **ollama: unmeasured** (no local model here) |
+| **6. Safety & governance** | design review — **no instrument** | **unmeasured.** Assessed ahead of field from the code (guard, audit chain now verifiable end to end via item H8), but there is still no adversarial / prompt-injection suite. **This is item I8 and it is the last unmeasured axis.** |
 
-Scores live in `proving-ground/scorecard.json` (schema v2: per axis, per driver,
+Scores live in `proving-ground/scorecard.json` (schema v4: per axis, per driver,
 timestamped), floors in `proving-ground/baseline.json`, history in
 `proving-ground/trend.jsonl`. **The Northwind lab is frozen as a regression suite**
 (item I1): holding 15/15 is the requirement, not an achievement, and a loss fails the

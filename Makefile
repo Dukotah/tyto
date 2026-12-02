@@ -59,7 +59,7 @@ range: build ## Stand up the local range (labs + how to point an agent at it)
 	@scripts/range.sh both
 
 range-score: ## Score a report your own operator produced (see docs/RANGE.md)
-	@echo "usage: python3 proving-ground/score.py --northwind nw.json --multihost mh.json --operator '<you>'"
+	@echo "usage: python3 proving-ground/score.py --northwind nw.json --multihost mh.json --surfaces sf.json --operator '<you>'"
 	@python3 proving-ground/score.py --help
 
 assets: ## Re-render the README artwork from its SVG sources

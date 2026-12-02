@@ -34,6 +34,19 @@ jobs:
       - name: Eval (hermetic planner/guard scorer)
         run: go test ./internal/eval/ -run TestHermetic -v
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instrument tests (bench.py + score.py)
+        # The benchmark and the PUBLIC scorer are the instruments every other
+        # number in this repo is measured with, and score.py borrows its whole
+        # scoring surface from bench.py. Nothing else in the tree imports
+        # score.py, so without this step a rename in bench.py breaks the public
+        # scorer with every Go test still green. These are pure-function tests:
+        # no lab, no build, under a second.
+        run: python3 -m unittest discover -s proving-ground -p 'test_*.py'
+
   lint:
     runs-on: ubuntu-latest
     steps:

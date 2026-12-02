@@ -1,7 +1,9 @@
 package mcpsrv
 
 import (
+	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -69,4 +71,28 @@ func argParams(m map[string]any, k string) map[string]string {
 		}
 	}
 	return out
+}
+
+// argInt reads an integer argument. JSON numbers arrive as float64; a
+// string-typed number from a sloppy client is accepted too. Anything
+// unparseable is 0, which every caller reads as "use the default".
+func argInt(m map[string]any, k string) int {
+	if m == nil {
+		return 0
+	}
+	switch v := m[k].(type) {
+	case float64:
+		return int(v)
+	case int:
+		return v
+	case json.Number:
+		if n, err := v.Int64(); err == nil {
+			return int(n)
+		}
+	case string:
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			return n
+		}
+	}
+	return 0
 }

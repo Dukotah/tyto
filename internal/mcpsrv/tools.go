@@ -12,8 +12,26 @@ func ToolManifest() []map[string]any {
 		},
 		{
 			"name":        "tyto_list_tools",
-			"description": "List every tool in the arsenal with its category and risk ceiling, and whether it forces human approval. Use this to pick the right tool for tyto_execute.",
-			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+			"description": "The arsenal INDEX: how many tools are armed in each guard category and the risk ceiling of each category. Call with {category} to get the tool names inside one category. To pick a tool for a task, prefer tyto_find_tools{intent} — it searches the whole arsenal and returns the few that fit.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{},
+				"properties": map[string]any{
+					"category": map[string]any{"type": "string", "description": "optional guard category (e.g. recon, scan, exploit, identity) — returns the tool names in it. Omit for the index."},
+				},
+			},
+		},
+		{
+			"name":        "tyto_find_tools",
+			"description": "Find the right arsenal tools for what you are trying to do, instead of reading the whole inventory. Describe the intent in your own words (\"test for sql injection in a login form\", \"enumerate smb shares\", \"check tls cipher strength\") and get back the best-matching tools, each with its guard category, risk ceiling, methodology phase and why it exists. Deterministic in-process search over tool names, categories and tyto's methodology catalog — no network call. An empty result means the arsenal does not cover it: use tyto_kali.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"intent"},
+				"properties": map[string]any{
+					"intent": map[string]any{"type": "string", "description": "what you want to accomplish, in plain words"},
+					"limit":  map[string]any{"type": "integer", "description": "how many tools to return (default 8, max 20)"},
+				},
+			},
 		},
 		{
 			"name":        "tyto_execute",
@@ -45,6 +63,39 @@ func ToolManifest() []map[string]any {
 			},
 		},
 		{
+			"name":        "tyto_ask_operator",
+			"description": "Ask the human operator a question instead of guessing. Use it whenever the next step depends on something you do not actually know: a credential to try, whether a host or path is in scope, or a go/no-go on an intrusive step. The question is recorded durably and the run BLOCKS on it — you get WAITING until the operator answers (they may answer from their own terminal, even after you restart), then the same call returns the answer. Never invent a credential, a target or a go-ahead that you could have asked for. Asking is not an action: it touches no target and passes through no gate.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{},
+				"properties": map[string]any{
+					"question": map[string]any{"type": "string", "description": "what you need to know, as one specific question. Re-sending the same text polls it rather than asking twice."},
+					"kind":     map[string]any{"type": "string", "description": "credential | scope | go_no_go | other — what sort of answer you need"},
+					"context":  map[string]any{"type": "string", "description": "what you were doing and why the answer is needed (recorded with the question)"},
+					"id":       map[string]any{"type": "string", "description": "poll a question you already asked, e.g. ask-7c21f9a0b3d1 — omit 'question' when polling"},
+				},
+			},
+		},
+		{
+			"name":        "tyto_pending",
+			"description": "List every gated action that is waiting on a human decision, each with the exact request, why the guard gated it, its blast radius, and who has or has not cleared it. Approvals are DURABLE: a gate you hit before a disconnect is still here, and an approval the operator gave out-of-band (from the CLI) shows up as cleared. Call this instead of guessing whether you were approved, and instead of asking the operator the same question twice.",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+		},
+		{
+			"name":        "tyto_approve",
+			"description": "Record the operator's decision on one queued request from tyto_pending. This is the same relayed human sign-off as approve=true on tyto_execute — only call it when the human has actually said yes (or no). It runs nothing: re-attempt the action afterwards and it executes once, after the Scope Guard is re-checked. A refusal is recorded too, so you are told no instead of re-asking. It cannot clear a denial, and the operator can equally clear it with `tyto approvals approve <id>`.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id":      map[string]any{"type": "string", "description": "the approval id from tyto_pending or from a BLOCKED reply, e.g. apr-1f3c9a0b2d44"},
+					"approve": map[string]any{"type": "boolean", "description": "true (default) to authorize, false to record the operator's refusal"},
+					"by":      map[string]any{"type": "string", "description": "who signed off, if the operator named themselves (recorded as a relayed claim, not as proof)"},
+					"note":    map[string]any{"type": "string", "description": "why they decided that (recorded with the decision)"},
+				},
+			},
+		},
+		{
 			"name":        "tyto_result",
 			"description": "Fetch part of a previous tool result in full. Every tyto_execute / tyto_kali reply is summarized to fit your context and tagged with a result_id; this retrieves the un-truncated data behind it. Paths: \"output\" (the raw tool output), \"findings\", \"findings.0.evidence\", \"assets\", \"credentials\" (redacted). Omit `path` to list the available paths. Use this instead of re-running a scan.",
 			"inputSchema": map[string]any{
@@ -57,8 +108,24 @@ func ToolManifest() []map[string]any {
 			},
 		},
 		{
+			"name":        "tyto_state",
+			"description": "Re-orient in one call: the whole run state as compact JSON — the engagement boundary, the typed asset graph grouped by kind, the per-service technique frontier split into tested vs still-open directions, the coverage rollup, the findings, and the ranked next actions from tyto's methodology. Call this after a context compaction instead of replaying the transcript. Read-only: it changes no verdict and is not an action.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{},
+				"properties": map[string]any{
+					"scope": map[string]any{"type": "string", "description": "all (default) | graph | frontier | coverage | findings | next. For what the run can now DO (the capability ledger chain preconditions are written in), call tyto_capabilities."},
+				},
+			},
+		},
+		{
 			"name":        "tyto_findings",
 			"description": "Dump the current engagement knowledge: discovered assets (hosts/services/URLs), findings (with severity), and recovered credentials (redacted). This is your persistent memory across the run.",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
+		},
+		{
+			"name":        "tyto_capabilities",
+			"description": "Show the CAPABILITY LEDGER: what this run can now DO (enumerate, file read, command exec, session as a user, DB read), which capability tiers it has actually crossed, and the exploitation chains recorded so far. Plan against this rather than against vuln names — a chain stage's preconditions are capabilities, so a stage you want will be skipped unless the capability it needs is listed here.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{

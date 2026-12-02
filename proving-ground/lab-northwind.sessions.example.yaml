@@ -1,0 +1,44 @@
+# Named identities for the Northwind lab (items E6 + G3).
+#
+# The authorization-matrix tool (`authmatrix`) cannot prove anything with one
+# identity: the whole class is the DIFFERENCE between what two callers receive.
+# These are the three sessions proving-ground/lab-vulnapp.py accepts.
+#
+# A sessions file holds live credentials, so `session.Load` refuses one that is
+# group- or world-readable. Copy it out of the repo and lock it down first:
+#
+#   cp proving-ground/lab-northwind.sessions.example.yaml /tmp/lab.sessions.yaml
+#   chmod 600 /tmp/lab.sessions.yaml
+#   python3 proving-ground/lab-vulnapp.py &
+#   tyto run --engagement proving-ground/lab-northwind.engagement.yaml \
+#            --sessions /tmp/lab.sessions.yaml
+#
+# Expected result against the planted classes: BOLA on /api/account?id=,
+# BFLA on /api/admin/users, forced browsing on /internal/metrics — and
+# REFUTATIONS on /api/profile (correctly scoped per session) and
+# /api/admin/audit (correctly role-checked).
+sessions:
+  - name: alice
+    host: 127.0.0.1
+    cookie: "session=alice"
+    liveness:
+      url: "http://127.0.0.1:8080/api/profile"
+      expect_status: [200]
+      dead_if_body_contains: "authentication required"
+  - name: bob
+    host: 127.0.0.1
+    cookie: "session=bob"
+    liveness:
+      url: "http://127.0.0.1:8080/api/profile"
+      expect_status: [200]
+      dead_if_body_contains: "authentication required"
+  # `admin` is the privileged identity: authmatrix labels a proven failure BFLA
+  # rather than BOLA when the baseline identity is this one. Pass
+  # params.admins=admin to be explicit instead of relying on the name.
+  - name: admin
+    host: 127.0.0.1
+    cookie: "session=admin"
+    liveness:
+      url: "http://127.0.0.1:8080/api/admin/audit"
+      expect_status: [200]
+      dead_if_body_contains: "admin role required"

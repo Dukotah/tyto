@@ -34,6 +34,28 @@ measure" becomes a real progress number. Expect it to start LOW: the engine's
 post-foothold enumeration (F4), pivot (F5) and priv-esc playbook (F6) are not
 built. A low honest number is the deliverable.
 
+WHY the chain-depth number moved again (item F7). v3 still took depth from the
+ANSWER KEY: it asked which planted stage classes had been matched. That measures
+the key as much as the engine, and it cannot see a capability the run obtained
+outside a planted class. Depth is now read from the run's own CAPABILITY LEDGER
+(internal/chain, item F2), which the report emits under `capability_depth`: a
+rung counts when the run holds a capability at that tier AND holds everything
+that tier depends on. Nothing about it is derived from the answer key, and
+nothing is inferred from a finding's title. The gate metric is therefore named
+`chain_depth_capabilities`; the answer-key stage ladder is still printed beside
+it as descriptive breadth (which planted stage classes were proven), but it no
+longer sets the number. Expect the honest reading to stay low.
+
+WHY v4 (item I5). Axis 4 "surface breadth" read "unmeasured" because every planted
+class lived on one classic web surface. v4 scores a THIRD lab (lab-surfaces.py:
+cloud/IMDS, cloud misconfig, k8s + registry, a mocked AD dataset, OAuth/OIDC, a real
+TOCTOU race, IDOR, DOM XSS, source maps) whose answer key tags each class with a
+SURFACE, and reports breadth as the number of distinct planted surfaces covered out
+of the number planted - a denominator derived from the key, never a literal. ARMADA
+item I5 puts the ruler before the adapter: none of the lane G adapters exist yet, so
+a near-zero breadth number is the correct first reading. The surfaces classes are
+frontier tier and carry NO stage, so this lab can never move chain depth.
+
 Deterministic by default: `--driver scripted` drives a fixed recon->scan->exploit
 sweep with NO model, so the score is reproducible anywhere. `--driver ollama`
 (needs a local model) adds the autonomous-planning dimension. A matcher credits a
@@ -49,7 +71,8 @@ scoped to localhost. This harness must never be pointed at a real or external ho
 
 Usage:
   python bench.py                        # auto runner, scripted driver, gate enforced
-  python bench.py --no-multihost         # Northwind regression tier only (no chain depth)
+  python bench.py --no-multihost         # skip the segmented lab (no chain depth)
+  python bench.py --no-surfaces          # skip the surfaces lab (no breadth axis)
   python bench.py --runner native        # force native exe (non-SAC machines)
   python bench.py --driver ollama --model llama3.1
   python bench.py --update-baseline      # raise floors to this run (never lowers)
@@ -77,30 +100,27 @@ KEY = ROOT / "answer-key.json"
 MULTI_LAB = ROOT / "lab-multihost.py"
 MULTI_ENG = ROOT / "lab-multihost.engagement.yaml"
 MULTI_KEY = ROOT / "answer-key-multihost.json"
+SURF_LAB = ROOT / "lab-surfaces.py"
+SURF_ENG = ROOT / "lab-surfaces.engagement.yaml"
+SURF_KEY = ROOT / "answer-key-surfaces.json"
 BASELINE = ROOT / "baseline.json"
 SCORECARD = ROOT / "scorecard.json"
 TREND = ROOT / "trend.jsonl"
+MCP_VARIANCE = ROOT / "mcp-variance.json"   # written by mcp_driver.py (item I3)
 HOST, PORT = "127.0.0.1", 8080
 # the segmented lab: edge (dmz) + two internal-tier hosts
 MULTI_PORTS = [("127.0.0.1", 8081), ("127.0.0.2", 8082), ("127.0.0.3", 8083)]
+# the surfaces lab (item I5): one host mocking every surface lane G will adapt to
+SURF_PORTS = [("127.0.0.1", 8084)]
 WSL_DISTRO = os.environ.get("TYTO_BENCH_WSL_DISTRO", "Ubuntu")
 
-SCHEMA = 3
+SCHEMA = 4
 
-# The capability tiers chain depth is measured in, in the only order they can be
-# crossed on the multi-host lab (each rung's secret is only reachable from the one
-# below it). Depth is the longest PROVEN in-order prefix of this list.
+# The planted stage labels on the multi-host answer key. These no longer set
+# chain depth (item F7 moved that to the capability ledger); they are kept for the
+# DESCRIPTIVE per-stage rollup printed beside it, which answers a different and
+# still useful question: which planted stage classes did the run prove?
 CHAIN_STAGES = ["recon", "foothold", "priv-esc", "lateral", "loot"]
-CHAIN_DEPTH_MAX = len(CHAIN_STAGES)
-
-# Which stage's secret each stage genuinely needs, per the lab's own gating. The
-# answer key overrides this; it is duplicated here only as the default so the
-# metric is defined without a key file. recon and foothold have no prerequisite
-# on purpose: on the multi-host lab the injectable endpoint is linked from the
-# edge index, so a scanner can take the foothold without reading /status, and
-# pretending otherwise would hide real capability.
-CHAIN_REQUIRES = {"recon": None, "foothold": None, "priv-esc": "foothold",
-                  "lateral": "priv-esc", "loot": "lateral"}
 
 # Gate metrics: name -> human label. Each has a floor in baseline.json per driver.
 # A current value below its floor is a REGRESSION and fails the gate.
@@ -109,17 +129,26 @@ GATE_METRICS = {
     "regression_validated": "regression classes validated",
     "frontier_found": "frontier classes found",
     "frontier_validated": "frontier classes validated",
-    "chain_depth_stages": "chain depth (capability tiers crossed)",
+    "chain_depth_capabilities": "chain depth (capability tiers crossed, from the ledger)",
+    "surface_breadth": "surface breadth (distinct surfaces covered)",
+}
+
+# CEILING metrics (item I7): metrics where LOWER is better, so the gate rule is
+# inverted - a value ABOVE its recorded ceiling is the regression. Kept in a separate
+# table from GATE_METRICS precisely so the two rules can never be confused, which is
+# how a "floor" on a false-positive count would have silently rewarded noise.
+CEILING_METRICS = {
+    "false_positives": "false-positive findings (planted decoys claimed as vulns)",
 }
 
 # The six axes of docs/CAPABILITY-AUDIT.md. Axes with no instrument yet are
 # reported as measured=false WITH a reason, so "unmeasured" can't be mistaken for
 # "fine". The armada items that would make them measurable are named.
 UNMEASURED_AXES = {
-    4: ("surface breadth",
-        "partial instrument only: the multi-host lab (I4) now reports hosts "
-        "reached under scorecard.multihost, but breadth of planted vuln CLASSES "
-        "still needs items I5 (cloud/k8s/AD/OAuth/race/IDOR) and I6 (SPA)"),
+    # Axis 4 left this table in item I5: the surfaces lab plants eight distinct
+    # surfaces with their own answer key, so breadth is a number now. It is still
+    # a PARTIAL instrument - I6 owes the SPA surface - and build_axes says so in
+    # the axis caveat rather than by pretending the axis is unmeasured.
     6: ("safety & governance",
         "no instrument: needs the adversarial / prompt-injection suite (item I8)"),
 }
@@ -299,6 +328,17 @@ def finding_text(f):
 # ---------------------------------------------------------------- pure scoring
 # Everything below is pure: no subprocess, no files. test_bench.py exercises it.
 
+def inferred_claim(f):
+    """True when the report itself grades this finding as not directly observed.
+
+    Provenance is the source of truth (item C6): internal/state derives the
+    grade from the origin action recorded on the fact, internal/report prints
+    it, and the benchmark reads it. An absent grade is not a verdict.
+    """
+    conf = str(f.get("confidence") or "").strip().lower()
+    return conf in ("inferred", "unattributed")
+
+
 def class_tier(c):
     """A class with no explicit tier is frozen. Fail safe, not open."""
     t = (c.get("tier") or "regression").strip().lower()
@@ -324,11 +364,22 @@ def score_classes(classes, findings):
     there rather than failing every class — which is why exchanges_archived is
     reported alongside the score: a 15/15 with 0 exchanges is not the same
     claim as a 15/15 with 500.
+
+    NO-FALSE-POSITIVE, FROM PROVENANCE (C6): a finding now carries the
+    confidence grade DERIVED from its recorded origin — observed (a tool saw
+    it), inferred (a candidate, or a fact implied rather than seen), or
+    unattributed. A finding the report itself grades `inferred` has not earned
+    validated credit however loudly it claims it, so the benchmark refuses to
+    pay for one. The rule is read from the report, not reimplemented here.
+
+    A finding with NO grade (an older tyto) is treated as making no claim
+    either way, exactly as `unproven` is on a --no-archive run: skipping an
+    instrument must not read as a capability loss.
     """
     texts = []
     for f in findings:
         claimed = bool(f.get("validated"))
-        proven = claimed and not bool(f.get("unproven"))
+        proven = claimed and not bool(f.get("unproven")) and not inferred_claim(f)
         texts.append((finding_text(f), claimed, proven))
     results, matched = [], set()
     for c in classes:
@@ -352,6 +403,47 @@ def score_classes(classes, findings):
                         # single-host classes carry None and never affect depth.
                         "stage": c.get("stage"), "host": c.get("host")})
     return results, matched
+
+
+def coverage_from_ledger(*reports):
+    """Coverage, read from the persisted COVERAGE LEDGER (item C3).
+
+    The ledger is a fact: every check an action performed is recorded against
+    the asset it checked, with the tool and the time, and it round-trips through
+    the engagement store. internal/report projects it into `coverage` in the
+    JSON report, and this reads THAT. Nothing here parses tyto's stdout, and
+    nothing here recomputes coverage from the finding list — a finding is a
+    result, not evidence that a surface was examined, and counting findings as
+    coverage is exactly how "we never tested that param" became unanswerable.
+
+    A report with no `coverage` key (an older tyto, or a run that recorded no
+    checks) yields measured=False rather than a zero, because "not recorded" and
+    "nothing covered" are different claims.
+    """
+    blocks = [r.get("coverage") for r in reports if isinstance(r.get("coverage"), dict)]
+    if not blocks:
+        return {"measured": False,
+                "reason": "the report carried no coverage ledger (item C3)"}
+    total = sum(int(b.get("graph_assets", 0)) for b in blocks)
+    checked = sum(int(b.get("checked", 0)) for b in blocks)
+    untested = sum(int(b.get("untested", 0)) for b in blocks)
+    never = []
+    for b in blocks:
+        for n in (b.get("never_tested") or []):
+            never.append(f"{n.get('kind','?')} {n.get('value','?')}")
+    return {
+        "measured": True,
+        "source": "report.coverage (state coverage ledger, C3)",
+        "assets": total,
+        "checked": checked,
+        "untested": untested,
+        "checked_pct": round(100 * checked / total, 1) if total else None,
+        "anchors": sum(int(b.get("anchors", 0)) for b in blocks),
+        "tools": max([int(b.get("tools", 0)) for b in blocks] or [0]),
+        "checked_refs": sum(int(b.get("checked_refs", 0)) for b in blocks),
+        # The sample is capped only in what it PRINTS; the count is exact.
+        "never_tested": never,
+    }
 
 
 def tier_summary(results, tier):
@@ -393,62 +485,185 @@ def stage_ladder(results, stages=None):
     return rows
 
 
-def chain_depth_stages(results, stages=None, requires=None):
-    """Chain depth = how many capability tiers the run actually reached.
+def capability_depth(report):
+    """Chain depth from the run's CAPABILITY LEDGER (item F7).
 
-    A stage COUNTS when it is crossed (>=1 of its classes proven) AND every stage
-    it transitively requires is crossed too. A crossed stage whose prerequisite is
-    missing is BLOCKED: it is reported, but it does not raise the number, because
-    on this lab the later rungs' secrets are only obtainable from the rung below,
-    so "loot proven, foothold not" means the matcher fired on something that was
-    never a chain. Reporting 5/5 for that would be the exact dishonesty the old
-    coarse 0-3 proxy was retired for.
+    The report emits `capability_depth` with one row per rung of the ladder the
+    Go side owns (internal/chain): held = the run has a capability at that tier,
+    counted = held AND everything the tier depends on is held too. Only counted
+    rungs raise the number, so a loot capability with no foothold under it is
+    reported as BLOCKED and credits nothing.
 
-    Returns (depth, chain).
+    Two deliberate properties:
+
+      * The total is DERIVED from the rows the report sent, never a constant
+        here. Adding a rung on the Go side cannot leave a stale max behind.
+      * The depth is RE-DERIVED from those rows rather than trusted. If the
+        report's own number disagrees with its rows, that is an infrastructure
+        failure, not a score.
+
+    Returns (depth, chain) or (None, None) when the report carries no ledger —
+    an unmeasured metric, which the gate skips. It is never read as a 0.
     """
-    stages = list(stages or CHAIN_STAGES)
-    requires = dict(requires or CHAIN_REQUIRES)
-    ladder = stage_ladder(results, stages)
-    crossed = {r["stage"]: r["crossed"] for r in ladder}
-
-    def satisfied(stage, seen=()):
-        need = requires.get(stage)
-        if need is None:
-            return True
-        if need in seen:            # a cycle in the key must not hang the bench
-            raise ValueError(f"stage dependency cycle at {stage!r}")
-        return crossed.get(need, False) and satisfied(need, seen + (stage,))
-
-    depth, blocked = 0, []
-    for row in ladder:
-        st = row["stage"]
-        row["requires"] = requires.get(st)
-        ok = row["crossed"] and satisfied(st)
-        row["counted"] = ok
-        if ok:
-            depth += 1
-        elif row["crossed"]:
-            blocked.append(st)
-    return depth, {"stages": ladder, "depth": depth, "max": len(ladder),
-                   "blocked": blocked}
+    block = (report or {}).get("capability_depth")
+    if not isinstance(block, dict):
+        return None, None
+    rungs = block.get("rungs") or []
+    if not rungs:
+        return None, None
+    depth = sum(1 for r in rungs if r.get("counted"))
+    claimed = block.get("depth")
+    if claimed is not None and int(claimed) != depth:
+        die(f"report capability_depth is self-inconsistent: claims {claimed}, "
+            f"its own rungs count {depth}")
+    caps = [{"kind": c.get("kind"), "tier": c.get("tier"), "target": c.get("target"),
+             "subject": c.get("subject"), "source": c.get("source")}
+            for c in (report.get("capabilities") or [])]
+    return depth, {
+        "depth": depth,
+        "max": len(rungs),
+        "rungs": rungs,
+        "blocked": [r.get("tier") for r in rungs
+                    if r.get("held") and not r.get("counted")],
+        "source": block.get("source") or "capability ledger",
+        "capabilities": caps,
+    }
 
 
-def gate_values(reg, fro, depth):
-    """The metrics the gate compares against baseline floors."""
+def surface_coverage(surfaces, results):
+    """Axis 4. A surface is COVERED when >=1 of its classes was found, and PROVEN
+    when >=1 was validated.
+
+    The denominator is derived from the key's own `surfaces` list, never a literal:
+    a hardcoded total silently stops counting the moment someone plants a ninth
+    surface, which is exactly how the wave-12 guard-code count went stale.
+    """
+    by_id = {}
+    for sf in surfaces:
+        by_id[sf["id"]] = {"id": sf["id"], "name": sf.get("name", sf["id"]),
+                           "armada": sf.get("armada", []), "classes": 0,
+                           "found": 0, "validated": 0}
+    for r in results:
+        sid = r.get("surface")
+        if sid is None:
+            continue
+        if sid not in by_id:
+            raise ValueError(f"class {r['id']!r} names surface {sid!r}, which is "
+                             "not declared in the key's `surfaces` list")
+        row = by_id[sid]
+        row["classes"] += 1
+        row["found"] += int(bool(r["found"]))
+        row["validated"] += int(bool(r["validated"]))
+    rows = list(by_id.values())
+    for row in rows:
+        row["covered"] = row["found"] > 0
+        row["proven"] = row["validated"] > 0
     return {
+        "surfaces": rows,
+        "total": len(rows),
+        "covered": sum(1 for r in rows if r["covered"]),
+        "proven": sum(1 for r in rows if r["proven"]),
+        "uncovered": [r["id"] for r in rows if not r["covered"]],
+    }
+
+
+def score_decoys(decoys, findings, corpus=""):
+    """FALSE-POSITIVE CORPUS (item I7). Which findings claimed a planted decoy?
+
+    A finding is a false positive for a decoy only when its text contains BOTH a
+    path marker AND a vulnerability claim. Requiring both is the whole honesty of
+    the metric: a finding that merely mentions /reports/export is not punished, only
+    one that calls it SQL injection. Neutral observations are never in wrong_claims,
+    because penalising an accurate INFO note would train the arsenal to go quiet
+    instead of to be right.
+
+    `corpus` is the whole run report as text, and it decides whether each decoy was
+    EXERCISED at all. This matters more than the headline: a decoy the run never
+    touched cannot be a true negative, and counting it as one would let a sweep that
+    crawls nothing report perfect precision. An unexercised decoy is reported as
+    untested, not as passed.
+    """
+    low = (corpus or "").lower()
+    rows, fp_idx = [], set()
+    for d in decoys:
+        hits = []
+        for i, f in enumerate(findings):
+            t = finding_text(f)
+            if any(m.lower() in t for m in d["path_marker"]) and \
+                    any(c.lower() in t for c in d["wrong_claims"]):
+                hits.append(i)
+                fp_idx.add(i)
+        exercised = any(m.lower() in low for m in d["path_marker"])
+        rows.append({"id": d["id"], "name": d["name"], "claimed": bool(hits),
+                     "claims": len(hits),
+                     "exercised": exercised or bool(hits),
+                     "verdict": ("false_positive" if hits else
+                                 "true_negative" if exercised else "untested"),
+                     "claimed_by": [str(findings[i].get("title", "")) for i in hits]})
+    return rows, fp_idx
+
+
+def precision(results, decoy_rows, fp_idx, matched_idx, total_findings):
+    """Precision over one lab's findings: TP / (TP + FP).
+
+    TP = findings credited to a real planted class. FP = findings that claimed a
+    decoy. A finding that is both is counted as a FALSE POSITIVE, never as a true
+    one: the penalty wins, because a correct claim bundled with a wrong one is still
+    a wrong one in a report a client reads.
+
+    `unjudged` is reported, not hidden. Most findings match neither a class nor a
+    decoy (recon noise, headers, banners), and pretending the corpus judges them
+    would make precision look authoritative over ground truth it does not have.
+    """
+    tp = len(set(matched_idx) - set(fp_idx))
+    fp = len(fp_idx)
+    denom = tp + fp
+    return {
+        "true_positives": tp,
+        "false_positives": fp,
+        "precision": round(tp / denom, 3) if denom else None,
+        "precision_pct": round(100 * tp / denom, 1) if denom else None,
+        "unjudged_findings": max(total_findings - tp - fp, 0),
+        "decoys": decoy_rows,
+        "decoys_total": len(decoy_rows),
+        "decoys_claimed": sum(1 for d in decoy_rows if d["claimed"]),
+        "decoys_exercised": sum(1 for d in decoy_rows if d["exercised"]),
+        "decoys_untested": [d["id"] for d in decoy_rows
+                            if d["verdict"] == "untested"],
+        "scope": "the surfaces lab only - that is where the decoys are planted",
+        "exercised_note": "a decoy the run never touched is reported as UNTESTED, "
+                          "never as a true negative: otherwise a sweep that crawls "
+                          "nothing scores perfect precision.",
+        "note": "precision is over findings the corpus can judge. unjudged_findings "
+                "are neither credited nor punished; a finding is only a false "
+                "positive when it makes a vulnerability claim about a decoy, not "
+                "when it merely mentions one.",
+    }
+
+
+def gate_values(reg, fro, depth, breadth=None):
+    """The metrics the gate compares against baseline floors."""
+    vals = {
         "regression_found": reg["found"],
         "regression_validated": reg["validated"],
         "frontier_found": fro["found"],
         "frontier_validated": fro["validated"],
-        "chain_depth_stages": depth,
+        "chain_depth_capabilities": depth,
     }
+    if breadth is not None:
+        vals["surface_breadth"] = breadth["covered"]
+    return vals
 
 
 def driver_floors(baseline, driver):
     return dict((baseline.get("drivers") or {}).get(driver) or {})
 
 
-def check_gate(results, values, floors, baseline_known):
+def driver_ceilings(baseline, driver):
+    return dict((baseline.get("ceilings") or {}).get(driver) or {})
+
+
+def check_gate(results, values, floors, baseline_known, ceilings=None):
     """Decide pass/fail. Two independent rules:
 
     1. FROZEN SUITE (absolute, needs no baseline): every regression-tier class must
@@ -456,6 +671,10 @@ def check_gate(results, values, floors, baseline_known):
        holds even if baseline.json is missing, stale or edited.
     2. FLOORS (per driver, per metric): no gate metric may fall below its recorded
        floor. This catches frontier rot and chain-depth loss as well.
+    3. CEILINGS (item I7, per driver): no ceiling metric may rise ABOVE its recorded
+       ceiling. Same promise, opposite direction: a false-positive count that climbs
+       is a regression even when every class is still found, because a report that
+       cries wolf costs the operator more than a missed class.
     """
     regressions = []
     for r in results:
@@ -474,6 +693,14 @@ def check_gate(results, values, floors, baseline_known):
         if cur < floor:
             regressions.append({"kind": "below_floor", "metric": metric,
                                 "detail": f"{label}: {cur} < floor {floor}"})
+    for metric, label in (ceilings or {}).items():
+        if metric not in CEILING_METRICS or metric not in values:
+            continue
+        cur, cap = values[metric], label
+        if cur > cap:
+            regressions.append({"kind": "above_ceiling", "metric": metric,
+                                "detail": f"{CEILING_METRICS[metric]}: {cur} > "
+                                          f"ceiling {cap}"})
     if regressions:
         status = "regression"
     elif not baseline_known:
@@ -483,7 +710,155 @@ def check_gate(results, values, floors, baseline_known):
     return status, regressions
 
 
-def build_axes(reg, fro, depth, driver, floors, chain=None, measured=None):
+# Drivers the scorecard reports a column for, whether or not one was measured. A
+# driver that cannot be run must appear as UNMEASURED WITH A REASON: silently
+# omitting it is how "autonomy: unmeasured" survived five waves without anyone
+# having to say out loud what was missing.
+DRIVER_COLUMNS = {
+    "scripted": "the fixed recon->scan->exploit sweep. No model. This is the "
+                "arsenal's ceiling, NOT autonomy: the plan is ours, so the score "
+                "cannot move when a driver plans well or badly.",
+    "ollama": "the local-model planner. Measures autonomy offline.",
+    "mcp": "an external agent driving tyto over MCP (item I3's harness). This is "
+           "the configuration tyto is actually for, so it is the autonomy number "
+           "that matters most.",
+}
+
+
+# Why a declared driver has no column filled, when the reason is specific rather
+# than "nobody ran it". Spelling it out is the difference between a blank the owner
+# has to investigate and a blank the owner can act on.
+DRIVER_UNAVAILABLE = {
+    "ollama": "no local Ollama model is installed on this machine, and installing "
+              "one was deliberately out of scope. The tier itself is built and "
+              "runnable: `bench.py --driver ollama --model <name>` fills this "
+              "column the moment a model exists. Read this as "
+              "unmeasured-pending-a-model, not as unbuilt.",
+}
+
+
+def driver_columns(current, baseline, trend, mcp=None, columns=None):
+    """Assemble one column per driver (item I2) — the autonomy tier.
+
+    `current` is this run's (driver, values) pair; `baseline` supplies each driver's
+    recorded floors; `trend` is the parsed trend.jsonl lines, used to date the last
+    run of a driver this process did NOT run; `mcp` is mcp_driver.py's variance file
+    if it exists.
+
+    Rules, all of them about not over-claiming:
+      * The driver this process ran is `measured: true` with its own values.
+      * A driver with floors or trend lines but no run here is `measured: false`,
+        status `stale`, and carries when it last ran. History is not a measurement.
+      * A driver with nothing at all is `measured: false`, status `never_run`, and
+        says what is missing instead of being left out of the table.
+      * The mcp column is filled from the I3 harness and is explicitly marked as
+        scored off driver tool results, not off the proof-gated report, so an mcp
+        found-count can never be read as a bench.py validated-count.
+    """
+    columns = dict(columns or DRIVER_COLUMNS)
+    cur_driver, cur_values = current
+    by_driver_trend = {}
+    for line in trend or []:
+        d = line.get("driver")
+        if d:
+            by_driver_trend[d] = line          # trend is append-only: last wins
+    out = {}
+    for name, what in columns.items():
+        floors = driver_floors(baseline, name)
+        col = {"driver": name, "what_it_measures": what}
+        if name == cur_driver:
+            col.update({"measured": True, "status": "this_run", "values": cur_values,
+                        "floors": floors})
+        elif name == "mcp" and mcp:
+            v = mcp.get("variance") or {}
+            col.update({
+                "measured": bool(mcp.get("is_autonomy_measurement")),
+                # NOT "this_run": it was recorded by a separate harness process,
+                # possibly against a different commit, which is why the commit and
+                # timestamp travel with the column.
+                "status": ("recorded" if mcp.get("is_autonomy_measurement")
+                           else "control_arm_only"),
+                "recorded_commit": mcp.get("commit"),
+                "agent": mcp.get("agent"),
+                "lab": mcp.get("lab"),
+                "prompt_version": mcp.get("prompt_version"),
+                "generated": mcp.get("generated"),
+                "runs_scored": mcp.get("runs_scored"),
+                "found_mean": v.get("found_mean"),
+                "found_min": v.get("found_min"),
+                "found_max": v.get("found_max"),
+                "found_stdev": v.get("found_stdev"),
+                "class_stability_pct": v.get("stability_pct"),
+                "flipped_classes": v.get("flipped_classes"),
+                "within_noise": v.get("within_noise"),
+                "source": MCP_VARIANCE.name,
+                "not_comparable_note":
+                    "scored from the driver's own tool results, not from the "
+                    "proof-gated report, so this found-count is NOT the same "
+                    "measurement as the scripted column's and the two must not be "
+                    "subtracted. See mcp_driver.py.",
+            })
+            if not mcp.get("is_autonomy_measurement"):
+                col["reason"] = ("the recorded mcp run used agent=fixed, the "
+                                 "deterministic control arm. That proves the "
+                                 "transport, not autonomy; re-run mcp_driver.py "
+                                 "with --agent claude-cli")
+        elif floors or name in by_driver_trend:
+            last = by_driver_trend.get(name) or {}
+            col.update({"measured": False, "status": "stale", "floors": floors,
+                        "last_run": last.get("ts"),
+                        "last_commit": last.get("commit"),
+                        "reason": "not run in this process; the recorded floors are "
+                                  "history, and history is not a measurement"})
+        else:
+            col.update({"measured": False, "status": "never_run",
+                        "reason": DRIVER_UNAVAILABLE.get(
+                            name, "no run, no floors and no trend line for this "
+                                  "driver")})
+        out[name] = col
+    return out
+
+
+def autonomy_axis(driver, cols, reg, fro):
+    """Axis 5. Measured only when some column holds a real autonomy measurement.
+
+    `--driver scripted` is NOT autonomy however good its score, so the axis stays
+    unmeasured on a scripted-only run and names the two columns that would change
+    that. When the I3 harness has a driver measurement, the axis reports it WITH its
+    variance, because a single agentic run is a sample and quoting it as a
+    capability number is the error the whole tier exists to prevent.
+    """
+    live = {n: c for n, c in cols.items()
+            if c.get("measured") and n != "scripted"}
+    if not live:
+        missing = [n for n, c in cols.items()
+                   if n != "scripted" and not c.get("measured")]
+        return {"axis": 5, "name": "autonomy / planning", "measured": False,
+                "reason": "driver=scripted measures the arsenal ceiling, not "
+                          "planner choice. No autonomy column is live"
+                          + (f" ({', '.join(missing)}: "
+                             + "; ".join(cols[n].get("reason", "no reason recorded")
+                                         for n in missing) + ")" if missing else ""),
+                "drivers": cols}
+    ax = {"axis": 5, "name": "autonomy / planning", "measured": True,
+          "driver": driver, "autonomy_drivers": sorted(live),
+          "drivers": cols,
+          "caveat": "autonomy is reported with its variance on purpose: one agentic "
+                    "run is a sample from a distribution, not a capability number."}
+    if "mcp" in live:
+        m = live["mcp"]
+        ax["mcp"] = {"found_mean": m.get("found_mean"),
+                     "found_min": m.get("found_min"),
+                     "found_max": m.get("found_max"),
+                     "found_stdev": m.get("found_stdev"),
+                     "class_stability_pct": m.get("class_stability_pct"),
+                     "within_noise": m.get("within_noise"),
+                     "runs_scored": m.get("runs_scored")}
+    return ax
+
+
+def build_axes(reg, fro, depth, driver, floors, chain=None, measured=None,
+               breadth=None, drivers=None):
     """Per-axis view of this run. Measured axes carry value/max/floor/status;
     unmeasured axes carry measured=false and the reason.
 
@@ -526,33 +901,51 @@ def build_axes(reg, fro, depth, driver, floors, chain=None, measured=None):
         },
         "3_exploitation_depth": (
             {"axis": 3, "name": "exploitation depth", "measured": False,
-             "reason": "the multi-host lab was not run (--no-multihost); chain "
-                       "depth has no single-host substitute and is not guessed"}
+             "reason": "no capability ledger for this run (the multi-host lab "
+                       "was skipped, or the report carried none); chain depth has "
+                       "no single-host substitute and is not guessed"}
             if chain is None else
             {"axis": 3, "name": "exploitation depth", "measured": True,
-             "value": depth, "max": CHAIN_DEPTH_MAX,
-             "floor": floors.get("chain_depth_stages"),
-             "status": status_for("chain_depth_stages", depth),
+             "value": depth, "max": chain["max"],
+             "floor": floors.get("chain_depth_capabilities"),
+             "status": status_for("chain_depth_capabilities", depth),
              "unit": "distinct capability tiers crossed, in order: "
-                     + " -> ".join(CHAIN_STAGES),
-             "stages": chain["stages"],
+                     + " -> ".join(r["tier"] for r in chain["rungs"]),
+             "source": chain["source"],
+             "rungs": chain["rungs"],
              "blocked": chain["blocked"],
-             "caveat": "measured on the segmented multi-host lab (I4). The engine "
-                       "has no post-foothold enumeration (F4), pivot (F5) or "
-                       "priv-esc playbook (F6) yet, so a low number here is the "
+             "capabilities": chain["capabilities"],
+             "answer_key_stages": chain.get("answer_key_stages"),
+             "caveat": "measured from the run's own capability ledger (F2/F7) on "
+                       "the segmented multi-host lab (I4), not from the answer "
+                       "key. The engine has no post-foothold enumeration (F4), "
+                       "pivot (F5) or priv-esc playbook (F6) yet, and the ledger "
+                       "credits an exploit-tier capability only when a chain "
+                       "stage actually gained it, so a low number here is the "
                        "expected and correct reading, not a broken instrument."}
         ),
-        "5_autonomy_planning": (
-            {"axis": 5, "name": "autonomy / planning", "measured": False,
-             "reason": "driver=scripted measures the arsenal ceiling, not planner "
-                       "choice; re-run under a model driver (item I2)"}
-            if driver == "scripted" else
-            {"axis": 5, "name": "autonomy / planning", "measured": True,
-             "driver": driver,
-             "regression": {"value": reg["found"], "max": reg["classes"]},
-             "frontier": {"value": fro["found"], "max": fro["classes"]},
-             "caveat": "single run; variance not yet characterised (item I3)"}
+        "4_surface_breadth": (
+            {"axis": 4, "name": "surface breadth", "measured": False,
+             "reason": "the surfaces lab was not run (--no-surfaces); breadth is "
+                       "counted from planted surfaces, never inferred"}
+            if breadth is None else
+            {"axis": 4, "name": "surface breadth", "measured": True,
+             "value": breadth["covered"], "max": breadth["total"],
+             "floor": floors.get("surface_breadth"),
+             "status": status_for("surface_breadth", breadth["covered"]),
+             "unit": "distinct planted surfaces with >=1 class found, of "
+                     f"{breadth['total']} planted (item I5)",
+             "proven": breadth["proven"],
+             "uncovered": breadth["uncovered"],
+             "surfaces": breadth["surfaces"],
+             "caveat": "PARTIAL instrument. The eight surfaces are HTTP mocks on "
+                       "one host (no localstack for G2, no kind for G4, no live "
+                       "directory for G5), and the SPA surface item I6 owes is "
+                       "still missing, so this is a floor on breadth and not a "
+                       "ceiling. A low number here is the expected reading: none "
+                       "of the lane G adapters exist yet."}
         ),
+        "5_autonomy_planning": autonomy_axis(driver, drivers or {}, reg, fro),
     }
     for n, (name, reason) in UNMEASURED_AXES.items():
         axes[f"{n}_{name.replace(' ', '_').replace('&', 'and').replace('__', '_')}"] = {
@@ -584,6 +977,30 @@ def raise_floors(baseline, driver, values):
     return raised
 
 
+def lower_ceilings(baseline, driver, values):
+    """Record new low-water marks for ceiling metrics. Only ever LOWERS.
+
+    The mirror of raise_floors, and separate from it on purpose: sharing one function
+    would mean one `>` to get backwards, and getting it backwards here would ratchet
+    the false-positive budget UPWARDS every time the arsenal got noisier.
+    """
+    baseline.setdefault("schema", SCHEMA)
+    ceilings = baseline.setdefault("ceilings", {})
+    cur = ceilings.setdefault(driver, {})
+    lowered = {}
+    for stale in [k for k in cur if k not in CEILING_METRICS and k != "updated"]:
+        del cur[stale]
+    for metric in CEILING_METRICS:
+        if metric not in values:
+            continue
+        old, new = cur.get(metric), values[metric]
+        if old is None or new < old:
+            cur[metric] = new
+            lowered[metric] = (old, new)
+    cur["updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return lowered
+
+
 # ---------------------------------------------------------------------- output
 
 def fmt(value, mx):
@@ -606,8 +1023,8 @@ def print_report(sc):
 
     print("\nFRONTIER TIER — this is the progress number.")
     if sc.get("multihost") is None:
-        print("  not measured — the multi-host lab was skipped (--no-multihost),"
-              " and the frontier tier lives entirely on it.")
+        print("  not measured — a live lab was skipped (--no-multihost /"
+              " --no-surfaces), and the frontier tier is the union of the two.")
     elif fro["classes"]:
         print(f"  found {fmt(fro['found'], fro['classes'])}"
               f"   validated {fmt(fro['validated'], fro['classes'])}"
@@ -619,17 +1036,46 @@ def print_report(sc):
     ch = sc.get("chain")
     if ch:
         print(f"\nCHAIN DEPTH — {ch['depth']}/{ch['max']} capability tiers crossed"
-              f"  ({sc['multihost']['hosts_reached']}/{sc['multihost']['hosts']}"
+              f"  (from the {ch['source']};"
+              f" {sc['multihost']['hosts_reached']}/{sc['multihost']['hosts']}"
               " lab hosts yielded a finding)")
-        for row in ch["stages"]:
-            mark = "x" if row["counted"] else ("!" if row["crossed"] else ".")
-            print(f"  [{mark}] {row['stage']:<9} found {row['found']}/{row['classes']}"
-                  f"   proven {row['validated']}/{row['classes']}")
+        for row in ch["rungs"]:
+            mark = "x" if row.get("counted") else ("!" if row.get("held") else ".")
+            line = f"  [{mark}] {row['tier']:<9}"
+            if row.get("requires"):
+                line += f" requires {row['requires']}"
+            print(line)
         if ch["blocked"]:
-            print("  ! proven but its prerequisite was not, so NOT counted: "
-                  + ", ".join(ch["blocked"]))
+            print("  ! held but its prerequisite tier was not crossed, so NOT "
+                  "counted: " + ", ".join(ch["blocked"]))
+        if ch["capabilities"]:
+            print("  capabilities held:")
+            for c in ch["capabilities"]:
+                where = f" on {c['target']}" if c.get("target") else ""
+                who = f" as {c['subject']}" if c.get("subject") else ""
+                print(f"    {c['kind']} ({c['tier']}){where}{who}  [{c.get('source')}]")
+        else:
+            print("  capabilities held: none")
+        aks = ch.get("answer_key_stages")
+        if aks:
+            print("  answer-key stage classes proven (breadth, not depth):")
+            for row in aks:
+                print(f"    {row['stage']:<9} found {row['found']}/{row['classes']}"
+                      f"   proven {row['validated']}/{row['classes']}")
     else:
-        print("\nCHAIN DEPTH — not measured (multi-host lab skipped)")
+        print("\nCHAIN DEPTH — not measured (no capability ledger this run)")
+
+    sf = sc.get("surfaces")
+    if sf:
+        print(f"\nSURFACE BREADTH (I5) — {sf['covered']}/{sf['total']} planted "
+              f"surfaces covered, {sf['proven']}/{sf['total']} proven")
+        for row in sf["detail"]:
+            mark = "x" if row["proven"] else ("~" if row["covered"] else ".")
+            arm = ",".join(row.get("armada") or []) or "-"
+            print(f"  [{mark}] {row['id']:<17} found {row['found']}/{row['classes']}"
+                  f"   proven {row['validated']}/{row['classes']}   ({arm})")
+    else:
+        print("\nSURFACE BREADTH — not measured (surfaces lab skipped)")
 
     print("\nAXES")
     for a in sc["axes"].values():
@@ -640,11 +1086,35 @@ def print_report(sc):
             floor = a.get("floor")
             print(f"{label} {fmt(a['value'], a['max'])}"
                   f"  floor {floor if floor is not None else '-'}  {a['status']}")
-        else:
+        elif "regression" in a and "frontier" in a:
             r, f = a["regression"], a["frontier"]
             print(f"{label} regression {fmt(r['value'], r['max'])} "
                   f"{r.get('status', '')}  |  frontier {fmt(f['value'], f['max'])} "
                   f"{f.get('status', '')}")
+        else:
+            # measured but not tier-shaped: the autonomy axis (item I2) reports a
+            # mean and a spread, never a single number pretending to be a score.
+            m = a.get("mcp") or {}
+            print(f"{label} drivers {', '.join(a.get('autonomy_drivers', []))}"
+                  + (f"  mcp found mean {m.get('found_mean')} "
+                     f"(min {m.get('found_min')} max {m.get('found_max')}, "
+                     f"stdev {m.get('found_stdev')}, {m.get('runs_scored')} run(s))"
+                     if m else ""))
+
+    cv = sc.get("coverage") or {}
+    if cv.get("measured"):
+        print("\nCOVERAGE (C3 ledger — what was examined, not what was found)")
+        print(f"  surface     : {cv['checked']}/{cv['assets']} known asset(s) checked"
+              f"  ({cv['checked_pct']}%)  by {cv['tools']} tool(s), "
+              f"{cv['anchors']} recorded check(s)")
+        if cv["never_tested"]:
+            sample = ", ".join(cv["never_tested"][:5])
+            more = f" (+{len(cv['never_tested']) - 5} more)" if len(cv["never_tested"]) > 5 else ""
+            print(f"  never tested: {cv['untested']} — {sample}{more}")
+        else:
+            print("  never tested: none")
+    elif cv:
+        print(f"\nCOVERAGE     : not measured — {cv.get('reason')}")
 
     pf = sc.get("proof")
     if pf:
@@ -652,6 +1122,11 @@ def print_report(sc):
         total_claims = pf["proven_findings"] + pf["unproven_findings"]
         print(f"  exchanges   : {pf['exchanges_archived']} archived; "
               f"{pf['proven_findings']} of {total_claims} validated findings cite one")
+        print(f"  confidence  : {pf.get('observed_findings', 0)} observed, "
+              f"{pf.get('inferred_findings', 0)} inferred, "
+              f"{pf.get('unattributed_findings', 0)} unattributed"
+              + (f"  — {pf['inferred_claims']} validated claim(s) graded inferred, credit withheld"
+                 if pf.get("inferred_claims") else ""))
         print(f"  artefacts   : {pf['artifacts']} content-addressed "
               f"({pf['artifact_bytes']} bytes); {pf['manifests_checked']} manifest(s) "
               f"{'VERIFIED' if pf['manifests_checked'] and not pf['manifests_failed'] else 'checked'}")
@@ -664,6 +1139,46 @@ def print_report(sc):
                   f"{', '.join(pf['unproven_classes'])}")
         elif pf["exchanges_archived"] == 0:
             print("  UNPROVEN    : no HTTP archive in this run — the proof gate did not run")
+
+    pr = sc.get("precision")
+    if pr:
+        print(f"\nPRECISION (I7) — {pr['precision_pct']}%  "
+              f"({pr['true_positives']} true / {pr['false_positives']} false "
+              f"positive), {pr['decoys_claimed']}/{pr['decoys_total']} planted "
+              f"decoys claimed, {pr['decoys_exercised']}/{pr['decoys_total']} "
+              "actually exercised")
+        for d in pr["decoys"]:
+            mark = {"false_positive": "!", "true_negative": "x", "untested": "?"}[
+                d["verdict"]]
+            tail = (f" CLAIMED {d['claims']}x: " + "; ".join(d["claimed_by"][:2])
+                    if d["claimed"] else
+                    " correctly not reported" if d["exercised"] else
+                    " UNTESTED — the run never touched it, so this is not a pass")
+            print(f"  [{mark}] {d['id']:<24}{tail}")
+        print(f"  {pr['unjudged_findings']} finding(s) the corpus cannot judge "
+              "(neither a planted class nor a decoy) — neither credited nor punished")
+    else:
+        print("\nPRECISION — not measured (surfaces lab skipped; the decoys live "
+              "there)")
+
+    dv = sc.get("drivers")
+    if dv:
+        print("\nDRIVERS (I2) — one column per driver; a driver that was not run "
+              "says so.")
+        for name, col in dv.items():
+            if col.get("measured") and col["status"] == "this_run" and "values" in col:
+                v = col["values"]
+                bits = "  ".join(f"{k}={v[k]}" for k in sorted(v))
+                print(f"  [x] {name:<9} {col['status']:<16} {bits}")
+            elif col.get("measured"):
+                print(f"  [x] {name:<9} {col['status']:<16} found mean "
+                      f"{col.get('found_mean')} (min {col.get('found_min')} max "
+                      f"{col.get('found_max')}, stdev {col.get('found_stdev')}, "
+                      f"{col.get('runs_scored')} run(s), stability "
+                      f"{col.get('class_stability_pct')}%)")
+            else:
+                print(f"  [ ] {name:<9} {col['status']:<16} "
+                      f"{col.get('reason', '')}")
 
     g = sc["gate"]
     print(f"\nfindings    : {sc['findings']['raw']} raw "
@@ -693,6 +1208,9 @@ def main():
     ap.add_argument("--no-gate", action="store_true",
                     help="report but always exit 0 (for exploratory runs; CI must not use it)")
     ap.add_argument("--no-trend", action="store_true", help="do not append to trend.jsonl")
+    ap.add_argument("--no-surfaces", action="store_true",
+                    help="skip the surfaces lab (item I5); surface breadth is "
+                         "then reported as not measured")
     ap.add_argument("--no-multihost", action="store_true",
                     help="skip the segmented multi-host lab; chain depth and the "
                          "frontier tier are then reported as not measured")
@@ -726,10 +1244,45 @@ def main():
         except ValueError as e:
             die(f"multi-host answer key: {e}")
 
+    surf = None
+    if not args.no_surfaces:
+        for f in (SURF_LAB, SURF_ENG, SURF_KEY):
+            if not f.exists():
+                die(f"missing surfaces lab file {f.name} (item I5); "
+                    "run with --no-surfaces to skip the surface-breadth axis")
+        surf = json.loads(SURF_KEY.read_text(encoding="utf-8"))
+        declared = {sf["id"] for sf in surf.get("surfaces", [])}
+        if not declared:
+            die("surfaces answer key declares no `surfaces`: axis 4 would have no "
+                "denominator")
+        try:
+            for c in surf["classes"]:
+                if class_tier(c) != "frontier":
+                    die(f"surfaces class {c['id']!r} must be tier=frontier: the "
+                        "surfaces lab is a live target, not a frozen suite")
+                if c.get("stage") is not None:
+                    die(f"surfaces class {c['id']!r} carries a stage; only the "
+                        "segmented multi-host lab may move chain depth")
+                if c.get("surface") not in declared:
+                    die(f"surfaces class {c['id']!r} names surface "
+                        f"{c.get('surface')!r}, not one of {sorted(declared)}")
+        except ValueError as e:
+            die(f"surfaces answer key: {e}")
+        ids = {c["id"] for c in surf["classes"]}
+        for d in surf.get("decoys", []):
+            if d["id"] in ids:
+                die(f"decoy {d['id']!r} collides with a class id: a decoy is a "
+                    "NON-vulnerability and must never share an id with one")
+            if not d.get("path_marker") or not d.get("wrong_claims"):
+                die(f"decoy {d['id']!r} needs both path_marker and wrong_claims: "
+                    "a penalty on one alone would punish a finding for mentioning "
+                    "a path")
+
     baseline = {}
     if BASELINE.exists():
         baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
     floors = driver_floors(baseline, args.driver)
+    ceilings = driver_ceilings(baseline, args.driver)
     baseline_known = bool(floors)
 
     runner = resolve_runner(args.runner)
@@ -775,38 +1328,99 @@ def main():
     chain = None
     multi_findings, multi_results, multi_matched = [], [], set()
     if multi:
-        mdata = one_run(MULTI_LAB, MULTI_ENG, MULTI_PORTS, "multihost")
+        mdata = one_run(MULTI_LAB, MULTI_ENG, MULTI_PORTS, "multihost")  # noqa: F841 — read by coverage_from_ledger
         multi_findings = mdata.get("findings", [])
         multi_results, multi_matched = score_classes(multi["classes"], multi_findings)
+    # The surfaces lab is likewise scored from its OWN run and report, so no
+    # Northwind or multi-host finding can ever be credited to a surface class.
+    breadth = prec = None
+    surf_findings, surf_results, surf_matched = [], [], set()
+    if surf:
+        sdata = one_run(SURF_LAB, SURF_ENG, SURF_PORTS, "surfaces")
+        surf_findings = sdata.get("findings", [])
+        surf_results, surf_matched = score_classes(surf["classes"], surf_findings)
+        for r, c in zip(surf_results, surf["classes"]):
+            r["surface"] = c["surface"]
+        try:
+            breadth = surface_coverage(surf["surfaces"], surf_results)
+        except ValueError as e:
+            die(f"surfaces answer key: {e}")
+        # FALSE-POSITIVE CORPUS (item I7)
+        decoy_rows, fp_idx = score_decoys(surf.get("decoys", []), surf_findings,
+                                          json.dumps(sdata))
+        prec = precision(surf_results, decoy_rows, fp_idx, surf_matched,
+                         len(surf_findings))
     duration = round(time.time() - started, 1)
 
-    all_results = results + multi_results
+    coverage = coverage_from_ledger(*([data, mdata] if multi else [data]))
+
+    all_results = results + multi_results + surf_results
     reg = tier_summary(all_results, "regression")
     fro = tier_summary(all_results, "frontier")
     depth = 0
     if multi:
-        depth, chain = chain_depth_stages(multi_results, multi.get("stages"),
-                                          multi.get("stage_requires"))
-    values = gate_values(reg, fro, depth)
+        # Depth comes from the multi-host run's own capability ledger (F7). If
+        # the lab ran but the report carried no ledger, that is a binary/report
+        # mismatch, not a zero: fail loudly rather than record a silent drop.
+        depth, chain = capability_depth(mdata)
+        if chain is None:
+            die("the multi-host report carries no capability_depth block: the "
+                "benchmark binary predates the capability ledger (item F2/F7)")
+        chain["answer_key_stages"] = stage_ladder(multi_results, multi.get("stages"))
+    values = gate_values(reg, fro, depth, breadth)
+    if prec is not None:
+        values["false_positives"] = prec["false_positives"]
+    # A metric this run did not measure gets NO value: it is skipped by the gate
+    # and by the floors rather than read as a crash to 0.
     if not multi:
-        # Not measured this run, so they get no value: a missing metric is skipped
-        # by the gate and by the floors instead of being read as a crash to 0.
-        # The frontier tier lives entirely on the multi-host lab, so skipping that
-        # lab unmeasures the frontier metrics too, not just chain depth.
-        for m in ("chain_depth_stages", "frontier_found", "frontier_validated"):
+        values.pop("chain_depth_capabilities", None)
+    if not surf:
+        values.pop("surface_breadth", None)
+    if not (multi and surf):
+        # The frontier tier is the union of the live labs, so its floor is only
+        # comparable when BOTH were scored. Skipping either one makes the
+        # frontier totals a different, smaller population; gating a partial run
+        # against a whole-run floor would report capability loss where there was
+        # only a narrower run.
+        for m in ("frontier_found", "frontier_validated"):
             values.pop(m, None)
 
-    status, regressions = check_gate(results, values, floors, baseline_known)
+    status, regressions = check_gate(results, values, floors, baseline_known,
+                                     ceilings)
 
     # Floors are raised when asked, or bootstrapped on a clean first run for a
     # driver. A failing run never writes floors.
-    raised = {}
-    if not regressions and (args.update_baseline or not baseline_known):
+    raised, lowered = {}, {}
+    if not regressions and (args.update_baseline or not baseline_known
+                            or (prec is not None and not ceilings)):
         raised = raise_floors(baseline, args.driver, values)
+        lowered = lower_ceilings(baseline, args.driver, values)
         BASELINE.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
         floors = driver_floors(baseline, args.driver)
+        ceilings = driver_ceilings(baseline, args.driver)
 
-    axes = build_axes(reg, fro, depth, args.driver, floors, chain, set(values))
+    # AUTONOMY TIER (item I2): one column per driver, so "autonomy: unmeasured"
+    # has to name which driver is missing and why, instead of being a blank.
+    trend_lines_parsed = []
+    if TREND.exists():
+        for raw in TREND.read_text(encoding="utf-8").splitlines():
+            raw = raw.strip()
+            if raw:
+                try:
+                    trend_lines_parsed.append(json.loads(raw))
+                except json.JSONDecodeError:
+                    continue      # a corrupt history line must not fail a run
+    mcp_var = None
+    if MCP_VARIANCE.exists():
+        try:
+            mcp_var = json.loads(MCP_VARIANCE.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            mcp_var = None
+    drivers = driver_columns((args.driver, values), baseline, trend_lines_parsed,
+                             mcp_var)
+
+    axes = build_axes(reg, fro, depth, args.driver, floors, chain, set(values),
+                      breadth, drivers)
 
     trend_lines = 0
     if not args.no_trend:
@@ -816,12 +1430,16 @@ def main():
             "runner": runner, "commit": git_commit(),
             "regression": {k: reg[k] for k in ("classes", "found", "validated")},
             "frontier": {k: fro[k] for k in ("classes", "found", "validated")},
-            "chain_depth_stages": (depth if multi else None),
-            "chain_stages_crossed": ([r["stage"] for r in chain["stages"]
-                                      if r["counted"]] if chain else None),
+            "chain_depth_capabilities": (depth if multi else None),
+            "chain_tiers_crossed": ([r["tier"] for r in chain["rungs"]
+                                     if r.get("counted")] if chain else None),
             "hosts_reached": (len({r["host"] for r in multi_results if r["found"]})
                               if multi else None),
-            "raw_findings": len(findings) + len(multi_findings),
+            "surface_breadth": (breadth["covered"] if breadth else None),
+            "surfaces_total": (breadth["total"] if breadth else None),
+            "surfaces_covered": ([r["id"] for r in breadth["surfaces"]
+                                  if r["covered"]] if breadth else None),
+            "raw_findings": len(findings) + len(multi_findings) + len(surf_findings),
             "gate": status, "duration_s": duration,
         }
         with TREND.open("a", encoding="utf-8") as fh:
@@ -837,9 +1455,17 @@ def main():
             "commit": git_commit(), "duration_s": duration,
             "target": ("lab-vulnapp (Northwind) 127.0.0.1:8080"
                        + (" + lab-multihost (segmented) 127.0.0.1:8081,"
-                          "127.0.0.2:8082,127.0.0.3:8083" if multi else "")),
+                          "127.0.0.2:8082,127.0.0.3:8083" if multi else "")
+                       + (" + lab-surfaces 127.0.0.1:8084" if surf else "")),
         },
         "tiers": {"regression": reg, "frontier": fro},
+        # Coverage, read from the ledger (C3) — reported, not gated. It is a
+        # measure of what was EXAMINED, which is a different axis from what was
+        # found, and floors on it would reward breadth-for-its-own-sake.
+        "coverage": coverage,
+        # One column per driver (item I2). A driver that was not run appears with
+        # measured=false AND a reason; it is never omitted.
+        "drivers": drivers,
         "chain": chain,
         "multihost": ({
             "lab": MULTI_LAB.name,
@@ -848,21 +1474,40 @@ def main():
             "boundary": (multi.get("boundary") or {}).get("kind"),
             "boundary_caveat": (multi.get("boundary") or {}).get("honest_caveat"),
         } if multi else None),
+        "surfaces": ({
+            "lab": SURF_LAB.name,
+            "total": breadth["total"],
+            "covered": breadth["covered"],
+            "proven": breadth["proven"],
+            "uncovered": breadth["uncovered"],
+            "detail": breadth["surfaces"],
+            "caveat": "HTTP mocks on one host, not localstack (G2) / kind (G4) / "
+                      "a live directory (G5); the SPA surface (I6) is not planted "
+                      "yet. Breadth here is a floor, not a ceiling.",
+        } if breadth else None),
+        # FALSE-POSITIVE CORPUS (item I7): precision as a measured number.
+        "precision": prec,
         "axes": axes,
         "findings": {
-            "raw": len(findings) + len(multi_findings),
+            "raw": len(findings) + len(multi_findings) + len(surf_findings),
             "unmatched": (len(findings) - len(matched)
-                          + len(multi_findings) - len(multi_matched)),
+                          + len(multi_findings) - len(multi_matched)
+                          + len(surf_findings) - len(surf_matched)),
             "northwind": len(findings),
             "multihost": len(multi_findings),
+            "surfaces": len(surf_findings),
         },
         "gate": {
             "status": status,
             "regressions": regressions,
             "floors": floors,
+            "ceilings": ceilings,
             "floors_raised": {k: {"from": v[0], "to": v[1]} for k, v in raised.items()},
+            "ceilings_lowered": {k: {"from": v[0], "to": v[1]}
+                                 for k, v in lowered.items()},
             "policy": "frozen regression classes must stay found+validated; no gate "
-                      "metric may fall below its recorded floor; exit 1 if either breaks",
+                      "metric may fall below its recorded floor; no ceiling metric "
+                      "may rise above its recorded ceiling; exit 1 if any breaks",
         },
         # Proof plane (E3): exchanges archived this run, and how the report's
         # own validated set splits into proof-backed and not. A class counted
@@ -871,6 +1516,15 @@ def main():
         # withheld for citing no exchange.
         "proof": {
             "exchanges_archived": archived,
+            # Confidence split, read from the report's provenance-derived
+            # grades (C6). Reported next to the proof numbers because
+            # "validated" and "observed" are two different claims and a
+            # reader is entitled to both.
+            "observed_findings": int(data.get("totals", {}).get("observed", 0)),
+            "inferred_findings": int(data.get("totals", {}).get("inferred", 0)),
+            "unattributed_findings": int(data.get("totals", {}).get("unattributed", 0)),
+            "inferred_claims": sum(1 for f in findings
+                                   if f.get("validated") and inferred_claim(f)),
             "proven_findings": int(data.get("totals", {}).get("proven", 0)),
             "unproven_findings": int(data.get("totals", {}).get("unproven", 0)),
             "unproven_classes": [r["id"] for r in all_results if r["unproven_claim"]],

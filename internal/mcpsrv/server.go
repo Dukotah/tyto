@@ -37,7 +37,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dukotah/tyto/internal/approval"
 	"github.com/dukotah/tyto/internal/audit"
+	"github.com/dukotah/tyto/internal/chain"
 	"github.com/dukotah/tyto/internal/engagement"
 	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
@@ -62,6 +64,11 @@ type Options struct {
 	EngagementPath string // required
 	Exec           string // "" = host (auto-detect Kali WSL on Windows), "wsl:<distro>"
 	AuditPath      string // "" = <engagement-id>.mcp.audit.jsonl
+	// ApprovalPath is the durable approval queue + operator question channel
+	// (items D1/A6/A9). "" = <engagement-id>.approvals.json. Persisting it is
+	// what lets the owner clear a gate out-of-band, from another process, while
+	// this driver is dead — and what stops the same question being asked twice.
+	ApprovalPath string
 
 	Registry   *tool.Registry
 	Classifier guard.RiskClassifier
@@ -149,7 +156,16 @@ func Run(ctx context.Context, o Options) error {
 		return fmt.Errorf("write audit head: %w", err)
 	}
 
-	srv := NewWithCeiling(eng, reg, g, alog, o.ResultByteCeiling)
+	qp := strings.TrimSpace(o.ApprovalPath)
+	if qp == "" {
+		qp = eng.ID + ".approvals.json"
+	}
+	queue, err := approval.Open(qp)
+	if err != nil {
+		return err
+	}
+
+	srv := NewWithCeiling(eng, reg, g, alog, o.ResultByteCeiling).WithApprovals(queue)
 
 	// HTTP archive. The engine installs one per run; an agent-driven session
 	// needs the same thing for the same reason, or every finding it reports is
@@ -176,6 +192,11 @@ func Run(ctx context.Context, o Options) error {
 		fmt.Fprintln(stderr, "tool execution backend: host")
 	}
 	fmt.Fprintf(stderr, "audit: %s — %d tools armed. Waiting for MCP client on stdio.\n", ap, len(reg.Names()))
+	if p := queue.Pending(); len(p) > 0 {
+		fmt.Fprintf(stderr, "approval queue: %s — %d request(s) already waiting on you (tyto approvals list)\n", qp, len(p))
+	} else {
+		fmt.Fprintf(stderr, "approval queue: %s\n", qp)
+	}
 	fmt.Fprintf(stderr, "result budget: %d bytes/call (full output in the audit log + tyto_result)\n", srv.ceilingBytes)
 	if archived {
 		fmt.Fprintln(stderr, "evidence: HTTP archive recording — findings cite the exchange that proves them")
@@ -195,11 +216,18 @@ type Server struct {
 	state    *state.State
 	audit    *audit.Log
 	sessions map[string]string // host -> cookie, replayed to later actions
+	chains   []*chain.Chain    // exploitation chains recorded this session (F1)
 	actionNo atomic.Int64
 	// results holds the last N full adapter results for tyto_result drill-down,
 	// so the per-call summary can stay inside ceilingBytes without losing data.
 	results      *resultStore
 	ceilingBytes int
+	// approvals is the durable approval queue and operator question channel. It
+	// holds the ANSWERS to gates the guard already imposed; it never decides
+	// whether a gate applies. Never nil — NewWithCeiling installs an in-memory
+	// queue, which WithApprovals replaces with the persisted one.
+	approvals *approval.Queue
+
 	// evidence is the HTTP archive this session records into, or nil. It is what
 	// makes an agent-driven report provable: without it every finding the agent
 	// claims is validated would be reported with nothing behind it, and the
@@ -233,11 +261,44 @@ func NewWithCeiling(eng *engagement.Engagement, reg *tool.Registry, g *guard.Gua
 		sessions:     make(map[string]string),
 		results:      newResultStore(resultStoreCap),
 		ceilingBytes: resolveCeiling(ceiling),
+		approvals:    approval.NewMemory(),
 	}
 }
 
+// WithApprovals attaches the durable approval queue (D1) and returns the server.
+// Without it, approvals live only in this process — the pre-D1 behaviour.
+func (s *Server) WithApprovals(q *approval.Queue) *Server {
+	if q != nil {
+		s.approvals = q
+	}
+	return s
+}
+
+// Approvals exposes the queue (tests, and the console read path).
+func (s *Server) Approvals() *approval.Queue { return s.approvals }
+
 // State exposes the shared knowledge store (assets/findings/credentials).
 func (s *Server) State() *state.State { return s.state }
+
+// Chains are the exploitation chains recorded in this session (F1). They are
+// surfaced by tyto_state and attached to the rendered report.
+func (s *Server) Chains() []*chain.Chain { return s.chains }
+
+// RecordChain appends a finished chain to the session.
+func (s *Server) RecordChain(c *chain.Chain) { s.chains = append(s.chains, c) }
+
+// Ledger is the run's capability ledger (F2): the typed facts the state store
+// already holds, plus every capability a recorded chain stage actually gained.
+// It is recomputed on each call so it can never drift from the state it reads.
+func (s *Server) Ledger() *chain.Ledger {
+	l := chain.LedgerFromState(s.state)
+	for _, c := range s.chains {
+		for _, cp := range c.LedgerCaps {
+			l.Grant(cp)
+		}
+	}
+	return l
+}
 
 // ---- JSON-RPC plumbing ----------------------------------------------------
 
@@ -298,13 +359,25 @@ func (s *Server) handle(ctx context.Context, line []byte, w *bufio.Writer) {
 	case "initialize":
 		s.reply(w, req.ID, map[string]any{
 			"protocolVersion": ProtocolVersion,
-			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "tyto", "version": version.Version},
+			"capabilities": map[string]any{
+				"tools": map[string]any{},
+				// Resources are the methodology: the PTES phases and the
+				// per-class playbooks (item A10). Reference material the driver
+				// READS, as against the tools it calls.
+				"resources": map[string]any{},
+			},
+			"serverInfo": map[string]any{"name": "tyto", "version": version.Version},
 		})
 	case "notifications/initialized", "notifications/cancelled":
 		// notifications: no response
 	case "ping":
 		s.reply(w, req.ID, map[string]any{})
+	case "resources/list":
+		s.reply(w, req.ID, map[string]any{"resources": ResourceManifest()})
+	case "resources/templates/list":
+		s.reply(w, req.ID, map[string]any{"resourceTemplates": []map[string]any{}})
+	case "resources/read":
+		s.handleResourceRead(req, w)
 	case "tools/list":
 		s.reply(w, req.ID, map[string]any{"tools": ToolManifest()})
 	case "tools/call":
@@ -354,11 +427,20 @@ func (s *Server) Handlers() map[string]ToolHandler {
 		"tyto_scope": func(context.Context, map[string]any) (string, bool) {
 			return s.scopeText(), false
 		},
-		"tyto_list_tools": func(context.Context, map[string]any) (string, bool) {
-			return s.listToolsText(), false
+		"tyto_list_tools": func(_ context.Context, args map[string]any) (string, bool) {
+			return s.listToolsText(argStr(args, "category")), false
+		},
+		"tyto_find_tools": func(_ context.Context, args map[string]any) (string, bool) {
+			return s.findToolsText(argStr(args, "intent"), argInt(args, "limit"))
+		},
+		"tyto_state": func(_ context.Context, args map[string]any) (string, bool) {
+			return s.stateText(argStr(args, "scope"))
 		},
 		"tyto_findings": func(context.Context, map[string]any) (string, bool) {
 			return s.findingsText(), false
+		},
+		"tyto_capabilities": func(context.Context, map[string]any) (string, bool) {
+			return s.capabilityText(), false
 		},
 		"tyto_report": func(_ context.Context, args map[string]any) (string, bool) {
 			return s.renderReport(argStr(args, "format"))
@@ -366,6 +448,20 @@ func (s *Server) Handlers() map[string]ToolHandler {
 		"tyto_execute": func(ctx context.Context, args map[string]any) (string, bool) {
 			return s.execAction(ctx, argStr(args, "tool"), argStr(args, "target"),
 				argParams(args, "params"), argStr(args, "rationale"), argBool(args, "approve"))
+		},
+		"tyto_ask_operator": func(_ context.Context, args map[string]any) (string, bool) {
+			return s.askOperatorText(argStr(args, "id"), argStr(args, "kind"),
+				argStr(args, "question"), argStr(args, "context"))
+		},
+		"tyto_pending": func(context.Context, map[string]any) (string, bool) {
+			return s.pendingText()
+		},
+		"tyto_approve": func(_ context.Context, args map[string]any) (string, bool) {
+			approve := true
+			if _, ok := args["approve"]; ok {
+				approve = argBool(args, "approve")
+			}
+			return s.approveText(argStr(args, "id"), argStr(args, "by"), argStr(args, "note"), approve)
 		},
 		"tyto_result": func(_ context.Context, args map[string]any) (string, bool) {
 			return s.resultDrillDown(argStr(args, "id"), argStr(args, "path"))
@@ -385,6 +481,27 @@ func (s *Server) Call(ctx context.Context, name string, args map[string]any) (st
 		return "unknown tool: " + name, true
 	}
 	return h(ctx, args)
+}
+
+// handleResourceRead serves one resources/read. An unknown URI is a JSON-RPC
+// error (-32602, invalid params), not an empty document, so a driver that
+// mistyped a URI learns that rather than reading nothing.
+func (s *Server) handleResourceRead(req rpcRequest, w *bufio.Writer) {
+	var p struct {
+		URI string `json:"uri"`
+	}
+	if err := json.Unmarshal(req.Params, &p); err != nil {
+		s.write(w, &rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32602, Message: "invalid resources/read params: " + err.Error()}})
+		return
+	}
+	body, err := ReadResource(p.URI)
+	if err != nil {
+		s.write(w, &rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32602, Message: err.Error()}})
+		return
+	}
+	s.reply(w, req.ID, map[string]any{"contents": []map[string]any{
+		{"uri": p.URI, "mimeType": "text/markdown", "text": body},
+	}})
 }
 
 func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, w *bufio.Writer) {
@@ -408,11 +525,18 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, w *bufio.Wr
 // what makes a range submission comparable: the scorer never has to know which
 // brain was in the seat. Facts only; this is the recorded state, not narrative.
 func (s *Server) renderReport(format string) (string, bool) {
+	// Build once and attach this session's chains before rendering, so BOTH
+	// formats carry the capability ledger. The JSON form is what the range
+	// scorer reads chain depth from — rendering it without AttachChains would
+	// report depth 0 on a run that actually crossed stages.
+	r := report.BuildWithEvidence(s.eng, s.state, s.evidence)
+	r.AttachChains(s.chains)
+
 	switch strings.ToLower(strings.TrimSpace(format)) {
 	case "", "md", "markdown":
-		return report.RenderWithEvidence(s.eng, s.state, s.evidence), false
+		return report.RenderReport(r), false
 	case "json":
-		b, err := report.RenderJSONWithEvidence(s.eng, s.state, s.evidence)
+		b, err := json.MarshalIndent(r, "", "  ")
 		if err != nil {
 			return "report: cannot render json: " + err.Error(), true
 		}

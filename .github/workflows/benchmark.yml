@@ -1,0 +1,140 @@
+# Capability benchmark in CI — armada item I9.
+#
+# Two tiers, two cadences, for the reason scorecard v2 (item I1) split them in the
+# first place:
+#
+#   * REGRESSION TIER — every pull request, to any branch, and every push to main.
+#     The Northwind suite is FROZEN at 15/15: bench.py exits 1 if any frozen class
+#     stops being found or stops being validated. Holding is the requirement, never
+#     progress, so this is a gate and not a report. It is deliberately the fast tier
+#     (one lab, seconds) so it can run on every PR without anyone wanting to skip it.
+#
+#   * FRONTIER TIER — nightly, and on demand. The segmented multi-host lab (I4), the
+#     surfaces lab (I5) and the false-positive corpus (I7) all run, so chain depth,
+#     surface breadth and precision are tracked over time. These are progress
+#     numbers: they are ALLOWED to be low, so failing a PR on them would punish
+#     honesty. The nightly job still fails on a drop below a recorded floor or above
+#     a recorded ceiling, because a gain that rots silently is worse than no gain.
+#
+# OWNER ACTION, which CI cannot do for itself: for "a PR that drops a regression
+# class cannot be merged" to be literally true, `benchmark / regression-tier` has to
+# be a REQUIRED status check in the branch-protection rules. Until it is, this
+# workflow reports a red X that a human can still click past. The job name is kept
+# stable for exactly that reason.
+name: benchmark
+
+on:
+  pull_request:
+    branches: ["**"]        # every PR, including lane branches, not just main
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 9 * * *"    # nightly frontier tier, 09:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression-tier:
+    # The merge gate. Skipped on the nightly cron: the frontier job below runs the
+    # regression tier as part of its full sweep, so running it twice proves nothing.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instrument tests (the benchmark's own unit tests)
+        # The scorer is gated before it is trusted: a broken matcher could report
+        # 15/15 against a lab that answers nothing.
+        run: python3 -m unittest discover -s proving-ground -p 'test_*.py' -v
+
+      - name: Prove the gate still bites
+        # The point of item I9 is that a dropped regression class cannot be merged.
+        # That claim is only worth as much as the mechanism behind it, so CI asserts
+        # the mechanism directly instead of assuming it: a lost frozen class, and a
+        # metric below its floor, must each produce a regression verdict.
+        run: |
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, "proving-ground")
+          import bench
+          lost = [{"id": "x", "tier": "regression", "found": False,
+                   "validated": False}]
+          status, regs = bench.check_gate(lost, {}, {}, True)
+          assert status == "regression" and regs[0]["kind"] == "frozen_class_lost", regs
+          unval = [{"id": "x", "tier": "regression", "found": True,
+                    "validated": False}]
+          status, regs = bench.check_gate(unval, {}, {}, True)
+          assert regs[0]["kind"] == "frozen_class_unvalidated", regs
+          status, regs = bench.check_gate([], {"regression_found": 14},
+                                          {"regression_found": 15}, True)
+          assert regs[0]["kind"] == "below_floor", regs
+          status, regs = bench.check_gate([], {"false_positives": 3}, {}, True,
+                                          {"false_positives": 0})
+          assert regs[0]["kind"] == "above_ceiling", regs
+          print("gate bites: frozen-class loss, unvalidated class, floor and "
+                "ceiling all produce a regression verdict")
+          PY
+
+      - name: Regression tier (frozen Northwind suite, must stay 15/15)
+        # --no-trend: CI cannot commit, so appending history here would only produce
+        # a dirty tree. --no-multihost / --no-surfaces keep this tier fast; their
+        # metrics are then reported as "not measured", never as a crash to 0.
+        run: |
+          python3 proving-ground/bench.py --runner native --no-trend \
+            --no-multihost --no-surfaces
+
+      - name: Scorecard
+        if: always()
+        run: cat proving-ground/scorecard.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scorecard-regression
+          path: proving-ground/scorecard.json
+          if-no-files-found: warn
+
+  frontier-tier:
+    # Nightly and on demand only. Progress numbers are allowed to be low; failing a
+    # PR on them would punish an honest measurement.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instrument tests
+        run: python3 -m unittest discover -s proving-ground -p 'test_*.py'
+
+      - name: Full sweep (regression + multi-host chain depth + surfaces + precision)
+        run: python3 proving-ground/bench.py --runner native --no-trend
+
+      - name: Scorecard
+        if: always()
+        run: cat proving-ground/scorecard.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scorecard-frontier
+          path: |
+            proving-ground/scorecard.json
+            proving-ground/mcp-variance.json
+          if-no-files-found: warn

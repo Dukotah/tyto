@@ -21,6 +21,18 @@ package migrate
 // express. It is additive — new columns and one new table — so it applies to a
 // populated database as cleanly as to an empty one.
 //
+// Version 3 is the coverage ledger (item C3): the tool that performed a check,
+// recorded next to the asset it checked. Additive, one new column.
+//
+// Version 4 is finding identity (item C5): the cross-run fingerprint, the
+// parameter it is about, and the last-seen / occurrence counters a re-run
+// updates instead of duplicating. Additive, four columns plus one index.
+//
+// Version 5 is fact provenance on findings (item C6): the origin action, tool,
+// target and time behind each finding. Confidence is DERIVED from these and is
+// deliberately not a column — a stored grade could disagree with the
+// provenance it came from. Additive, five columns.
+//
 // Adding a migration: append a new version. Never edit an applied one; the
 // migrator checksums history and refuses a body that changed under it.
 
@@ -104,6 +116,41 @@ func EngagementSchema() []Migration {
 					prov_derived  BOOL,
 					PRIMARY KEY (engagement_id, from_key, kind, to_key)
 				)`,
+			},
+		},
+		{
+			Version: 3,
+			Name:    "coverage ledger tool attribution",
+			Statements: []string{
+				`ALTER TABLE coverage ADD COLUMN tool TEXT`,
+			},
+		},
+		{
+			Version: 4,
+			Name:    "finding identity and last-seen",
+			Statements: []string{
+				`ALTER TABLE findings ADD COLUMN fingerprint TEXT`,
+				`ALTER TABLE findings ADD COLUMN param TEXT`,
+				`ALTER TABLE findings ADD COLUMN last_seen TIMESTAMP`,
+				`ALTER TABLE findings ADD COLUMN occurrences INTEGER`,
+				// Not UNIQUE: rows written before this migration have a NULL
+				// fingerprint, and a unique index would be a landmine the first
+				// time two legacy rows were re-saved. The store upserts by
+				// fingerprint explicitly; the index is here to make that lookup
+				// cheap, not to enforce it.
+				`CREATE INDEX IF NOT EXISTS findings_fingerprint
+				   ON findings (engagement_id, fingerprint)`,
+			},
+		},
+		{
+			Version: 5,
+			Name:    "finding provenance",
+			Statements: []string{
+				`ALTER TABLE findings ADD COLUMN prov_action TEXT`,
+				`ALTER TABLE findings ADD COLUMN prov_tool TEXT`,
+				`ALTER TABLE findings ADD COLUMN prov_target TEXT`,
+				`ALTER TABLE findings ADD COLUMN prov_at TIMESTAMP`,
+				`ALTER TABLE findings ADD COLUMN prov_derived BOOL`,
 			},
 		},
 	}

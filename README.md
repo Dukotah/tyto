@@ -94,6 +94,10 @@ Offline, air-gapped, no frontier model involved. Ollama picks a size from your R
 git clone https://github.com/Dukotah/tyto && cd tyto
 make build
 
+# check your environment first: what's ready, what's optional, and the exact fix
+# for each gap. Read-only — installs nothing, touches no target.
+./bin/tyto doctor
+
 # the planner proposes, the guard rules, nothing executes. No model needed.
 ./bin/tyto run --engagement configs/engagement.example.yaml --dry-run
 

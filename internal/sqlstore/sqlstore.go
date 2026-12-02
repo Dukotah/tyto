@@ -151,14 +151,80 @@ func (s *Store) SaveState(engagementID string, st *state.State, completedActions
 		}
 	}
 
-	// findings has no unique key (one logical issue can be re-raised with
-	// different evidence), so insert-if-absent is an explicit check rather than
-	// ON CONFLICT. Two statements, both portable.
+	// findings are keyed by their C5 fingerprint, not by a row id: the same
+	// logical issue seen again must UPDATE (last_seen, occurrences, and any
+	// detail the later sighting adds) rather than append a second copy. The
+	// table has no unique constraint — a row written before migration 4 has a
+	// NULL fingerprint — so this is an explicit update-then-insert rather than
+	// ON CONFLICT. Both statements are portable.
 	for _, f := range st.Findings() {
+		fp := f.Fingerprint
+		if fp == "" {
+			fp = f.ComputeFingerprint()
+		}
+		// Read what is stored before overwriting it: a second RUN starts from a
+		// fresh state and knows nothing of the first sighting, so writing its
+		// values straight over the row would move found_at forward (losing the
+		// date the issue was FIRST seen, which is the one a client cares about)
+		// and reset the occurrence count. The row keeps the earliest found_at,
+		// the latest last_seen, and the highest occurrence count any run knew.
+		//
+		// Occurrences therefore accumulates ACROSS runs only when the state is
+		// carried forward (--resume replays the stored count, and AddFinding
+		// adds to it). A fresh run still bumps last_seen. Taking the max rather
+		// than adding is what keeps repeated SaveState calls within one run
+		// idempotent, which the engine relies on.
+		var (
+			storedFound sql.NullTime
+			storedOcc   sql.NullInt64
+		)
+		known := true
+		switch err := tx.QueryRow(s.q(
+			`SELECT found_at, occurrences FROM findings WHERE engagement_id=? AND fingerprint=?`),
+			engagementID, fp).Scan(&storedFound, &storedOcc); err {
+		case nil:
+		case sql.ErrNoRows:
+			known = false
+		default:
+			return fmt.Errorf("read finding %s: %w", fp, err)
+		}
+		if known {
+			foundAt := f.FoundAt
+			if storedFound.Valid && !storedFound.Time.IsZero() && storedFound.Time.Before(foundAt) {
+				foundAt = storedFound.Time
+			}
+			occ := f.Occurrences
+			if n := int(storedOcc.Int64); n > occ {
+				occ = n
+			}
+			if _, err := tx.Exec(s.q(
+				`UPDATE findings SET
+				   last_seen=?, occurrences=?, severity=?, validated=?, title=?,
+				   target=?, description=?, evidence=?, tool=?, cvss=?, param=?, found_at=?,
+				   prov_action=?, prov_tool=?, prov_target=?, prov_at=?, prov_derived=?
+				 WHERE engagement_id=? AND fingerprint=?`),
+				f.LastSeen, occ, int(f.Severity), f.Validated, f.Title,
+				f.Target, f.Description, f.Evidence, f.Tool, f.CVSS, f.Param, foundAt,
+				f.Prov.Action, f.Prov.Tool, f.Prov.Target, provAt(f.Prov.At), f.Prov.Derived,
+				engagementID, fp,
+			); err != nil {
+				return fmt.Errorf("update finding %s: %w", fp, err)
+			}
+			continue
+		}
+		// No fingerprinted row. A row may still exist from before migration 4,
+		// keyed only by its id; adopt it in place instead of duplicating it.
 		var exists int
-		err := tx.QueryRow(s.q(
+		err = tx.QueryRow(s.q(
 			`SELECT 1 FROM findings WHERE engagement_id=? AND id=?`), engagementID, f.ID).Scan(&exists)
 		if err == nil {
+			if _, err := tx.Exec(s.q(
+				`UPDATE findings SET fingerprint=?, param=?, last_seen=?, occurrences=?
+				 WHERE engagement_id=? AND id=?`),
+				fp, f.Param, f.LastSeen, f.Occurrences, engagementID, f.ID,
+			); err != nil {
+				return fmt.Errorf("adopt legacy finding %s: %w", f.ID, err)
+			}
 			continue
 		}
 		if err != sql.ErrNoRows {
@@ -166,10 +232,14 @@ func (s *Store) SaveState(engagementID string, st *state.State, completedActions
 		}
 		if _, err := tx.Exec(s.q(
 			`INSERT INTO findings
-			 (engagement_id, id, title, severity, target, description, evidence, tool, cvss, validated, found_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+			 (engagement_id, id, title, severity, target, description, evidence, tool, cvss,
+			  validated, found_at, fingerprint, param, last_seen, occurrences,
+			  prov_action, prov_tool, prov_target, prov_at, prov_derived)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 			engagementID, f.ID, f.Title, int(f.Severity), f.Target,
 			f.Description, f.Evidence, f.Tool, f.CVSS, f.Validated, f.FoundAt,
+			fp, f.Param, f.LastSeen, f.Occurrences,
+			f.Prov.Action, f.Prov.Tool, f.Prov.Target, provAt(f.Prov.At), f.Prov.Derived,
 		); err != nil {
 			return fmt.Errorf("save finding %s: %w", f.ID, err)
 		}
@@ -230,10 +300,11 @@ func (s *Store) SaveState(engagementID string, st *state.State, completedActions
 	for _, c := range st.Coverage() {
 		if _, err := tx.Exec(s.q(
 			`INSERT INTO coverage
-			 (engagement_id, asset_ref, kind, ref, direction, touched_at)
-			 VALUES (?, ?, ?, ?, ?, ?)
-			 ON CONFLICT DO NOTHING`),
-			engagementID, c.AssetRef, string(c.Kind), c.Ref, c.Direction, c.At,
+			 (engagement_id, asset_ref, kind, ref, direction, touched_at, tool)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)
+			 ON CONFLICT (engagement_id, asset_ref, kind, ref, direction)
+			 DO UPDATE SET tool=excluded.tool`),
+			engagementID, c.AssetRef, string(c.Kind), c.Ref, c.Direction, c.At, c.Tool,
 		); err != nil {
 			return fmt.Errorf("save coverage anchor %q: %w", c.Ref, err)
 		}
@@ -319,7 +390,9 @@ func (s *Store) loadFindings(engagementID string) ([]state.Finding, error) {
 	// Ordered by (found_at, id) rather than by SQLite's rowid: insertion order is
 	// not a portable concept, and this ordering is deterministic on both backends.
 	rows, err := s.db.Query(s.q(
-		`SELECT id, title, severity, target, description, evidence, tool, cvss, validated, found_at
+		`SELECT id, title, severity, target, description, evidence, tool, cvss, validated, found_at,
+		        fingerprint, param, last_seen, occurrences,
+		        prov_action, prov_tool, prov_target, prov_at, prov_derived
 		 FROM findings WHERE engagement_id=? ORDER BY found_at, id`), engagementID)
 	if err != nil {
 		return nil, err
@@ -331,12 +404,31 @@ func (s *Store) loadFindings(engagementID string) ([]state.Finding, error) {
 		var (
 			f   state.Finding
 			sev int
+			// NULL on a row written before migration 4 (item C5).
+			fp    sql.NullString
+			param sql.NullString
+			last  sql.NullTime
+			occ   sql.NullInt64
+			// NULL on a row written before migration 5 (item C6).
+			prov provColumns
 		)
 		if err := rows.Scan(&f.ID, &f.Title, &sev, &f.Target, &f.Description,
-			&f.Evidence, &f.Tool, &f.CVSS, &f.Validated, &f.FoundAt); err != nil {
+			&f.Evidence, &f.Tool, &f.CVSS, &f.Validated, &f.FoundAt,
+			&fp, &param, &last, &occ,
+			&prov.action, &prov.tool, &prov.target, &prov.at, &prov.derived); err != nil {
 			return nil, err
 		}
+		f.Prov = prov.provenance()
 		f.Severity = state.Severity(sev)
+		f.Param = param.String
+		f.LastSeen = last.Time
+		f.Occurrences = int(occ.Int64)
+		// A pre-C5 row gets its identity computed on read, so one replay is
+		// enough to make an old engagement database fingerprinted.
+		f.Fingerprint = fp.String
+		if f.Fingerprint == "" {
+			f.Fingerprint = f.ComputeFingerprint()
+		}
 		out = append(out, f)
 	}
 	return out, rows.Err()
@@ -430,7 +522,7 @@ func (s *Store) loadEdges(engagementID string) ([]*state.GraphEdge, error) {
 
 func (s *Store) loadCoverage(engagementID string) ([]state.CoverageAnchor, error) {
 	rows, err := s.db.Query(s.q(
-		`SELECT asset_ref, kind, ref, direction, touched_at FROM coverage
+		`SELECT asset_ref, kind, ref, direction, touched_at, tool FROM coverage
 		 WHERE engagement_id=? ORDER BY touched_at, ref`), engagementID)
 	if err != nil {
 		return nil, err
@@ -442,11 +534,14 @@ func (s *Store) loadCoverage(engagementID string) ([]state.CoverageAnchor, error
 		var (
 			c    state.CoverageAnchor
 			kind string
+			// NULL for a row written before migration 3.
+			tool sql.NullString
 		)
-		if err := rows.Scan(&c.AssetRef, &kind, &c.Ref, &c.Direction, &c.At); err != nil {
+		if err := rows.Scan(&c.AssetRef, &kind, &c.Ref, &c.Direction, &c.At, &tool); err != nil {
 			return nil, err
 		}
 		c.Kind = state.CoverageKind(kind)
+		c.Tool = tool.String
 		out = append(out, c)
 	}
 	return out, rows.Err()

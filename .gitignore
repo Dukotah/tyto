@@ -22,9 +22,14 @@ coverage.*
 !configs/localhost.engagement.yaml
 # self-owned CTF fixture, no real client data:
 !proving-ground/*.engagement.yaml
+# committed test fixture, loopback-only, no real client data:
+!cmd/tyto/testdata/*.engagement.yaml
 
 # Audit logs (may contain sensitive target data)
 *.audit.jsonl
+
+# Run sessions (B1) — resumable run state; names client targets and findings
+*.run.json
 
 # Local model / cache
 .ollama/
@@ -55,5 +60,6 @@ vendor/
 proving-ground/.bench/
 proving-ground/__pycache__/
 
-# benchmark run state snapshots (repo-root default path)
-LAB-*.state.json
+# engagement run state snapshots (resumable checkpoints written to the repo root
+# by any `tyto run`, including the benchmark and the doctor's quickstart)
+*.state.json

@@ -39,33 +39,39 @@ scorecard is how we chase it honestly.
 
 ## Current scorecard  (driver: scripted · runner: native)
 
-_Source: `proving-ground/scorecard.json`, regenerated 2026-11-30 on
-`armada/wave12-integration` (commit of record: the wave-12 integration merge).
-Gate: **PASS**, exit 0, 0 regressions._
+_Source: `proving-ground/scorecard.json`, regenerated 2026-12-01 on
+`armada/wave3-integration` (commit of record: the wave-3 integration merge).
+Gate: **PASS**, exit 0, 0 regressions. Scorecard **schema 4**._
 
-| Metric | Value |
-| --- | --- |
-| **coverage** | **15 / 15 (100%)** — lab solved |
-| **validated** | **15 / 15 (100%)** |
-| **chain_depth_stages** | **1 / 5** (segmented multi-host lab, item I4 — replaces the coarse 3/3 proxy) |
-| **frontier tier** | 1 / 5 found, 1 / 5 proven · **1 / 3 lab hosts reached** |
-| **exchanges archived** | **501** (E1) · 40 of 70 validated findings cite one (E3) |
-| **evidence artefacts** | **433** content-addressed, 157,991 bytes · **40 / 40 manifests VERIFIED** (H1) |
-| **finding quality** | mean **46 / 100**, bar 60 · **31 withheld**, min shipped **70** (H2) |
-| raw findings | 136 raw (102 unmatched to a class) |
-| autonomous recall (ollama) | **unmeasured** — no local model in this env |
+| Metric | Value | vs wave 12 |
+| --- | --- | --- |
+| **regression tier** | **15 / 15 found, 15 / 15 validated** — frozen, holding | 15/15 → 15/15 **held** |
+| **frontier tier** | **4 / 23 found, 4 / 23 proven** | 1/5 → 4/23 (denominator grew: lane G +5, lane I5 +13) |
+| **chain_depth_capabilities** | **1 / 5** capability tiers crossed, read from the run's own ledger (F2/F7) | `chain_depth_stages` 1/5 → `chain_depth_capabilities` 1/5 (metric re-sourced off the answer key) |
+| **surface breadth** (new, I5) | **1 / 8** planted surfaces covered, 1/8 proven | unmeasured → 1/8 |
+| **precision** (new, I7) | **100.0%** — 1 TP / 0 FP, 0 of 4 planted decoys claimed, 4/4 exercised | unmeasured → 100% |
+| **coverage ledger** (new, C3) | **29 / 36 assets checked (80.6%)** by 21 tools, 324 recorded checks | unmeasured → 29/36 |
+| **exchanges archived** | **517** (E1) · **47 of 77** validated findings cite one (E3) | 501 · 40 of 70 |
+| **evidence artefacts** | **448** content-addressed, 164,189 bytes · **47 / 47 manifests VERIFIED** (H1) | 433 · 40/40 |
+| **CVSS coverage** (new, H3) | **78 / 78** findings carry a vector — 2 adapter-observed, 32 class, 44 severity-band | 2 / 71 |
+| **finding quality** | mean **59.2 / 100**, bar 60 · **31 withheld**, min shipped **80** · grades A:5 B:42 D:1 F:30 | mean 46, min shipped 70 |
+| **audit chain** (new, H8) | **247-record lab run verifies intact, exit 0**; tamper localised to 1 line, exit 1; bundle reproduced in pure Python with **0 mismatches** | no verifier existed |
+| **confidence grading** (new, C6) | 77 observed · 1 inferred · 0 unattributed | ungraded |
+| **MCP surface** | **13 tools** (was 7) + **13 resources** (was 0) | 7 / 0 |
+| raw findings | 178 raw across 3 labs (137 unmatched to a class) | 136 raw |
+| autonomy (mcp driver, new I3) | found mean **10.5 / 15** (min 10, max 11, stdev 0.71, 2 runs, class stability **61.5%** — **NOT within noise**) | unmeasured |
+| autonomy (ollama) | **unmeasured** — no local model on this box | unmeasured |
 
-- **Found (15):** all planted classes — reflected-xss · sql-injection · open-redirect ·
-  exposed-env · exposed-git · exposed-backup · secrets-in-js · missing-sec-headers ·
-  weak-cookie · stale-banner · robots-disclosure · permissive-cors · dangerous-methods ·
-  graphql-introspection · admin-creds-comment
-- **Missed:** none
+- **Regression (15/15):** all original planted classes still found and validated.
+- **Frontier found (4/23):** the 19 missing are named in the scorecard. Lane G's three
+  authz classes read MISSING under `bench.py` by construction — its scripted driver
+  passes no `--sessions` file, so there is no second identity. That is a known,
+  documented instrument gap, not a silent miss.
 
-> **LOOP PAUSED 2026-11-21 — v1 target exceeded (13/15 → 15/15).** The Northwind lab is
-> fully solved on the scripted (arsenal-ceiling) path. Further gains can't be measured
-> without new dimensions, which need owner decisions: **P5** (stand up the ollama
-> autonomy tier) and/or **P6** (a second, multi-host lab for real chain-depth). Both
-> are below.
+> **LOOP STATE 2026-12-01 — wave 3 integrated, owner review pending.** The Northwind
+> regression tier is still the floor, not the progress number. Progress now reads on
+> four axes that did not exist a wave ago (frontier 4/23, breadth 1/8, precision 100%,
+> coverage 29/36). Axis 6 (safety/governance) is still **unmeasured** — item I8.
 
 ### Environment notes (this machine)
 - **Runner = WSL.** Smart App Control blocks freshly-built unsigned `.exe`s
@@ -105,6 +111,66 @@ Gate: **PASS**, exit 0, 0 regressions._
 ## Iteration log (newest first)
 
 _Template per entry: date · task · score before→after · committed? · notes._
+
+- **2026-12-01 · WAVE 3 INTEGRATION (10 lanes)** · branch `armada/wave3-integration`
+  off `armada/wave12-integration` (8caf72c) · **not pushed, main and
+  `feat/loop-capability` untouched, owner review pending**. Merged in order:
+  `lane-a2`, `lane-approve`, `lane-e2`, `lane-g`, `lane-b`, `lane-c2`, `lane-f`,
+  `lane-h2`, `lane-i2`, `lane-j2` — all 10 landed, none held back.
+  **27 items landed:** A2, A3, A6, A9, A10, B1, B2, B7, B8, C3, C5, C6, D1, D7, E4,
+  E5, E6, F1, F2, F7, F9, G3, G9, H3, H8, I2, I3, I5, I7, I9, J1, J11 + the committed
+  cmd/tyto engagement fixture.
+  **Gates on the integrated tree:** `go build ./...` clean · `go vet ./...` clean ·
+  `go test ./...` **fully green, 0 failures including `cmd/tyto`** (lane J2's committed
+  fixture closed the 13 pre-existing failures every other lane reported) ·
+  `make eval` TestHermeticDemoSuite PASS · `proving-ground/test_bench.py`
+  **100 tests OK** (was 41) · benchmark **GATE PASS, exit 0, 0 regressions**,
+  regression tier **15/15 held**. gofmt clean on every file the wave touched.
+  **Guard verdict: CLEAN.** `git diff armada/wave12-integration..HEAD` is EMPTY for
+  `internal/guard`, `internal/engagement` and `internal/action`. `internal/audit` has
+  additions only (H8's read-only verifier, plus the integrator's hash-canonicalization
+  fix below). No enforcement removed, softened or overridden; no new denial, approval
+  requirement or risk check added. `--quality-gate` still defaults to **false**, and
+  the SSTI finding still ships in the default report (verified on a live run:
+  78 findings, 0 withheld by default; 31 withheld only under the opt-in gate).
+  **Five merge conflicts**, all resolved keeping BOTH lanes' intent, none needing an
+  owner decision: `cmd/tyto/run.go` + `internal/engine/engine.go` (E6 `Sessions`
+  alongside D7 `Pace`/B7 `Envelope`), `internal/report/report.go` (F7's raw
+  `cvss.BaseScore` superseded by H3's `assessFinding`, which preserves adapter
+  vectors byte-identical), `proving-ground/test_bench.py`, and
+  `proving-ground/{bench.py,baseline.json}` (F7's `chain_depth_capabilities` kept as
+  the depth metric, unioned with I5's `surface_breadth` and I7's `false_positives`
+  ceiling; baseline promoted to schema 4).
+  **Four cross-lane holes found and fixed — none was visible to any single lane:**
+  1. **Arsenal drift (A2 × G).** `internal/mcpsrv`'s tool-retrieval corpus was a
+     typed-out 54-name table; lane G registered a 55th adapter (`authmatrix`) in
+     `wiring.go` the same wave. Every A2 test passed against an arsenal that no longer
+     shipped — the exact shape of wave 12's remediation-table defect. The corpus now
+     loads from `internal/mcpsrv/testdata/arsenal.txt`, generated from the real
+     `defaultRegistry` and guarded by `cmd/tyto`'s
+     `TestArsenalGoldenMatchesTheRegistry`. Nothing hardcodes a count on either side.
+  2. **G3 was unreachable over MCP.** `authmatrix` has no methodology catalog node by
+     design, so its only retrieval term was its own name: no natural-language authz
+     intent could reach lane G's headline adapter. Synonyms + a fixture intent added.
+  3. **The audit chain did not verify on ANY real run (B × H2).** B7's budget ledger
+     is a nested **struct** in an audit payload, written in field order; H8's verifier
+     re-marshals the decoded map in sorted-key order. Every run's final record read as
+     tampered. `audit.Record` now canonicalizes the payload through JSON before
+     hashing — map-only records keep byte-identical hashes, so pre-existing logs still
+     verify, and an uncanonicalizable payload fails CLOSED. Separately, the
+     client-facing `VERIFY.md` never said that Go HTML-escapes `<`, `>` and `&`, so the
+     "client-verifiable" bundle was **not** reproducible outside Go; the algorithm now
+     states it, and a 247-record bundle was reproduced in pure Python with 0 mismatches.
+  4. **`tyto_state` was claimed by both A3 and F2.** Kept both: A3 keeps
+     `tyto_state{scope}`, F2's capability ledger became `tyto_capabilities`.
+  Plus a **hardcoded count** in `test_bench.py` (`len(tiers) == 15`, and the regression
+  floor equated with `len(key["classes"])`) that lane G's 5 new frontier classes broke;
+  both now derive from the key's own `tier` field.
+  **Claims that did not survive verification:** H8's "an intact lab log verifies,
+  exit 0" was FALSE on the integrated tree until fix 3 above; its client-verifiability
+  claim was false for any non-Go client until the doc fix. Everything else checked out
+  or came in better than claimed (A2 83.8% → 84.1% token drop; H3 71/71 → 78/78
+  vectors, mean quality 46 → **59.2** vs the 56 claimed; test_bench 41 → 100).
 
 - **2026-11-30 · WAVE 12 INTEGRATION (8 lanes)** · branch `armada/wave12-integration`
   off `feat/loop-capability` (7068e19) · **not pushed, main untouched, owner review

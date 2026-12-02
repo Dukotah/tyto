@@ -354,6 +354,13 @@ func (s *State) AddGraphNode(n *GraphNode) bool {
 func (s *State) Graph() []*GraphNode {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.graphOrderedLocked()
+}
+
+// graphOrderedLocked is Graph's body with the lock already held, so a caller
+// that is already reading state (the coverage ledger, item C3) walks the nodes
+// in exactly the same deterministic order instead of re-inventing it.
+func (s *State) graphOrderedLocked() []*GraphNode {
 	out := make([]*GraphNode, 0, len(s.graph))
 	for _, n := range s.graph {
 		out = append(out, n)

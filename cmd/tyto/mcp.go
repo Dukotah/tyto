@@ -18,6 +18,7 @@ type mcpOptions struct {
 	engPath   string
 	exec      string
 	auditPath string
+	queuePath string
 }
 
 func newMcpCmd() *cobra.Command {
@@ -36,6 +37,7 @@ func newMcpCmd() *cobra.Command {
 	f.StringVar(&o.engPath, "engagement", "", "path to engagement YAML (required) — defines scope + rules the guard enforces")
 	f.StringVar(&o.exec, "exec", "", `where shell-out tools run: ""=host (auto-detects Kali WSL on Windows), "wsl:<distro>"`)
 	f.StringVar(&o.auditPath, "audit", "", "audit log path (default: <engagement-id>.mcp.audit.jsonl)")
+	f.StringVar(&o.queuePath, "approvals", "", "durable approval queue + operator question channel (default: <engagement-id>.approvals.json) — clear it out-of-band with `tyto approvals`")
 	return cmd
 }
 
@@ -47,6 +49,7 @@ func (o *mcpOptions) run(cmd *cobra.Command, _ []string) error {
 		EngagementPath: o.engPath,
 		Exec:           o.exec,
 		AuditPath:      o.auditPath,
+		ApprovalPath:   o.queuePath,
 		Registry:       defaultRegistry(),
 		Classifier:     defaultClassifier(),
 		Snapshot:       toolSnapshot,

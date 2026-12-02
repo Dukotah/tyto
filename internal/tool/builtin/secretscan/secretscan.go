@@ -77,6 +77,22 @@ var patterns = []pattern{
 		title:    "Exposed private key",
 	},
 	{
+		name:     "Stripe secret key",
+		re:       regexp.MustCompile(`(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{20,}`),
+		severity: state.SeverityHigh,
+		title:    "Exposed Stripe secret key",
+	},
+	{
+		// A JWT shipped to the client is only a finding when it is a CREDENTIAL
+		// (an access token baked into source), which is why it is scanned for
+		// here rather than in jwtcheck: jwtcheck analyses a token the operator
+		// already has, this finds one nobody meant to publish.
+		name:     "JSON Web Token",
+		re:       regexp.MustCompile(`eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{3,}`),
+		severity: state.SeverityMedium,
+		title:    "Exposed JSON Web Token",
+	},
+	{
 		name:     "hardcoded secret",
 		re:       regexp.MustCompile(`(?i)(api[_-]?key|secret|passwd|password|token)["'\s:=]{1,4}[0-9A-Za-z\-_]{16,}`),
 		severity: state.SeverityMedium,
@@ -126,7 +142,21 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 		}
 		f, c := scan(src, js, seen)
 		findings, creds = append(findings, f...), append(creds, c...)
+
+		// G9: a bundle usually ships a .map next to it carrying the ORIGINAL
+		// source. Scanning the minified file and skipping the map is reading
+		// the photocopy and ignoring the original.
+		f, c = t.mineSourceMaps(ctx, src, js, seen)
+		findings, creds = append(findings, f...), append(creds, c...)
 	}
+	// The host page's own inline source-map annotation (rare, but free).
+	f, c = t.mineSourceMaps(ctx, target, body, seen)
+	findings, creds = append(findings, f...), append(creds, c...)
+
+	// G9: an exposed .git is not the finding — what is still IN its history is.
+	// Costs two 404s where no .git is served.
+	f, c = t.mineGitHistory(ctx, target, seen)
+	findings, creds = append(findings, f...), append(creds, c...)
 
 	for i := range findings {
 		findings[i].ID = fmt.Sprintf("SECRET-%s-%d", a.ID, i)
@@ -144,6 +174,33 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 
 // fetch GETs url and returns the body, capped at maxBody.
 func (t *Tool) fetch(ctx context.Context, url string) ([]byte, error) {
+	return t.fetchRaw(ctx, url)
+}
+
+// fetchLimit is fetch with an explicit read cap, for the sources that are
+// legitimately bigger than a page (a source map) or smaller (a git ref). A
+// non-2xx answer is an error here: a 404 body is not content to scan.
+func (t *Tool) fetchLimit(ctx context.Context, url string, limit int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "tyto-secretscan")
+
+	resp, err := t.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, fmt.Errorf("status %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, limit))
+}
+
+// fetchRaw GETs url with no status filter: the original behaviour, kept because
+// an error page can itself carry a secret and is worth scanning.
+func (t *Tool) fetchRaw(ctx context.Context, url string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -182,12 +239,17 @@ func scan(source string, body []byte, seen map[string]bool) ([]state.Finding, []
 			if p.generic {
 				genericCount++
 			}
+			// G9: a second, independent opinion on every candidate — the
+			// issuer's own format where one exists, Shannon entropy where it
+			// does not. Pure local computation: a discovered key is NEVER used
+			// against a third party to see whether it works.
+			conf := confirm(p.name, m)
 			out = append(out, state.Finding{
 				Title:       p.title,
-				Severity:    p.severity,
+				Severity:    rankSeverity(p, p.severity, conf),
 				Target:      source,
-				Description: fmt.Sprintf("%s detected at %s", p.title, source),
-				Evidence:    evidence,
+				Description: fmt.Sprintf("%s detected at %s. Confirmation: %s.", p.title, source, conf),
+				Evidence:    fmt.Sprintf("%s [%s]", evidence, conf),
 				Validated:   true, // we directly read the match out of the live body
 			})
 			// Record it in the credential model too (redacted secret, per this

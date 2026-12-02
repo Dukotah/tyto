@@ -31,6 +31,7 @@ import (
 	"github.com/dukotah/tyto/internal/engine"
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/methodology"
+	"github.com/dukotah/tyto/internal/pace"
 	"github.com/dukotah/tyto/internal/planner"
 	"github.com/dukotah/tyto/internal/planner/llm"
 	"github.com/dukotah/tyto/internal/readmodel"
@@ -535,6 +536,9 @@ func (c *console) runEngagement(ctx context.Context, eng *engagement.Engagement,
 			DryRun: dryRun, MaxCycles: cycles, OnEvent: c.broadcast,
 			RequireApproval: requireApproval, Approver: c.approve,
 			HuntMode: hunt,
+			// One rate authority for the whole engagement (D7) — shared with any
+			// other consumer in this process, including a second console run.
+			Pace: pace.For(eng.ID, pace.FromRoE(eng.RoE)),
 		})
 
 	// ctx is cancelable via /api/stop; the run otherwise continues even if the

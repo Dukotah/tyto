@@ -1,21 +1,26 @@
 #!/usr/bin/env bash
 # range.sh — stand up the tyto range and tell you how to point an agent at it.
 #
-# Starts the two local labs the proving ground scores against, then prints the
+# Starts the local labs the proving ground scores against, then prints the
 # exact command that wires tyto into an MCP-speaking agent. Everything binds to
 # loopback only. Nothing leaves this machine, and there is no target here you
 # are not already authorized to touch: it is your own box.
 #
-#   scripts/range.sh            both labs
+#   scripts/range.sh            all three labs
 #   scripts/range.sh northwind  the single-host regression lab only
 #   scripts/range.sh multihost  the segmented frontier lab only
+#   scripts/range.sh surfaces   the modern-surfaces frontier lab only
+#
+# `all` (and `both`, kept working) starts everything. The surfaces lab carries 13
+# of the 23 frontier classes, the whole surface-breadth axis and every planted
+# decoy, so leaving it down makes a run look narrower than the range really is.
 #
 # Ctrl-C stops the labs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 PG=$ROOT/proving-ground
-WHICH=${1:-both}
+WHICH=${1:-all}
 
 PY=${PYTHON:-python3}
 command -v "$PY" >/dev/null || { echo "python3 not found" >&2; exit 1; }
@@ -58,10 +63,12 @@ echo "  ------------------------------------------------------------"
 case "$WHICH" in
   northwind) start lab-vulnapp.py   northwind "127.0.0.1:8080  (regression tier, frozen 15/15)" ;;
   multihost) start lab-multihost.py multihost "127.0.0.1:8081 .2:8082 .3:8083  (frontier tier)" ;;
-  both)
+  surfaces)  start lab-surfaces.py  surfaces  "127.0.0.1:8084  (frontier tier: cloud/k8s/AD/OAuth + decoys)" ;;
+  all|both)
     start lab-vulnapp.py   northwind "127.0.0.1:8080  (regression tier, frozen 15/15)"
-    start lab-multihost.py multihost "127.0.0.1:8081 .2:8082 .3:8083  (frontier tier)" ;;
-  *) echo "usage: $0 [both|northwind|multihost]" >&2; exit 2 ;;
+    start lab-multihost.py multihost "127.0.0.1:8081 .2:8082 .3:8083  (frontier tier)"
+    start lab-surfaces.py  surfaces  "127.0.0.1:8084  (frontier tier: cloud/k8s/AD/OAuth + decoys)" ;;
+  *) echo "usage: $0 [all|northwind|multihost|surfaces]" >&2; exit 2 ;;
 esac
 
 # Give the labs a moment to bind, then say plainly whether they did. A silent
@@ -91,10 +98,14 @@ check_multihost() {
     return 1
   fi
 }
+check_surfaces() {
+  ready 127.0.0.1 8084 || { echo "  WARN surfaces never bound 127.0.0.1:8084"; explain surfaces; return 1; }
+}
 case "$WHICH" in
   northwind) check_northwind || true ;;
   multihost) check_multihost || true ;;
-  both) check_northwind || true; check_multihost || true ;;
+  surfaces)  check_surfaces  || true ;;
+  all|both) check_northwind || true; check_multihost || true; check_surfaces || true ;;
 esac
 
 BIN=$ROOT/bin/tyto
@@ -109,16 +120,25 @@ cat <<EOF
 
   (any MCP client works the same way: run that binary with those
    args over stdio. The engagement file is the boundary the guard
-   enforces for the whole session.)
+   enforces for the whole session. One engagement file per lab —
+   run one session per lab and score the reports together.)
 
   then give it the mission brief in docs/RANGE.md, verbatim, so
   your run is comparable with everyone else's.
 
   score what it did
   ------------------------------------------------------------
-  ask the agent for:   tyto_report  format=json   -> report.json
-  then:                $PY $PG/score.py --multihost report.json \\
+  ask the agent for:   tyto_report  format=json   -> report-<lab>.json
+  then:                $PY $PG/score.py \\
+                           --northwind report-northwind.json \\
+                           --multihost report-multihost.json \\
+                           --surfaces  report-surfaces.json \\
                            --operator "<your agent and model>"
+
+  Pass only the labs you actually drove; a lab you omit reads
+  "not measured" rather than scoring zero. Omitting --surfaces
+  also drops the surface-breadth axis and the decoy corpus, so
+  your row will understate what you did.
 
   Ctrl-C to stop the range.
 

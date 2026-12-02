@@ -14,7 +14,12 @@ import (
 	"github.com/dukotah/tyto/internal/state"
 )
 
-const testEngagementPath = "../../configs/localhost.engagement.yaml"
+// testEngagementPath is a committed fixture, deliberately NOT
+// configs/localhost.engagement.yaml: that path matches the *.engagement.yaml
+// gitignore rule, so it is absent from every fresh clone and worktree and the
+// suite used to start red there. The fixture is loopback-only and
+// self-attested; TestEngagementFixtureIsLoopbackOnly keeps it that way.
+const testEngagementPath = "testdata/localhost.engagement.yaml"
 
 // newTestConsole builds a console with a loaded engagement and a state holding a
 // couple of findings, so the read/report handlers have something to project.
