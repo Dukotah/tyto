@@ -151,9 +151,13 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 			Description: "authmatrix needs at least one authenticated identity to establish a baseline before a " +
 				"replay can prove anything. None was configured for this host, so BOLA/BFLA/forced-browsing " +
 				"were not tested. This is a coverage gap in the engagement setup, not a clean result.",
-			Evidence:  fmt.Sprintf("identities available: %d named, anonymous only", named),
-			Repro:     "tyto run --engagement <file> --sessions <sessions.yaml>",
-			Validated: true,
+			Evidence: fmt.Sprintf("identities available: %d named, anonymous only", named),
+			Repro:    "tyto run --engagement <file> --sessions <sessions.yaml>",
+			// NOT validated. This is a statement about the engagement setup, not
+			// an observation of the target: nothing was tested, so there is
+			// nothing to have proven. Claiming otherwise is what let a tool that
+			// never ran be credited by the proof gate.
+			Validated: false,
 			Tool:      t.Name(),
 			ID:        fmt.Sprintf("AUTHMX-%s-0", a.ID),
 			FoundAt:   time.Now().UTC(),

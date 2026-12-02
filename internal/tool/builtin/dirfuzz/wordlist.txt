@@ -56,6 +56,26 @@ api/status
 api/login
 api/users
 api/admin
+# The authorization surface. These are the shapes a REST API almost always
+# takes, and they are the ones a cross-identity replay (authmatrix) needs in the
+# archive before it can prove anything: a BOLA or BFLA finding is the DIFFERENCE
+# between two callers on an object or an admin function, so if content discovery
+# never reaches the object route, the class is unreachable no matter how good the
+# matrix is. api/users and api/admin were already here; these are their obvious
+# siblings.
+api/account
+api/accounts
+api/profile
+api/me
+api/user
+api/users/1
+api/admin/users
+api/admin/audit
+api/admin/settings
+api/v1/users
+api/v1/account
+api/orders
+api/invoices
 graphql
 graphiql
 rest
@@ -141,6 +161,10 @@ healthz
 healthcheck
 ping
 metrics
+internal
+internal/metrics
+internal/status
+internal/admin
 stats
 actuator
 actuator/health

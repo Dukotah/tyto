@@ -103,6 +103,7 @@ MULTI_KEY = ROOT / "answer-key-multihost.json"
 SURF_LAB = ROOT / "lab-surfaces.py"
 SURF_ENG = ROOT / "lab-surfaces.engagement.yaml"
 SURF_KEY = ROOT / "answer-key-surfaces.json"
+NW_SESSIONS = ROOT / "lab-northwind.sessions.example.yaml"
 BASELINE = ROOT / "baseline.json"
 SCORECARD = ROOT / "scorecard.json"
 TREND = ROOT / "trend.jsonl"
@@ -231,7 +232,32 @@ def build(runner):
     return binp
 
 
-def tyto_run(runner, binp, eng, report, driver, model, timeout, tag="northwind"):
+def stage_sessions(example):
+    """Copy a sessions example into the work dir with 0600 and return the path.
+
+    session.Load REFUSES a sessions file that is group- or world-readable,
+    because it holds live credentials — correctly, and that refusal is why
+    bench.py used to pass no identity set at all. Three planted authorization
+    classes (G3: BOLA, BFLA, forced browsing) are the DIFFERENCE between what
+    two callers receive, so with one anonymous identity they are unreachable by
+    construction. The answer key documented them as "expected missing", which
+    made three of the frontier classes permanently unscoreable rather than
+    merely unfound.
+
+    Staging the committed example here is the same thing the docs tell a human
+    to do by hand, so the benchmark now measures the capability instead of
+    documenting why it cannot.
+    """
+    if not example.exists():
+        return None
+    staged = BENCH / "lab.sessions.yaml"
+    staged.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
+    os.chmod(staged, 0o600)
+    return staged
+
+
+def tyto_run(runner, binp, eng, report, driver, model, timeout, tag="northwind",
+             sessions=None):
     """Run one engagement, writing the JSON report. Returns the run result."""
     audit = BENCH / f"audit-{tag}.jsonl"
     state = BENCH / f"state-{tag}.json"
@@ -241,12 +267,16 @@ def tyto_run(runner, binp, eng, report, driver, model, timeout, tag="northwind")
                "--report-format", "json", "--report-out", win_to_wsl(report),
                "--audit", win_to_wsl(audit),
                "--state", win_to_wsl(state)]
+        if sessions:
+            cmd += ["--sessions", win_to_wsl(sessions)]
         if model:
             cmd += ["--model", model]
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     cmd = [str(binp), "run", "--engagement", str(eng), "--planner", driver,
            "--report-format", "json", "--report-out", str(report),
            "--audit", str(audit), "--state", str(state)]
+    if sessions:
+        cmd += ["--sessions", str(sessions)]
     if model:
         cmd += ["--model", model]
     env = dict(os.environ, TYTO_EXEC=os.environ.get("TYTO_EXEC", ""))
@@ -1229,6 +1259,11 @@ def main():
     ap.add_argument("--no-gate", action="store_true",
                     help="report but always exit 0 (for exploratory runs; CI must not use it)")
     ap.add_argument("--no-trend", action="store_true", help="do not append to trend.jsonl")
+    ap.add_argument("--no-sessions", action="store_true",
+                    help="run the regression lab anonymously; the three G3 "
+                         "authorization classes are then unreachable by "
+                         "construction, since they are the difference between "
+                         "two identities")
     ap.add_argument("--no-surfaces", action="store_true",
                     help="skip the surfaces lab (item I5); surface breadth is "
                          "then reported as not measured")
@@ -1309,7 +1344,7 @@ def main():
     runner = resolve_runner(args.runner)
     binp = build(runner)
 
-    def one_run(lab_path, eng_path, ports, tag):
+    def one_run(lab_path, eng_path, ports, tag, sessions=None):
         """Start a lab, run tyto against it, return the parsed report."""
         proc = start_lab(runner, lab_path)
         report = BENCH / f"report-{tag}.json"
@@ -1319,7 +1354,7 @@ def main():
             if report.exists():
                 report.unlink()
             r = tyto_run(runner, binp, eng_path, report, args.driver, args.model,
-                         args.timeout, tag=tag)
+                         args.timeout, tag=tag, sessions=sessions)
             if not report.exists():
                 die(f"tyto run against {lab_path.name} produced no report "
                     f"(runner={runner}). stderr tail:\n" + (r.stderr or "")[-2000:])
@@ -1328,7 +1363,8 @@ def main():
             stop_lab(runner, proc, lab_path)
 
     started = time.time()
-    data = one_run(LAB, ENG, [(HOST, PORT)], "northwind")
+    nw_sessions = None if args.no_sessions else stage_sessions(NW_SESSIONS)
+    data = one_run(LAB, ENG, [(HOST, PORT)], "northwind", sessions=nw_sessions)
     findings = data.get("findings", [])
     # E3: how many HTTP exchanges this run archived. Reported next to the score
     # because the proof gate is inert on a --no-archive run, and a score with 0
