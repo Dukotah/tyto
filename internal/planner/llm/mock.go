@@ -91,6 +91,14 @@ func NewScriptedMock(targets []string) *Mock {
 		// asset (see engine/followup.go); this entry is the base-target pass, so
 		// a scripted run with no crawl still aims at the conventional
 		// fetch-parameter names rather than skipping the class entirely.
+		//
+		// idorprobe rides the same cycle for the same reason and closes the
+		// complementary half: authmatrix varies the IDENTITY at a fixed object,
+		// idorprobe varies the OBJECT ID under one identity. Object-level
+		// authorization needs the second move, because the only object an
+		// engagement is ever handed is the caller's own — the cross-tenant
+		// record is always an id nothing linked. It also needs cycles 1-2 to
+		// have archived an id-bearing endpoint, so it cannot run first either.
 		authz = append(authz,
 			fmt.Sprintf(`{"tool":"cloudmeta","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"aim any server-side-fetch parameter at cloud instance metadata"}`, t),
 			fmt.Sprintf(`{"tool":"authmatrix","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"replay archived authenticated exchanges under every other identity and diff: BOLA, BFLA, forced browsing"}`, t),
@@ -101,6 +109,7 @@ func NewScriptedMock(targets []string) *Mock {
 			// crawler cannot have consumed the single use out from under it, and
 			// means nothing downstream inherits the state it changed.
 			fmt.Sprintf(`{"tool":"racecheck","category":"exploit","target":%q,"risk":"high","params":{},"rationale":"probe single-use state-changing operations for a TOCTOU read-modify-write window with a bounded concurrent burst"}`, t),
+			fmt.Sprintf(`{"tool":"idorprobe","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"enumerate the object ids of archived id-bearing endpoints over a bounded adjacent range and diff: BOLA/IDOR"}`, t),
 		)
 	}
 	return &Mock{Responses: []string{

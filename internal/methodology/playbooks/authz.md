@@ -21,9 +21,15 @@ signature scanners: the server answers 200 to a perfectly well-formed request.
    authenticated versus anonymous, and object-id mutation across identities. It
    refutes by default — a difference in length alone is not a finding, a
    difference in *content ownership* is.
-3. **Horizontal first (IDOR).** Mutate the identifier, keep the session. Another
-   tenant's object returned under your session is the finding. Capture the
-   evidence that proves ownership (a name, an email, an id that is not yours).
+3. **Horizontal first (IDOR).** Mutate the identifier, keep the session.
+   `idorprobe` is the one that does this properly: it takes an archived
+   id-bearing endpoint, walks the identifier over a bounded adjacent range, and
+   reports a 200 whose content belongs to someone else — plus how many ids were
+   correctly refused. It matters because the only object you are ever handed is
+   your own, so the cross-tenant record is always an id nothing linked.
+   `authmatrix` is its complement: it varies the IDENTITY at a fixed object and
+   also catches forced browsing and BFLA. Capture the evidence that proves
+   ownership (a name, an email, a tenant that is not yours).
 4. **Vertical next.** Reach an admin-only route with a non-admin session. The
    undocumented routes from `jsmine` are the best candidates: admin UIs are
    often protected in the front end only.

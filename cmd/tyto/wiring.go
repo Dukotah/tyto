@@ -28,6 +28,7 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/httpmethods"
 	"github.com/dukotah/tyto/internal/tool/builtin/httpprobe"
 	"github.com/dukotah/tyto/internal/tool/builtin/hydra"
+	"github.com/dukotah/tyto/internal/tool/builtin/idorprobe"
 	"github.com/dukotah/tyto/internal/tool/builtin/jsmine"
 	"github.com/dukotah/tyto/internal/tool/builtin/jwtcheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/k8sposture"
@@ -129,6 +130,14 @@ func defaultRegistry() *tool.Registry {
 	// cloud API exists to be gated.
 	r.MustRegister(cloudmeta.New())
 	r.MustRegister(cloudconf.New())
+	// Object-id enumeration (the BOLA half of broken access control): varies the
+	// object identifier an ARCHIVED endpoint carries over a bounded adjacent
+	// range under ONE session and diffs the answers. authmatrix compares
+	// identities at a fixed object and `accesscontrol` mutates an id as a side
+	// check on its own target; neither ever asks for an object the engagement was
+	// not handed, which is why object-level authorization was the one authz class
+	// the arsenal could not prove. GET-only, tens of ids, refute-by-default.
+	r.MustRegister(idorprobe.New())
 	r.MustRegister(dnsenum.New())
 	r.MustRegister(sshcheck.New())
 	r.MustRegister(ftpcheck.New())

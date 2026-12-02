@@ -72,6 +72,15 @@ var toolSynonyms = map[string][]string{
 	// it and lane A had already frozen its corpus — so it was unreachable by any
 	// natural-language intent and dispatched by nothing for three waves.
 	// cmd/tyto/arsenal_reachable_test.go now fails on that shape.
+	// idorprobe is the object-id enumerator. It has no methodology catalog
+	// technique of its own, so these terms are its only retrieval path — and an
+	// operator asking about "IDOR" or "another tenant's record" must reach the
+	// adapter that can actually prove it, not only the one that samples ids.
+	"idorprobe": {"idor", "bola", "object", "objects", "id", "ids", "identifier", "enumerate", "enumeration", "increment", "adjacent", "sequential", "tenant", "tenants", "cross", "another", "other", "owner", "ownership", "record", "records", "invoice", "account", "customer", "horizontal", "authz", "authorization", "access", "control", "broken", "reference", "guess", "walk"},
+	// authmatrix (item G3) has no methodology catalog node by design, so its
+	// ONLY retrieval terms are these. Without them the cross-identity authz
+	// adapter is unreachable by any natural-language intent, which is how it
+	// landed: lane G built it and lane A had already frozen its corpus.
 	"authmatrix":   {"authz", "authorization", "matrix", "bola", "bfla", "idor", "cross", "tenant", "tenants", "identity", "identities", "another", "user", "users", "role", "roles", "forced", "browsing", "object", "horizontal", "vertical", "session", "sessions", "replay"},
 	"subtakeover":  {"takeover", "dangling", "cname", "subdomain", "orphan"},
 	"subfinder":    {"subdomain", "subdomains", "enumerate", "passive", "dns", "brute"},
