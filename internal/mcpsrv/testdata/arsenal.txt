@@ -2,6 +2,7 @@
 # Regenerate with: go test ./cmd/tyto/ -run TestArsenalGolden -update-arsenal
 # name	category	risk
 accesscontrol	scan	medium
+adpath	recon	low
 apidocs	scan	low
 authmatrix	scan	medium
 cmdexec	exploit	high

@@ -86,8 +86,8 @@ var playbookMeta = []Playbook{
 	{
 		Slug:    "ad-enum",
 		Title:   "Active Directory and identity enumeration",
-		Summary: "Read-only domain enumeration from one Windows host: shares, directory principals, SPN-bearing accounts, and the password policy that bounds any guessing.",
-		Tools:   []string{"portscan", "smbenum", "ldapenum", "kerberoast", "hydra", "defaultcreds"},
+		Summary: "Read-only domain enumeration from one Windows host: shares, directory principals, SPN-bearing accounts, the password policy that bounds any guessing, and the shortest path from what you own to Domain Admins.",
+		Tools:   []string{"portscan", "smbenum", "ldapenum", "kerberoast", "adpath", "hydra", "defaultcreds"},
 	},
 	{
 		Slug:    "tls-transport",

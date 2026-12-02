@@ -27,7 +27,15 @@ change everything: most of this is far more productive authenticated.
    an unthrottled spray against a domain with lockout is an availability
    incident, not a test. One password, many users, respecting the window — never
    many passwords against one user.
-5. **Exposure of what you learned.** Cross-reference discovered usernames against
+5. **The path, not the inventory.** An enumeration dump is not a finding; the
+   chain from what you own to Domain Admins is. `adpath` takes the collected
+   dataset (BloodHound-shaped JSON, by URL or file), builds the control graph
+   from the edges it declares, and computes the SHORTEST path from an owned
+   principal to a domain-admin-equivalent group. It is offline analysis: no
+   LDAP write, no Kerberos exchange, no credential. Report the hops with the
+   edge type on each one, and treat containment edges as structure, not
+   control. Fix the shortest path first.
+6. **Exposure of what you learned.** Cross-reference discovered usernames against
    the web surface (the authz playbook): the same account names usually work
    there, and that path is quieter than the domain one.
 
