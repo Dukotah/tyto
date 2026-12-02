@@ -48,6 +48,7 @@ func NewScriptedMock(targets []string) *Mock {
 			// which is why it is safe to keep in the standing sweep.
 			fmt.Sprintf(`{"tool":"adpath","category":"recon","target":%q,"risk":"low","params":{},"rationale":"analyze a collected AD dataset for the shortest path to Domain Admins"}`, t),
 			fmt.Sprintf(`{"tool":"jwtcheck","category":"scan","target":%q,"risk":"low","params":{},"rationale":"analyze JWTs"}`, t),
+			fmt.Sprintf(`{"tool":"oidccheck","category":"scan","target":%q,"risk":"low","params":{},"rationale":"audit the OAuth/OIDC issuer: alg=none id_tokens, JWKS, PKCE, state"}`, t),
 			fmt.Sprintf(`{"tool":"templatescan","category":"scan","target":%q,"risk":"low","params":{},"rationale":"run detection templates"}`, t),
 			fmt.Sprintf(`{"tool":"webcrawl","category":"recon","target":%q,"risk":"low","params":{},"rationale":"discover endpoints"}`, t),
 			fmt.Sprintf(`{"tool":"dirfuzz","category":"scan","target":%q,"risk":"low","params":{},"rationale":"content discovery"}`, t),

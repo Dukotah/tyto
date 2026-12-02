@@ -74,6 +74,7 @@ var toolSynonyms = map[string][]string{
 	"jsmine":       {"javascript", "js", "bundle", "source", "endpoint", "endpoints", "mine"},
 	"spacrawl":     {"spa", "javascript", "headless", "browser", "rendered", "react", "angular", "vue", "crawl", "dynamic"},
 	"jwtcheck":     {"jwt", "json", "web", "token", "alg", "none", "signature", "forge", "forged", "claim"},
+	"oidccheck":    {"oidc", "oauth", "openid", "connect", "discovery", "well-known", "issuer", "jwks", "pkce", "state", "implicit", "authorize", "id_token", "idtoken", "token", "alg", "none", "unsigned", "sso", "federation", "audience"},
 	"oobcheck":     {"blind", "oob", "out-of-band", "outofband", "callback", "collaborator", "ssrf", "interactsh", "dns", "exfil"},
 	"wafdetect":    {"waf", "firewall", "cdn", "cloudflare", "blocking", "fingerprint"},
 	"dotgit":       {"git", ".git", "repository", "repo", "exposed", "vcs", "source"},

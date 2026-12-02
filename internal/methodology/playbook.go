@@ -62,8 +62,8 @@ var playbookMeta = []Playbook{
 	{
 		Slug:    "authz",
 		Title:   "Authorization and access control",
-		Summary: "Build the identity matrix and prove who may see what: replay one identity's archived request as another and diff, then the session mechanics that decide escalation.",
-		Tools:   []string{"login", "defaultcreds", "authmatrix", "accesscontrol", "jsmine", "jwtcheck", "cookieaudit", "corscheck", "redircheck"},
+		Summary: "Build the identity matrix and prove who may see what: replay one identity's archived request as another and diff, then the protocol and session mechanics that decide escalation.",
+		Tools:   []string{"login", "defaultcreds", "authmatrix", "accesscontrol", "jsmine", "jwtcheck", "oidccheck", "cookieaudit", "corscheck", "redircheck"},
 	},
 	{
 		Slug:    "injection",

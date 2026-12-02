@@ -34,6 +34,7 @@ netsweep	recon	low
 nikto	scan	medium
 nmapscan	scan	low
 nucleiscan	scan	medium
+oidccheck	scan	low
 oobcheck	scan	medium
 portscan	scan	medium
 redircheck	scan	low
