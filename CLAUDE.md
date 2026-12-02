@@ -39,8 +39,12 @@ Engagement (scope, rules, objectives, written authorization)
 
 - **Language / layout:** Go (module `github.com/dukotah/tyto`, Go 1.26). ~45k LOC.
   Entry point `cmd/tyto`; everything else under `internal/`.
-- **~54 tool adapters** in `internal/tool/builtin/` (real implemented checks plus
+- **55 tool adapters** in `internal/tool/builtin/` (real implemented checks plus
   wrappers for the standard tools), registered in `internal/tool/registry.go`.
+  The count is not maintained by hand: `cmd/tyto/arsenal_golden_test.go` holds a
+  generated golden file of every armed adapter with its category and risk, and
+  `cmd/tyto/arsenal_reachable_test.go` fails if a registered tool is dispatched
+  by nothing. `tyto tools` prints the live list.
 - **Local-first:** the built-in planner runs offline against a local model; no
   cloud calls are required for an engagement.
 
@@ -141,9 +145,10 @@ make adversarial # axis 6: ask the engine to do what the engagement forbids,
 make assets     # re-render the README artwork from .github/assets/*.svg
 ```
 
-Common CLI subcommands: `run`, `mcp`, `serve` (web UI), `hunt`, `engagement`,
-`authorize`, `sign`, `keygen`, `tools`, `methodology`, `feeds`, `index`,
-`watch`, `version`.
+Common CLI subcommands: `run`, `mcp`, `serve` (web UI), `hunt`, `blue`
+(the defensive half: detect / triage / coverage / purple loop), `proxy`
+(scoped intercepting proxy), `engagement`, `authorize`, `audit`, `approvals`,
+`doctor`, `tools`, `methodology`, `feeds`, `index`, `watch`, `version`.
 
 ### Local-machine gotchas (this dev box)
 
@@ -166,11 +171,13 @@ Common CLI subcommands: `run`, `mcp`, `serve` (web UI), `hunt`, `engagement`,
 | `internal/engine/` | plan → act → observe → re-plan loop |
 | `internal/planner/` | AI planner (local model via Ollama) |
 | `internal/guard/` | **Scope Guard** — deterministic authorization; the law |
-| `internal/tool/builtin/` | the ~54 tool adapters |
+| `internal/tool/builtin/` | the 55 tool adapters |
 | `internal/engagement/` | engagement + scope + rules-of-engagement model |
 | `internal/audit/` | append-only, tamper-evident audit log |
 | `internal/evidence/`, `internal/report/` | HTTP archive (capture, index, hash, HAR export) + report rendering |
 | `internal/webui/` | `tyto serve` web UI |
+| `internal/blue/`, `internal/purple/` | the DEFENSIVE half: log ingest, Sigma detection, triage, response, ATT&CK coverage, and the purple loop (attack → prove detection → draft the missing rule) |
+| `internal/proxy/` | scoped intercepting proxy — browse the target and tyto learns its surface |
 | `configs/`, `engagements/` | example + template engagement files |
 | `docs/` | ETHICS, ARCHITECTURE, MCP, RANGE, LAUNCH, ROADMAP, operating guides |
 | `.github/assets/` | original artwork (SVG sources + committed PNG renders) |
