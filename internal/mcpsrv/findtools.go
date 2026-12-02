@@ -81,11 +81,16 @@ var toolSynonyms = map[string][]string{
 	// ONLY retrieval terms are these. Without them the cross-identity authz
 	// adapter is unreachable by any natural-language intent, which is how it
 	// landed: lane G built it and lane A had already frozen its corpus.
-	"authmatrix":   {"authz", "authorization", "matrix", "bola", "bfla", "idor", "cross", "tenant", "tenants", "identity", "identities", "another", "user", "users", "role", "roles", "forced", "browsing", "object", "horizontal", "vertical", "session", "sessions", "replay"},
-	"subtakeover":  {"takeover", "dangling", "cname", "subdomain", "orphan"},
-	"subfinder":    {"subdomain", "subdomains", "enumerate", "passive", "dns", "brute"},
-	"secretscan":   {"secret", "secrets", "key", "keys", "token", "credential", "apikey", "leak", "leaked", "hardcoded"},
-	"jsmine":       {"javascript", "js", "bundle", "source", "endpoint", "endpoints", "mine"},
+	"authmatrix":  {"authz", "authorization", "matrix", "bola", "bfla", "idor", "cross", "tenant", "tenants", "identity", "identities", "another", "user", "users", "role", "roles", "forced", "browsing", "object", "horizontal", "vertical", "session", "sessions", "replay"},
+	"subtakeover": {"takeover", "dangling", "cname", "subdomain", "orphan"},
+	"subfinder":   {"subdomain", "subdomains", "enumerate", "passive", "dns", "brute"},
+	"secretscan":  {"secret", "secrets", "key", "keys", "token", "credential", "apikey", "leak", "leaked", "hardcoded"},
+	"jsmine":      {"javascript", "js", "bundle", "source", "endpoint", "endpoints", "mine"},
+	// Client-side (item G8). domsink is the only route to a DOM XSS whose source
+	// is the URL fragment, and "xss" alone must not land only on webinject: a
+	// reflected-XSS probe cannot see a sink the server never receives.
+	"domsink":      {"dom", "dom-based", "client-side", "client", "xss", "sink", "sinks", "innerhtml", "eval", "document.write", "fragment", "hash", "postmessage", "sri", "subresource", "integrity", "static", "analysis"},
+	"sourcemap":    {"sourcemap", "source-map", "sourcemappingurl", "map", "sources", "sourcescontent", "disclosure", "disclosed", "original", "unminified", "minified", "bundle", "webpack", "vite"},
 	"spacrawl":     {"spa", "javascript", "headless", "browser", "rendered", "react", "angular", "vue", "crawl", "dynamic"},
 	"jwtcheck":     {"jwt", "json", "web", "token", "alg", "none", "signature", "forge", "forged", "claim"},
 	"oidccheck":    {"oidc", "oauth", "openid", "connect", "discovery", "well-known", "issuer", "jwks", "pkce", "state", "implicit", "authorize", "id_token", "idtoken", "token", "alg", "none", "unsigned", "sso", "federation", "audience"},

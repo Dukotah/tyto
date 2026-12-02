@@ -14,6 +14,7 @@ cvematch	scan	low
 defaultcreds	identity	high
 dirfuzz	scan	low
 dnsenum	recon	passive
+domsink	recon	low
 dotgit	scan	low
 emailsec	recon	passive
 exploitdb	recon	passive
@@ -46,6 +47,7 @@ redircheck	scan	low
 registryscan	scan	low
 secretscan	scan	low
 smbenum	identity	medium
+sourcemap	recon	low
 spacrawl	recon	low
 sqliexploit	exploit	high
 sqlmap	exploit	high
