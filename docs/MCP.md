@@ -65,7 +65,7 @@ new `--engagement`.
 | `tyto_execute` | Run one registered tool against an in-scope target. Passes the guard, then returns a context-budgeted summary of output + findings + assets + credentials, tagged with a `result_id`. Gated actions return `BLOCKED` until re-called with `approve: true`. |
 | `tyto_kali` | Run an **arbitrary** command in the Kali backend — the full distro, for anything the built-in tools don't cover. Read-only commands run within the ceiling; any state-changing command is forced through human approval. Contained to the Kali VM, never tyto's own host. |
 | `tyto_findings` | Dump accumulated assets, findings (with severity) and recovered credentials (redacted). The agent's persistent memory across the run. |
-| `tyto_report` | Render the markdown penetration-test report from everything discovered so far. |
+| `tyto_report` | Render the report from everything discovered so far. `format=md` (default) is the human report; `format=json` is the same structure `tyto run --report-format json` writes, which is what the range scorer reads (`proving-ground/score.py`). |
 | `tyto_result` | Fetch part of a previous result in full, by `result_id` + dotted `path` (`output`, `findings`, `findings.0.evidence`, `assets`, `credentials`). The drill-down behind the per-call budget below. |
 
 ### `tyto_execute` arguments

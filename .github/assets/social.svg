@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img"
+     aria-label="tyto — AI-orchestrated penetration testing. The AI is the strategist. The guard is the law. github.com/Dukotah/tyto">
+  <defs>
+    <radialGradient id="g2" cx="76%" cy="2%" r="80%">
+      <stop offset="0%"   stop-color="#1d2e42"/>
+      <stop offset="55%"  stop-color="#101722" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#0a0d12" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="g3" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0 H0 V40" fill="none" stroke="#141a24" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="96" y1="0" x2="900" y2="0">
+      <stop offset="0%"   stop-color="#e7b24c" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#e7b24c" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="640" fill="#0a0d12"/>
+  <rect width="1280" height="640" fill="url(#g3)" opacity="0.6"/>
+  <rect width="1280" height="640" fill="url(#g2)"/>
+  <g fill="none" stroke="#1d2735" stroke-width="1.6" opacity="0.95">
+    <circle cx="1120" cy="210" r="170"/>
+    <circle cx="1120" cy="210" r="248"/>
+    <circle cx="1120" cy="210" r="98" stroke-dasharray="3 10"/>
+    <path d="M1120 20 V 110 M1120 310 V 400 M930 210 H 1020 M1220 210 H 1310" stroke="#1d2735"/>
+  </g>
+
+  <!-- mark -->
+  <g transform="translate(92 142) scale(1.12)">
+    <path d="M120 50 C 102 22 58 26 48 74 C 40 114 48 164 72 198 C 92 226 112 240 120 248
+             C 128 240 148 226 168 198 C 192 164 200 114 192 74 C 182 26 138 22 120 50 Z"
+          fill="none" stroke="#2b3443" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M120 66 C 106 46 72 50 64 86 C 58 118 66 158 86 186 C 100 206 114 218 120 224
+             C 126 218 140 206 154 186 C 174 158 182 118 176 86 C 168 50 134 46 120 66 Z"
+          fill="none" stroke="#1f2630" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="86" cy="112" r="34" fill="none" stroke="#e7b24c" stroke-width="4"/>
+    <circle cx="86" cy="112" r="25" fill="none" stroke="#8a6f32" stroke-width="1.5" stroke-dasharray="2.5 6"/>
+    <path d="M86 70 V 92 M86 132 V 154 M52 112 H 68 M104 112 H 126" stroke="#3a4555" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="86" cy="112" r="12" fill="#e7b24c"/><circle cx="86" cy="112" r="4.5" fill="#0a0d12"/>
+    <circle cx="154" cy="112" r="34" fill="none" stroke="#e7b24c" stroke-width="4"/>
+    <circle cx="154" cy="112" r="25" fill="none" stroke="#8a6f32" stroke-width="1.5" stroke-dasharray="2.5 6"/>
+    <path d="M154 70 V 92 M154 132 V 154 M114 112 H 136 M172 112 H 188" stroke="#3a4555" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="154" cy="112" r="12" fill="#e7b24c"/><circle cx="154" cy="112" r="4.5" fill="#0a0d12"/>
+    <path d="M120 142 L 111 172 L 120 180 L 129 172 Z" fill="#e7b24c"/>
+    <path d="M96 202 H 144" stroke="#2b3443" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M100 196 V 208 M112 194 V 210 M128 194 V 210 M140 196 V 208" stroke="#2b3443" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
+
+  <g font-family="Space Grotesk">
+    <text x="398" y="252" font-size="158" font-weight="700" fill="#e7ecf2" letter-spacing="-6">tyto</text>
+    <text x="406" y="314" font-family="JetBrains Mono" font-size="17" fill="#e7b24c" letter-spacing="5.5">AUTHORIZED PENETRATION TESTING</text>
+    <text x="404" y="390" font-size="33" font-weight="500" fill="#e7ecf2">The AI is the strategist.</text>
+    <text x="404" y="434" font-size="33" font-weight="500" fill="#e7b24c">The guard is the law.</text>
+  </g>
+  <path d="M404 472 H 900" stroke="url(#g4)" stroke-width="1.6"/>
+
+  <path d="M0 562 H 1280" stroke="#1f2630" stroke-width="1.5"/>
+  <g font-family="JetBrains Mono" font-size="17" fill="#5f6978">
+    <text x="96" y="604"><tspan fill="#8b94a3">github.com/</tspan><tspan fill="#e7ecf2">Dukotah/tyto</tspan></text>
+    <text x="520" y="604">54 adapters &#183; MCP-drivable &#183; hash-chained audit</text>
+  </g>
+</svg>

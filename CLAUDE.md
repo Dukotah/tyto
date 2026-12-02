@@ -74,20 +74,62 @@ The guard failing *closed* is a feature.
 `tyto mcp --engagement <file>` exposes the arsenal over the Model Context Protocol
 so an external agent (e.g. Claude Code) becomes the operator — **every call still
 routed through the same Scope Guard, approval gate, and audit log.** Tools:
-`tyto_scope`, `tyto_list_tools`, `tyto_execute`, `tyto_kali` (arbitrary command in
-a contained Kali backend; state-changing commands forced through approval),
-`tyto_findings`, `tyto_report`. See [`docs/MCP.md`](docs/MCP.md).
+`tyto_scope`, `tyto_list_tools`, `tyto_execute`, `tyto_result` (drill into a past
+result past the per-call budget), `tyto_kali` (arbitrary command in a contained
+Kali backend; state-changing commands forced through approval), `tyto_findings`,
+`tyto_report` (`format=md` to read, `format=json` for the same structure
+`tyto run --report-format json` writes, which is what the range scorer reads).
+See [`docs/MCP.md`](docs/MCP.md).
+
+## The range (public benchmark)
+
+`proving-ground/` is both the engine's own regression gate and a **public
+challenge**: an operator of any kind drives the labs, `proving-ground/score.py`
+scores the resulting JSON report against the same answer keys, and submissions
+land in `LEADERBOARD.md`. `make range` stands the labs up and prints the MCP
+wiring line. Rules and the fixed mission brief: [`docs/RANGE.md`](docs/RANGE.md).
+The scorer must never learn which brain drove the run — that symmetry is the
+whole point, so keep `score.py` reading nothing but the report.
+
+**If you are changing `bench.py`, read this first.** `score.py` imports its
+whole scoring surface from it:
+
+```
+KEY  MULTI_KEY  SURF_KEY  SCHEMA  CHAIN_STAGES
+capability_depth  class_tier  precision  score_classes  score_decoys
+stage_ladder  surface_coverage  tier_summary  verify_manifests
+```
+
+Renaming or re-signaturing any of those breaks the public scorer —
+`bench.py`'s own suite stays green, because it does not import `score.py`.
+If you rename one, update `score.py` in the same commit. If you add a lab or an
+axis, `score.py` needs a matching flag or it will under-report by omitting it
+rather than failing, which is worse.
+
+`proving-ground/test_score.py` now guards both of those: it fails on a rename,
+and it fails when `bench.py` gains a lab `score.py` has no `--flag` for. Run it
+with `python3 -m pytest proving-ground/` alongside `go test ./...`. It exists
+because both failures had already happened once — the surfaces lab landed in
+`bench.py` and the public scorer quietly read the frontier tier as 3/10 where
+`bench.py` read 4/23 on the same run.
+
+This note exists because a lane cannot be told mid-flight: in-process lane
+agents have no inbox, so a constraint a lane needs has to be in the repo before
+the lane starts.
 
 ## Build, test, run
 
 Use the Makefile (targets are self-documented via `make help` if present):
 
 ```bash
+make help       # list every target
 make build      # build the tyto binary into ./bin
 make test       # go test ./...
 make eval       # hermetic planner/guard evaluation scorer (no GPU/model needed)
 make lint       # golangci-lint (must be installed)
 make fmt tidy   # format + go mod tidy
+make range      # stand up the local labs + print how to point an agent at them
+make assets     # re-render the README artwork from .github/assets/*.svg
 ```
 
 Common CLI subcommands: `run`, `mcp`, `serve` (web UI), `hunt`, `engagement`,
@@ -121,7 +163,10 @@ Common CLI subcommands: `run`, `mcp`, `serve` (web UI), `hunt`, `engagement`,
 | `internal/evidence/`, `internal/report/` | HTTP archive (capture, index, hash, HAR export) + report rendering |
 | `internal/webui/` | `tyto serve` web UI |
 | `configs/`, `engagements/` | example + template engagement files |
-| `docs/` | ETHICS, ARCHITECTURE, MCP, ROADMAP, operating guides |
+| `docs/` | ETHICS, ARCHITECTURE, MCP, RANGE, LAUNCH, ROADMAP, operating guides |
+| `.github/assets/` | original artwork (SVG sources + committed PNG renders) |
+| `AGENTS.md` | the short brief for any agent operating or editing tyto |
+| `docs/LAUNCH.md` | the state of the public repo and the plan to get traffic |
 
 ### The HTTP archive (how traffic gets recorded)
 

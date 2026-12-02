@@ -41,6 +41,7 @@ import (
 	"github.com/dukotah/tyto/internal/audit"
 	"github.com/dukotah/tyto/internal/chain"
 	"github.com/dukotah/tyto/internal/engagement"
+	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/report"
 	"github.com/dukotah/tyto/internal/state"
@@ -81,6 +82,12 @@ type Options struct {
 	// output is never discarded: it goes to the audit log and stays reachable
 	// through tyto_result.
 	ResultByteCeiling int
+	// NoArchive disables the HTTP evidence archive. Leave it false: the archive
+	// is what lets a finding cite the literal exchange that proves it, and what
+	// makes the report flag an unbacked "validated" claim as unproven. Turning
+	// it off does not make the session less safe (the guard is upstream of all
+	// of this), but it does make the resulting report unprovable.
+	NoArchive bool
 
 	Stdin  io.Reader // default os.Stdin
 	Stdout io.Writer // default os.Stdout
@@ -160,6 +167,24 @@ func Run(ctx context.Context, o Options) error {
 
 	srv := NewWithCeiling(eng, reg, g, alog, o.ResultByteCeiling).WithApprovals(queue)
 
+	// HTTP archive. The engine installs one per run; an agent-driven session
+	// needs the same thing for the same reason, or every finding it reports is
+	// a claim with nothing behind it. Install() records ONLY requests tagged
+	// with an action (execAction tags them), so nothing the driver itself does
+	// off the tool path can enter a client-facing archive.
+	archived := false
+	if !o.NoArchive {
+		store := evidence.NewMemStore()
+		restore, already := evidence.Install(store)
+		if already {
+			fmt.Fprintln(stderr, "warning: an HTTP archive is already installed; this session will not record, and its report cannot prove a finding")
+		} else {
+			defer restore()
+			srv.SetEvidence(store)
+			archived = true
+		}
+	}
+
 	fmt.Fprintf(stderr, "tyto mcp %s — engagement %s (%s)\n", version.Version, eng.ID, eng.Client)
 	if spec != "" {
 		fmt.Fprintf(stderr, "tool execution backend: %s\n", spec)
@@ -173,6 +198,11 @@ func Run(ctx context.Context, o Options) error {
 		fmt.Fprintf(stderr, "approval queue: %s\n", qp)
 	}
 	fmt.Fprintf(stderr, "result budget: %d bytes/call (full output in the audit log + tyto_result)\n", srv.ceilingBytes)
+	if archived {
+		fmt.Fprintln(stderr, "evidence: HTTP archive recording — findings cite the exchange that proves them")
+	} else {
+		fmt.Fprintln(stderr, "evidence: NOT recording — every finding in this session's report will be flagged unproven")
+	}
 
 	return srv.Serve(ctx, o.Stdin, o.Stdout)
 }
@@ -197,7 +227,21 @@ type Server struct {
 	// whether a gate applies. Never nil — NewWithCeiling installs an in-memory
 	// queue, which WithApprovals replaces with the persisted one.
 	approvals *approval.Queue
+
+	// evidence is the HTTP archive this session records into, or nil. It is what
+	// makes an agent-driven report provable: without it every finding the agent
+	// claims is validated would be reported with nothing behind it, and the
+	// proof gate downstream (internal/report, and the range scorer) would credit
+	// the claim. SetEvidence wires it; cmd/tyto/mcp.go installs the recorder.
+	evidence evidence.Store
 }
+
+// SetEvidence attaches the HTTP archive this session records into. Pass the same
+// store that was handed to evidence.Install, so the exchanges the recording
+// transport captures are the ones the report can cite. Nil disables the evidence
+// plane, which is honest but weaker: the report then says 0 exchanges and every
+// finding is flagged unproven rather than silently counted as proven.
+func (s *Server) SetEvidence(st evidence.Store) { s.evidence = st }
 
 // New builds a server over an already-wired engagement, registry, guard and audit
 // log. Exported so tests can drive the handler table directly.
@@ -398,10 +442,8 @@ func (s *Server) Handlers() map[string]ToolHandler {
 		"tyto_capabilities": func(context.Context, map[string]any) (string, bool) {
 			return s.capabilityText(), false
 		},
-		"tyto_report": func(context.Context, map[string]any) (string, bool) {
-			r := report.Build(s.eng, s.state)
-			r.AttachChains(s.chains)
-			return report.RenderReport(r), false
+		"tyto_report": func(_ context.Context, args map[string]any) (string, bool) {
+			return s.renderReport(argStr(args, "format"))
 		},
 		"tyto_execute": func(ctx context.Context, args map[string]any) (string, bool) {
 			return s.execAction(ctx, argStr(args, "tool"), argStr(args, "target"),
@@ -473,4 +515,33 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, w *bufio.Wr
 	}
 	out, isErr := s.Call(ctx, p.Name, p.Arguments)
 	s.reply(w, req.ID, textResult(isErr, out))
+}
+
+// renderReport renders the engagement report in the requested format.
+//
+// "md" (the default, and what an operator wants to read) and "json" — the same
+// structure `tyto run --report-format json` writes, so an agent-driven session
+// can be scored by exactly the same tooling as an engine-driven one. That is
+// what makes a range submission comparable: the scorer never has to know which
+// brain was in the seat. Facts only; this is the recorded state, not narrative.
+func (s *Server) renderReport(format string) (string, bool) {
+	// Build once and attach this session's chains before rendering, so BOTH
+	// formats carry the capability ledger. The JSON form is what the range
+	// scorer reads chain depth from — rendering it without AttachChains would
+	// report depth 0 on a run that actually crossed stages.
+	r := report.BuildWithEvidence(s.eng, s.state, s.evidence)
+	r.AttachChains(s.chains)
+
+	switch strings.ToLower(strings.TrimSpace(format)) {
+	case "", "md", "markdown":
+		return report.RenderReport(r), false
+	case "json":
+		b, err := json.MarshalIndent(r, "", "  ")
+		if err != nil {
+			return "report: cannot render json: " + err.Error(), true
+		}
+		return string(b), false
+	default:
+		return fmt.Sprintf("report: unknown format %q (want md|json)", format), true
+	}
 }

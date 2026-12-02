@@ -97,8 +97,8 @@ func TestStage2_HTTPProbePerDiscoveredHost_InScopeOnly(t *testing.T) {
 	st := newState(
 		state.Asset{ID: "d1", Type: "domain", Value: "b.example.com"},
 		state.Asset{ID: "d2", Type: "domain", Value: "a.example.com"},
-		state.Asset{ID: "h1", Type: "host", Value: "1.2.3.4"},           // not in scope
-		state.Asset{ID: "d3", Type: "domain", Value: "x.evil.com"},      // out of scope
+		state.Asset{ID: "h1", Type: "host", Value: "1.2.3.4"},                // not in scope
+		state.Asset{ID: "d3", Type: "domain", Value: "x.evil.com"},           // out of scope
 		state.Asset{ID: "u1", Type: "url", Value: "https://a.example.com/p"}, // not a probe target
 	)
 	got := Plan(st, scopeOf("example.com"), nil, Options{})

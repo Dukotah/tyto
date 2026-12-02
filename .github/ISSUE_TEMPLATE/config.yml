@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability in tyto
+    url: https://github.com/Dukotah/tyto/security/advisories/new
+    about: Guard bypass, audit tampering, evidence leakage, authorization forgery. Please report these privately.
+  - name: Read the ethics policy first
+    url: https://github.com/Dukotah/tyto/blob/main/docs/ETHICS.md
+    about: What tyto may and may not be pointed at. This is not optional reading.

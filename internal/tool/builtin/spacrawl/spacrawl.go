@@ -53,9 +53,9 @@ func (t *Tool) Category() action.Category { return action.CategoryRecon }
 func (t *Tool) MaxRisk() action.RiskLevel { return action.RiskLow }
 
 const (
-	defaultMaxPages = 10               // cap pages we navigate+render per run
-	defaultMaxDepth = 2                // cap link-follow depth from the start URL
-	maxEndpoints    = 50               // cap emitted endpoint assets
+	defaultMaxPages = 10                      // cap pages we navigate+render per run
+	defaultMaxDepth = 2                       // cap link-follow depth from the start URL
+	maxEndpoints    = 50                      // cap emitted endpoint assets
 	settleDefault   = 1500 * time.Millisecond // post-load wait for JS to render
 	settleMax       = 10 * time.Second
 	pageTimeout     = 20 * time.Second // per-page navigate+render budget
@@ -115,7 +115,7 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	visited := map[string]bool{}
 	endpoints := map[string]bool{} // dedup testable endpoint URLs (carry params)
 	queue := []queued{{u: start.String(), depth: 0}}
-	rendered := 0       // pages the browser actually rendered
+	rendered := 0        // pages the browser actually rendered
 	browserDown := false // set if Chrome could not be launched at all
 
 	for len(queue) > 0 && len(visited) < maxPages {

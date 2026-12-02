@@ -1,0 +1,45 @@
+# Localhost demo engagement — for trying tyto end-to-end against your OWN machine.
+# Authorized by definition: you own localhost. Scope is pinned to 127.0.0.1 so the
+# Scope Guard blocks anything else, even if the model proposes it.
+#
+#   python -m http.server 8080 &     # something for the web checks to hit
+#   tyto run --engagement configs/localhost.engagement.yaml --planner scripted
+#
+# --planner scripted drives portscan -> httpprobe -> webcheck over the in-scope
+# targets with no model. With a live server on :8080 you'll see real findings;
+# otherwise you'll just get closed-port results.
+
+id: ENG-LOCALHOST
+client: Self (localhost)
+description: Local demo of the recon -> scan -> web-check -> report pipeline.
+
+objectives:
+  - Enumerate locally exposed services.
+  - Check exposed HTTP services for basic hardening issues.
+
+authorization:
+  authorized_by: Operator (self-authorized; localhost is owned by the operator)
+  authorized_on: 2026-06-09
+  agreement_ref: self-owned-localhost
+
+scope:
+  in_scope:
+    - type: ip
+      value: 127.0.0.1
+    - type: url
+      value: http://127.0.0.1:8080/
+  out_of_scope: []
+
+rules_of_engagement:
+  max_risk: medium
+  allowed_categories:
+    - recon
+    - scan
+  forbidden_categories:
+    - exploit
+    - post-exploit
+    - identity
+    - dos
+  time_windows: []
+  max_requests_per_second: 20
+  max_concurrent_actions: 4

@@ -8,6 +8,7 @@ import (
 
 	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/approval"
+	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/tool"
 )
@@ -196,6 +197,16 @@ func (s *Server) execAction(ctx context.Context, toolName, target string, params
 
 	cctx, cancel := context.WithTimeout(ctx, PerCallTimeout)
 	defer cancel()
+	// Tag the action's context so every HTTP exchange this tool issues is
+	// archived and attributed to it, exactly as the engine does on its own
+	// admit path (internal/engine). No adapter has to know: the recording
+	// transport reads the tag off the context it was already given. Without
+	// this an agent-driven report cites nothing, and a claim of "validated"
+	// with no exchange behind it would be credited as proven downstream.
+	var cap *evidence.Capture
+	if s.evidence != nil {
+		cctx, cap = evidence.TagContext(cctx, toolName, id)
+	}
 	res, err := t.Execute(cctx, a)
 	if err != nil {
 		_ = s.audit.Record("result", map[string]any{"action": id, "success": false, "error": err.Error(), "source": "mcp"})
@@ -203,8 +214,19 @@ func (s *Server) execAction(ctx context.Context, toolName, target string, params
 	}
 
 	// 4. Fold results into shared state (the agent's persistent memory).
+	//    Bind this action's captured exchanges to every finding it produced
+	//    first, so a finding's proof is the literal traffic behind it. A finding
+	//    with no bound exchange is flagged unproven by internal/report, which is
+	//    what stops an agent being paid for an assertion it never observed.
+	var exchangeIDs []string
+	if s.evidence != nil && cap != nil {
+		exchangeIDs = cap.IDs()
+	}
 	var newFindings, newAssets, newCreds int
 	for _, f := range res.Findings {
+		if len(exchangeIDs) > 0 {
+			s.evidence.Associate(f.ID, exchangeIDs...)
+		}
 		if s.state.AddFinding(f) {
 			newFindings++
 		}

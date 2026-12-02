@@ -418,3 +418,32 @@ hardened mode (Linux-only egress/sandbox).
 - Embedding GPL/AGPL/NPSL code into the binary (shell-out only).
 - Over-promising full-autonomous kill-chaining — the local-model gap is real; tyto
   wins on capability breadth under provable scope control, trust, and offline operation.
+
+## Lint backlog (opened 2026-12-02)
+
+`golangci-lint` had never actually run against this repository: the CI workflow
+recorded zero runs until 2026-12-02, so nothing was ever held to `.golangci.yml`.
+The first real run reported **46 issues**, none of them new:
+
+| Linter | Count |
+|---|---|
+| revive | 27 |
+| staticcheck | 8 |
+| gocritic | 5 |
+| errcheck | 3 |
+| goimports | 1 |
+| unconvert | 1 |
+| unused | 1 |
+
+The `lint` job is therefore `continue-on-error` for now, and `build-test` is the
+gate. This is a deliberate, temporary state and it is recorded here rather than
+left as a quiet flag in the workflow: a job that always fails teaches people to
+stop reading it, and a backlog nobody wrote down is a backlog nobody pays.
+
+`gofmt` was the one exception and is already fixed — five files were not
+formatted, which is a genuine regression rather than accumulated debt, and
+cheap to correct safely.
+
+**Done when:** the 46 are triaged (fixed, or deliberately disabled in
+`.golangci.yml` with a reason), `continue-on-error` is deleted from
+`.github/workflows/ci.yml`, and lint gates like `build-test` does.
