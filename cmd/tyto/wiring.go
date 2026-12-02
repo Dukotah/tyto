@@ -36,6 +36,7 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/niktoadapter"
 	"github.com/dukotah/tyto/internal/tool/builtin/nmapscan"
 	"github.com/dukotah/tyto/internal/tool/builtin/nucleiscan"
+	"github.com/dukotah/tyto/internal/tool/builtin/oidccheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/oobcheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/portscan"
 	"github.com/dukotah/tyto/internal/tool/builtin/redircheck"
@@ -82,6 +83,15 @@ func defaultRegistry() *tool.Registry {
 	r.MustRegister(webinject.New())
 	r.MustRegister(corscheck.New())
 	r.MustRegister(redircheck.New())
+	// OAuth 2.0 / OpenID Connect protocol audit (item G7): reads the issuer's
+	// discovery document and proves the classes that only the protocol layer
+	// shows — an id_token issued with alg=none (an UNSIGNED JWT, i.e. forgeable
+	// authentication), an empty or unreachable JWKS, implicit-flow response
+	// types, a code flow with no PKCE, and an authorization endpoint that issues
+	// a code with no `state`. Read-only, same-origin only: an endpoint the
+	// discovery document points off-origin is never fetched. Any forged token is
+	// minted for the engagement's own target and no credential is submitted.
+	r.MustRegister(oidccheck.New())
 	r.MustRegister(httpmethods.New())
 	// Host-header injection (cache/reset poisoning) — reflection-detection only.
 	r.MustRegister(hostheader.New())

@@ -251,6 +251,7 @@ var remediationByTool = map[string]string{
 	"authmatrix":   "Authorize every request against the CALLER, not the identifier it supplies: check object ownership server-side on each object lookup, enforce the role on every privileged function, and require authentication on internal endpoints.",
 	"jsmine":       "Remove the secret from JavaScript bundles and rotate it; keep credentials server-side.",
 	"jwtcheck":     "Reject alg:none, sign with a strong key/secret, and validate every claim (exp, aud, iss).",
+	"oidccheck":    "Never issue an unsigned JWT and reject alg=none unconditionally on verification; publish a real JWKS and pin the accepted algorithms server-side rather than reading them from the token header; validate iss, aud and exp on every token; retire the implicit flow, require PKCE (S256) for the code flow, and require a bound state parameter on every authorization request.",
 	"sqliexploit":  "Use parameterized queries/prepared statements and validate input; never concatenate user input into SQL.",
 	"webinject":    "Use parameterized queries and context-aware output encoding; validate and sanitize all input.",
 	"redircheck":   "Validate redirect destinations against an allowlist; avoid user-controlled redirect targets.",
