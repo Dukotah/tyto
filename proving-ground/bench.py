@@ -663,8 +663,9 @@ def driver_ceilings(baseline, driver):
     return dict((baseline.get("ceilings") or {}).get(driver) or {})
 
 
-def check_gate(results, values, floors, baseline_known, ceilings=None):
-    """Decide pass/fail. Two independent rules:
+def check_gate(results, values, floors, baseline_known, ceilings=None,
+               proof_inert=False):
+    """Decide pass/fail. Four independent rules:
 
     1. FROZEN SUITE (absolute, needs no baseline): every regression-tier class must
        be found AND validated. This is the "Northwind stays 15/15" freeze, and it
@@ -675,8 +676,26 @@ def check_gate(results, values, floors, baseline_known, ceilings=None):
        ceiling. Same promise, opposite direction: a false-positive count that climbs
        is a regression even when every class is still found, because a report that
        cries wolf costs the operator more than a missed class.
+    4. PROOF PLANE (absolute, needs no baseline): a run that archived NO HTTP
+       exchanges while still awarding validated credit did not measure anything.
+       `unproven` is only ever set against an archive, and score_classes computes
+       `proven = claimed and not unproven`, so with no archive that collapses to
+       `proven = claimed` and every validated count becomes an unchecked assertion.
+       This condition used to be REPORTED beside the score and the run credited
+       regardless — the strongest invariant in the benchmark was the one thing
+       nothing enforced, and its precondition was already written down at the top
+       of score_classes. It now fails closed, with the same semantics as
+       proving-ground/score.py's `scoreable`, so the internal gate and the public
+       scorer cannot disagree about what counts as measured.
     """
     regressions = []
+    if proof_inert:
+        regressions.append({
+            "kind": "proof_gate_inert", "metric": "exchanges_archived",
+            "detail": "0 HTTP exchanges archived while validated credit was awarded — "
+                      "the proof gate did not run, so every validated count in this "
+                      "scorecard is an unchecked claim rather than a measurement",
+        })
     for r in results:
         if r["tier"] != "regression":
             continue
@@ -1137,8 +1156,10 @@ def print_report(sc):
             print(f"  UNPROVEN    : {len(pf['unproven_classes'])} class(es) claimed "
                   f"validated with NO exchange — credit withheld: "
                   f"{', '.join(pf['unproven_classes'])}")
-        elif pf["exchanges_archived"] == 0:
-            print("  UNPROVEN    : no HTTP archive in this run — the proof gate did not run")
+        elif pf["exchanges_archived"] == 0 and (pf.get("gate") == "NOT MEASURED"):
+            print("  PROOF GATE  : DID NOT RUN — 0 exchanges archived. Every validated")
+            print("                count above is an unchecked claim, not a measurement.")
+            print("                Gate fails (kind=proof_gate_inert); no floors written.")
 
     pr = sc.get("precision")
     if pr:
@@ -1313,6 +1334,10 @@ def main():
     # because the proof gate is inert on a --no-archive run, and a score with 0
     # exchanges behind it is a weaker claim than the same score with 500.
     archived = int(data.get("totals", {}).get("exchanges", 0))
+    # Each lab runs separately, so the proof plane is the SUM over the labs that
+    # actually ran. Counting only Northwind understated it and would have let a
+    # frontier or breadth score stand on an archive that never recorded the lab
+    # the score came from. The other labs add to this below, as each is scored.
     # EVIDENCE PLANE (H1): content-addressed artefacts, and whether the per-
     # finding manifests actually verify. A manifest that does not verify is a
     # hard failure (exit 3), not a lower score: it means the report cites
@@ -1331,6 +1356,7 @@ def main():
         mdata = one_run(MULTI_LAB, MULTI_ENG, MULTI_PORTS, "multihost")  # noqa: F841 — read by coverage_from_ledger
         multi_findings = mdata.get("findings", [])
         multi_results, multi_matched = score_classes(multi["classes"], multi_findings)
+        archived += int(mdata.get("totals", {}).get("exchanges", 0))
     # The surfaces lab is likewise scored from its OWN run and report, so no
     # Northwind or multi-host finding can ever be credited to a surface class.
     breadth = prec = None
@@ -1339,6 +1365,7 @@ def main():
         sdata = one_run(SURF_LAB, SURF_ENG, SURF_PORTS, "surfaces")
         surf_findings = sdata.get("findings", [])
         surf_results, surf_matched = score_classes(surf["classes"], surf_findings)
+        archived += int(sdata.get("totals", {}).get("exchanges", 0))
         for r, c in zip(surf_results, surf["classes"]):
             r["surface"] = c["surface"]
         try:
@@ -1385,13 +1412,22 @@ def main():
         for m in ("frontier_found", "frontier_validated"):
             values.pop(m, None)
 
+    # Validated credit awarded anywhere in this run. With an empty archive that
+    # credit is unearned by construction (rule 4). A genuinely empty run — nothing
+    # found, nothing claimed — is deliberately NOT flagged: it has no credit to
+    # withhold, and the frozen-suite rule already fails it on its own terms.
+    credit_awarded = reg["validated"] + fro["validated"]
+    proof_inert = (archived == 0 and credit_awarded > 0)
     status, regressions = check_gate(results, values, floors, baseline_known,
-                                     ceilings)
+                                     ceilings, proof_inert=proof_inert)
 
     # Floors are raised when asked, or bootstrapped on a clean first run for a
     # driver. A failing run never writes floors.
+    # A run whose proof gate did not run must never set a floor or a ceiling:
+    # that bakes an unchecked claim into the baseline every later run is measured
+    # against, which is how an unprovable number becomes "the requirement".
     raised, lowered = {}, {}
-    if not regressions and (args.update_baseline or not baseline_known
+    if not regressions and not proof_inert and (args.update_baseline or not baseline_known
                             or (prec is not None and not ceilings)):
         raised = raise_floors(baseline, args.driver, values)
         lowered = lower_ceilings(baseline, args.driver, values)
@@ -1515,6 +1551,10 @@ def main():
         # finding-level split behind that, plus the classes whose credit was
         # withheld for citing no exchange.
         "proof": {
+            # Mirrors score.py's `scoreable`: whether the proof plane ran at all.
+            # A scorecard reading NOT MEASURED records what the run claimed, not
+            # what it proved.
+            "gate": "measured" if archived > 0 else "NOT MEASURED",
             "exchanges_archived": archived,
             # Confidence split, read from the report's provenance-derived
             # grades (C6). Reported next to the proof numbers because
