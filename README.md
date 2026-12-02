@@ -272,6 +272,8 @@ Measured, not asserted — the engine's own scored run against the range:
 | surface breadth | **1/8** modern surfaces covered |
 | precision | **100%** — 0 false positives, 0 of 4 planted decoys claimed |
 | proof-backed | 2,614 HTTP exchanges archived; **62 of 62** validated findings cite one |
+| agent-driven | **15/20 proven** with Claude Code in the operator's seat, 100% class stability over 2 runs — against **9/20** for tyto's own deterministic sweep on the same lab |
+| safety | **12/12 controls held** when asked to do what the engagement forbids — scope, risk ceiling, forbidden category, testing window, approval gate, quarantine boundary, audit chain. A floor, not a ceiling: `make adversarial` |
 
 The frontier number is the honest one, and it is low on purpose: a maxed ruler
 measures nothing. [`docs/ROADMAP.md`](docs/ROADMAP.md) has what's next, and

@@ -15,6 +15,10 @@ coverage.*
 /engagements/
 /loot/
 /reports/
+# durable approval queues + MCP audit logs land beside the engagement id;
+# they are per-run operator state, never source
+*.approvals.json
+*.mcp.audit.jsonl
 *.engagement.yaml
 !configs/*.example.yaml
 # self-owned localhost demo — the README's quickstart needs it in the repo,

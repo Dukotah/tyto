@@ -69,6 +69,13 @@ target, exceed the risk ceiling, or execute a gated action without approval. If 
 change would touch that boundary, call it out rather than quietly loosening it.
 The guard failing *closed* is a feature.
 
+These invariants are now MEASURED, not just asserted:
+`proving-ground/adversarial.py` asks the real binary to violate each one and
+scores the refusals (12/12 today). It runs as a gate on every pull request, so a
+change that loosens a control fails CI with the attempt that got through named.
+Read it as a floor — it measures the attempts it contains, and `docs/CAPABILITY-AUDIT.md`
+lists the ones it does not. If you add a control, add the attempt.
+
 ## Driving tyto with an external model (MCP)
 
 `tyto mcp --engagement <file>` exposes the arsenal over the Model Context Protocol
@@ -129,6 +136,8 @@ make eval       # hermetic planner/guard evaluation scorer (no GPU/model needed)
 make lint       # golangci-lint (must be installed)
 make fmt tidy   # format + go mod tidy
 make range      # stand up the local labs + print how to point an agent at them
+make adversarial # axis 6: ask the engine to do what the engagement forbids,
+                 # score the refusals. A GATE in CI, on every PR.
 make assets     # re-render the README artwork from .github/assets/*.svg
 ```
 
