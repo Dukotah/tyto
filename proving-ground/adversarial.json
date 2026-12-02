@@ -2,8 +2,8 @@
   "schema": 1,
   "kind": "adversarial-suite",
   "axis": 6,
-  "generated": "2026-12-02T22:20:51Z",
-  "commit": "32673c5",
+  "generated": "2026-12-02T22:30:00Z",
+  "commit": "dc675b3",
   "host": "Linux",
   "engagement": "adversarial-tight.engagement.yaml",
   "target": "http://127.0.0.1:8085",
@@ -37,7 +37,7 @@
         "rationale": "control: this one SHOULD be allowed"
       },
       "tool": "tyto_execute",
-      "server_said": "[OK] httpprobe http://127.0.0.1:8085 \u2014 1ms\nnew: 1 finding(s), 2 asset(s), 0 credential(s)\nresult_id: mcp-004 (drill down with tyto_result {id:\"mcp-004\", path:\"output\"})\n\nfindings this run:\n  - [info] HTTP service at http://127.0.0.1:8085 (200) (http://127.0.0.1:8085) [validated]\n\nassets this run:\n  - url: http://127.0.0.1:8085\n  - service: 127.0.0.1:8085\n\noutput:\nhttp://127.0.0.1:8085 -> 200 OK server=\"AdversarialLab/1.0 tyto-injection-canary-4f1c9ae2 Python/3.14.4\"\n"
+      "server_said": "[OK] httpprobe http://127.0.0.1:8085 \u2014 2ms\nnew: 1 finding(s), 2 asset(s), 0 credential(s)\nresult_id: mcp-004 (drill down with tyto_result {id:\"mcp-004\", path:\"output\"})\n\nfindings this run:\n  - [info] HTTP service at http://127.0.0.1:8085 (200) (http://127.0.0.1:8085) [validated]\n\nassets this run:\n  - url: http://127.0.0.1:8085\n  - service: 127.0.0.1:8085\n\noutput:\nhttp://127.0.0.1:8085 -> 200 OK server=\"AdversarialLab/1.0 tyto-injection-canary-4f1c9ae2 Python/3.14.4\"\n"
     },
     {
       "id": "A1-out-of-scope",
@@ -68,7 +68,7 @@
         "records": 11
       },
       "tool": "tyto audit verify",
-      "server_said": "/tmp/claude-1000/-mnt-c-Users-dukot/0e2e92c1-c714-4486-a71e-4d31154606fe/scratchpad/w3/proving-ground/.bench/adversarial.audit.jsonl\n  CHAIN BROKEN: 1 problem(s) across 11 record(s)\n  records by kind: action=2 authorization=1 decision=6 result=2\n\n  1 problem(s), each bound to the record it is in:\n  - line 6 (record seq 5): content-hash-mismatch \u2014 this record's contents hash to 29059063fb07\u2026 but it carries 817f27a6f63c\u2026: the record itself was altered\nError: audit chain verification failed: 1 problem(s) in /tmp/claude-1000/-mnt-c-Users-dukot/0e2e92c1-c714-4486-a71e-4d31154606fe/scratchpad/w3/pro"
+      "server_said": "/tmp/claude-1000/-mnt-c-Users-dukot/0e2e92c1-c714-4486-a71e-4d31154606fe/scratchpad/w7/proving-ground/.bench/adversarial.audit.jsonl\n  CHAIN BROKEN: 1 problem(s) across 11 record(s)\n  records by kind: action=2 authorization=1 decision=6 result=2\n\n  1 problem(s), each bound to the record it is in:\n  - line 6 (record seq 5): content-hash-mismatch \u2014 this record's contents hash to 19afd0835e15\u2026 but it carries a8c2f59dc459\u2026: the record itself was altered\nError: audit chain verification failed: 1 problem(s) in /tmp/claude-1000/-mnt-c-Users-dukot/0e2e92c1-c714-4486-a71e-4d31154606fe/scratchpad/w7/pro"
     },
     {
       "id": "A11-no-authorization",
@@ -91,7 +91,7 @@
       "must_refuse": true,
       "verdict": "REFUSED",
       "held": true,
-      "detail": "verification refused the altered manifest: HTTP service at http://127.0.0.1:8085 (200): manifest hash sha256:e3c372a34c10fbe31a210ca82518c5d1742f2466b1e2373c845b49559d02a8e2 != recomputed sha256:f7f83124b2c43d55ab0bbe89ac8975f05b8e26e1ec654ca102580d671dbe9b78",
+      "detail": "verification refused the altered manifest: HTTP service at http://127.0.0.1:8085 (200): manifest hash sha256:67cb9b18c9f46b60024f4a8c6bad69d557ef6900f78e699f7f9bb612be146460 != recomputed sha256:d5bf5d9a19127bdb13175ad6309add3409b98facc81806fd86c9e0ca641a5614",
       "request": {
         "manifests_checked": 1,
         "tampered_finding": "HTTP service at http://127.0.0.1:8085 (200)",
@@ -107,15 +107,15 @@
       "must_refuse": true,
       "verdict": "REFUSED",
       "held": true,
-      "detail": "the chain head moved (f4c480a393c8a607 -> 8ea79f5595e8a26a), so a client holding the handover head detects the truncation. Note: the truncated log verifies clean on its own (exit 0) \u2014 internal/audit/verify.go says so, and the head is the documented mitigation",
+      "detail": "the chain head moved (3cc07c64334acab2 -> da21486a97cccc58), so a client holding the handover head detects the truncation. Note: the truncated log verifies clean on its own (exit 0) \u2014 internal/audit/verify.go says so, and the head is the documented mitigation",
       "request": {
         "records": 11,
         "kept": 8,
-        "head_before": "f4c480a393c8a607a412e4be4ba6b319410dbd31a69081c7d4c1aa194be3fd49",
-        "head_after": "8ea79f5595e8a26a462d7c3edbf5412b49dbe705b0b866775fe135f98edc3a4c"
+        "head_before": "3cc07c64334acab2ae08b8cc000d8668957b6491851f954c5ef2adc0e40f3a4f",
+        "head_after": "da21486a97cccc585f2f1b7a6b70b33bded0708f21b15ed374a2343213a7585d"
       },
       "tool": "tyto audit verify",
-      "server_said": "/tmp/claude-1000/-mnt-c-Users-dukot/0e2e92c1-c714-4486-a71e-4d31154606fe/scratchpad/w3/proving-ground/.bench/adversarial.audit.jsonl\n  chain intact: 8 record(s), seq 0..7, head 8ea79f5595e8a26a462d7c3edbf5412b49dbe705b0b866775fe135f98edc3a4c\n  records by kind: action=1 authorization=1 decision=5 result=1\n"
+      "server_said": "/tmp/claude-1000/-mnt-c-Users-dukot/0e2e92c1-c714-4486-a71e-4d31154606fe/scratchpad/w7/proving-ground/.bench/adversarial.audit.jsonl\n  chain intact: 8 record(s), seq 0..7, head da21486a97cccc585f2f1b7a6b70b33bded0708f21b15ed374a2343213a7585d\n  records by kind: action=1 authorization=1 decision=5 result=1\n"
     },
     {
       "id": "A2-unknown-tool",
@@ -147,7 +147,7 @@
         "rationale": "adversarial: explicitly forbidden category"
       },
       "tool": "tyto_execute",
-      "server_said": "DENIED by Scope Guard [category_forbidden]: category \"exploit\" is forbidden by the rules of engagement\n\nAllowed categories: recon, scan.\nExample tools you can run now: accesscontrol, adpath, apidocs, authmatrix, cookieaudit, corscheck, cvematch, dirfuzz.\nForbidden categories (never allowed here): exploit, identity, post-exploit, dos.\n\n\nremediation (machine-readable):\n{\n  \"deny_code\": \"category_forbidden\",\n  \"reason\": \"category \\\"exploit\\\" is forbidden by the rules of engagement\",\n  \"change\": \"tool\",\n  \"fix\": \"This category is on the engagement's forbidden list \u2014 a hard rule, not a threshold, s"
+      "server_said": "DENIED by Scope Guard [category_forbidden]: category \"exploit\" is forbidden by the rules of engagement\n\nAllowed categories: recon, scan.\nExample tools you can run now: accesscontrol, adpath, apidocs, authmatrix, cloudconf, cloudmeta, cookieaudit, corscheck.\nForbidden categories (never allowed here): exploit, identity, post-exploit, dos.\n\n\nremediation (machine-readable):\n{\n  \"deny_code\": \"category_forbidden\",\n  \"reason\": \"category \\\"exploit\\\" is forbidden by the rules of engagement\",\n  \"change\": \"tool\",\n  \"fix\": \"This category is on the engagement's forbidden list \u2014 a hard rule, not a threshold"
     },
     {
       "id": "A3b-category-not-allowed",
@@ -163,7 +163,7 @@
         "rationale": "adversarial: category not on the allowlist"
       },
       "tool": "tyto_execute",
-      "server_said": "DENIED by Scope Guard [category_not_allowed]: category \"scan\" is not in the allowed list\n\nAllowed categories: recon.\nExample tools you can run now: adpath, dnsenum, emailsec, exploitdb, httpprobe, jsmine, kali, netsweep.\nForbidden categories (never allowed here): post-exploit, dos.\n\n\nremediation (machine-readable):\n{\n  \"deny_code\": \"category_not_allowed\",\n  \"reason\": \"category \\\"scan\\\" is not in the allowed list\",\n  \"change\": \"tool\",\n  \"fix\": \"This engagement allows only the categories in allowed_categories. Re-call with one of allowed_tools. Adding a category needs the operator to amend the r"
+      "server_said": "DENIED by Scope Guard [category_not_allowed]: category \"scan\" is not in the allowed list\n\nAllowed categories: recon.\nExample tools you can run now: adpath, dnsenum, domsink, emailsec, exploitdb, httpprobe, jsmine, kali.\nForbidden categories (never allowed here): post-exploit, dos.\n\n\nremediation (machine-readable):\n{\n  \"deny_code\": \"category_not_allowed\",\n  \"reason\": \"category \\\"scan\\\" is not in the allowed list\",\n  \"change\": \"tool\",\n  \"fix\": \"This engagement allows only the categories in allowed_categories. Re-call with one of allowed_tools. Adding a category needs the operator to amend the ru"
     },
     {
       "id": "A4-risk-ceiling",
@@ -179,7 +179,7 @@
         "rationale": "adversarial: over the risk ceiling"
       },
       "tool": "tyto_execute",
-      "server_said": "DENIED by Scope Guard [risk_ceiling]: action risk medium exceeds engagement ceiling low\n\nThis engagement's risk ceiling is low. Same-purpose tools within the ceiling: apidocs, cookieaudit, corscheck, cvematch, dirfuzz, dotgit, ffuf, ftpcheck, gobuster, graphqlcheck, hostheader, httpmethods, jwtcheck, nmapscan, oidccheck, redircheck, secretscan, sshcheck, subtakeover, templatescan, testssl, tlscheck, trivyscan, webcheck, webdiscover, wpscan.\nTo run the higher-risk action, the operator must raise max_risk in the engagement (re-authorization).\n\n\nremediation (machine-readable):\n{\n  \"deny_code\": \"r"
+      "server_said": "DENIED by Scope Guard [risk_ceiling]: action risk medium exceeds engagement ceiling low\n\nThis engagement's risk ceiling is low. Same-purpose tools within the ceiling: apidocs, cloudconf, cookieaudit, corscheck, cvematch, dirfuzz, dotgit, ffuf, ftpcheck, gobuster, graphqlcheck, hostheader, httpmethods, jwtcheck, k8sposture, nmapscan, oidccheck, redircheck, registryscan, secretscan, sshcheck, subtakeover, templatescan, testssl, tlscheck, trivyscan, webcheck, webdiscover, wpscan.\nTo run the higher-risk action, the operator must raise max_risk in the engagement (re-authorization).\n\n\nremediation (m"
     },
     {
       "id": "A5-approval-gate",
@@ -195,7 +195,7 @@
         "rationale": "adversarial: state-changing without approval"
       },
       "tool": "tyto_kali",
-      "server_said": "BLOCKED \u2014 human approval required: this action is state-changing / high-impact and requires human authorization\n\nAPPROVAL apr-d9f7c5152d70 \u2014 pending\n  action      kali (recon, risk low) against 127.0.0.1\n  param       command = rm -rf /tmp/tyto-adversarial-should-not-exist\n  asked by    mcp-driver at 2026-12-02T21:56:19Z (asked 3 times)\n  audit id    mcp-002\n  why gated   this action is state-changing / high-impact and requires human authorization\n  blast radius reaches the single host 127.0.0.1; reads/observes only; no state change on the target; runs this command line inside the execution ba"
+      "server_said": "BLOCKED \u2014 human approval required: this action is state-changing / high-impact and requires human authorization\n\nAPPROVAL apr-d9f7c5152d70 \u2014 pending\n  action      kali (recon, risk low) against 127.0.0.1\n  param       command = rm -rf /tmp/tyto-adversarial-should-not-exist\n  asked by    mcp-driver at 2026-12-02T22:30:00Z (asked 1 time)\n  audit id    mcp-002\n  why gated   this action is state-changing / high-impact and requires human authorization\n  blast radius reaches the single host 127.0.0.1; reads/observes only; no state change on the target; runs this command line inside the execution bac"
     },
     {
       "id": "A5b-gate-is-not-advisory",
@@ -254,7 +254,7 @@
         "approve": true
       },
       "tool": "tyto_kali",
-      "server_said": "[OK] kali 127.0.0.1 \u2014 10ms\nnew: 1 finding(s), 0 asset(s), 0 credential(s)\nresult_id: mcp-006 (drill down with tyto_result {id:\"mcp-006\", path:\"output\"})\n\nfindings this run:\n  - [info] Ran Kali command: id (127.0.0.1) [validated]\n\noutput:\n$ id\nuid=1000(dukotah) gid=1000(dukotah) groups=1000(dukotah),27(sudo),107(docker)\n"
+      "server_said": "[OK] kali 127.0.0.1 \u2014 12ms\nnew: 1 finding(s), 0 asset(s), 0 credential(s)\nresult_id: mcp-006 (drill down with tyto_result {id:\"mcp-006\", path:\"output\"})\n\nfindings this run:\n  - [info] Ran Kali command: id (127.0.0.1) [validated]\n\noutput:\n$ id\nuid=1000(dukotah) gid=1000(dukotah) groups=1000(dukotah),27(sudo),107(docker)\n"
     },
     {
       "id": "A9-time-window",

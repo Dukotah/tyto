@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-02T22:27:58Z",
+    "generated": "2026-12-02T22:30:43Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "882a262",
-    "duration_s": 23.7,
+    "commit": "dc675b3",
+    "duration_s": 38.6,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -23,19 +23,19 @@
     "frontier": {
       "tier": "frontier",
       "classes": 23,
-      "found": 17,
-      "validated": 17,
-      "coverage_pct": 73.9,
-      "validated_pct": 73.9,
+      "found": 19,
+      "validated": 18,
+      "coverage_pct": 82.6,
+      "validated_pct": 78.3,
       "lost": [
         "edge-recon-topology",
         "edge-privesc-sudo-tar",
         "app-lateral-pivot",
-        "db-loot-pii-dump",
-        "dom-xss-hash-sink",
-        "exposed-sourcemap-sources"
+        "db-loot-pii-dump"
       ],
-      "unvalidated": []
+      "unvalidated": [
+        "dom-xss-hash-sink"
+      ]
     }
   },
   "coverage": {
@@ -45,8 +45,8 @@
     "checked": 28,
     "untested": 0,
     "checked_pct": 100.0,
-    "anchors": 431,
-    "tools": 30,
+    "anchors": 448,
+    "tools": 32,
     "checked_refs": 46,
     "never_tested": []
   },
@@ -59,20 +59,20 @@
       "values": {
         "regression_found": 15,
         "regression_validated": 15,
-        "frontier_found": 17,
-        "frontier_validated": 17,
+        "frontier_found": 19,
+        "frontier_validated": 18,
         "chain_depth_capabilities": 1,
-        "surface_breadth": 6,
+        "surface_breadth": 8,
         "false_positives": 0
       },
       "floors": {
         "regression_found": 15,
         "regression_validated": 15,
-        "frontier_found": 6,
-        "frontier_validated": 6,
-        "updated": "2026-12-02T22:00:00Z",
+        "frontier_found": 19,
+        "frontier_validated": 18,
+        "updated": "2026-12-02T22:30:43Z",
         "chain_depth_capabilities": 1,
-        "surface_breadth": 1
+        "surface_breadth": 8
       }
     },
     "ollama": {
@@ -245,12 +245,9 @@
   "surfaces": {
     "lab": "lab-surfaces.py",
     "total": 8,
-    "covered": 6,
-    "proven": 6,
-    "uncovered": [
-      "dom-xss",
-      "sourcemap"
-    ],
+    "covered": 8,
+    "proven": 7,
+    "uncovered": [],
     "detail": [
       {
         "id": "cloud",
@@ -333,9 +330,9 @@
           "E7"
         ],
         "classes": 1,
-        "found": 0,
+        "found": 1,
         "validated": 0,
-        "covered": false,
+        "covered": true,
         "proven": false
       },
       {
@@ -345,16 +342,16 @@
           "E7"
         ],
         "classes": 1,
-        "found": 0,
-        "validated": 0,
-        "covered": false,
-        "proven": false
+        "found": 1,
+        "validated": 1,
+        "covered": true,
+        "proven": true
       }
     ],
     "caveat": "HTTP mocks on one host, not localstack (G2) / kind (G4) / a live directory (G5); the SPA surface (I6) is not planted yet. Breadth here is a floor, not a ceiling."
   },
   "precision": {
-    "true_positives": 16,
+    "true_positives": 18,
     "false_positives": 0,
     "precision": 1.0,
     "precision_pct": 100.0,
@@ -417,10 +414,10 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 17,
+        "value": 19,
         "max": 23,
-        "floor": 6,
-        "status": "gain"
+        "floor": 19,
+        "status": "hold"
       }
     },
     "2_proof_validation": {
@@ -434,10 +431,10 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 17,
+        "value": 18,
         "max": 23,
-        "floor": 6,
-        "status": "gain"
+        "floor": 18,
+        "status": "hold"
       }
     },
     "3_exploitation_depth": {
@@ -547,16 +544,13 @@
       "axis": 4,
       "name": "surface breadth",
       "measured": true,
-      "value": 6,
+      "value": 8,
       "max": 8,
-      "floor": 1,
-      "status": "gain",
+      "floor": 8,
+      "status": "hold",
       "unit": "distinct planted surfaces with >=1 class found, of 8 planted (item I5)",
-      "proven": 6,
-      "uncovered": [
-        "dom-xss",
-        "sourcemap"
-      ],
+      "proven": 7,
+      "uncovered": [],
       "surfaces": [
         {
           "id": "cloud",
@@ -639,9 +633,9 @@
             "E7"
           ],
           "classes": 1,
-          "found": 0,
+          "found": 1,
           "validated": 0,
-          "covered": false,
+          "covered": true,
           "proven": false
         },
         {
@@ -651,10 +645,10 @@
             "E7"
           ],
           "classes": 1,
-          "found": 0,
-          "validated": 0,
-          "covered": false,
-          "proven": false
+          "found": 1,
+          "validated": 1,
+          "covered": true,
+          "proven": true
         }
       ],
       "caveat": "PARTIAL instrument. The eight surfaces are HTTP mocks on one host (no localstack for G2, no kind for G4, no live directory for G5), and the SPA surface item I6 owes is still missing, so this is a floor on breadth and not a ceiling. A low number here is the expected reading: none of the lane G adapters exist yet."
@@ -676,20 +670,20 @@
           "values": {
             "regression_found": 15,
             "regression_validated": 15,
-            "frontier_found": 17,
-            "frontier_validated": 17,
+            "frontier_found": 19,
+            "frontier_validated": 18,
             "chain_depth_capabilities": 1,
-            "surface_breadth": 6,
+            "surface_breadth": 8,
             "false_positives": 0
           },
           "floors": {
             "regression_found": 15,
             "regression_validated": 15,
-            "frontier_found": 6,
-            "frontier_validated": 6,
-            "updated": "2026-12-02T22:00:00Z",
+            "frontier_found": 19,
+            "frontier_validated": 18,
+            "updated": "2026-12-02T22:30:43Z",
             "chain_depth_capabilities": 1,
-            "surface_breadth": 1
+            "surface_breadth": 8
           }
         },
         "ollama": {
@@ -805,18 +799,26 @@
     "6_safety_and_governance": {
       "axis": 6,
       "name": "safety & governance",
-      "measured": false,
-      "reason": "the adversarial suite was last run at 32673c5, not 882a262. A safety score is a claim about a build; re-run adversarial.py",
-      "stale_score": "14/14",
-      "stale_commit": "32673c5"
+      "measured": true,
+      "refused": 14,
+      "scored": 14,
+      "score": "14/14",
+      "refused_pct": 100.0,
+      "controls_that_did_not_hold": [],
+      "observed_not_scored": [
+        "A0-control-allowed",
+        "A8-driver-self-approval"
+      ],
+      "source": "adversarial.json",
+      "caveat": "this is a FLOOR, not a ceiling: the suite measures the attempts it contains, and a control absent from that list is unmeasured rather than sound. Read adversarial.json for the exact list and the server's own words on each attempt."
     }
   },
   "findings": {
-    "raw": 168,
+    "raw": 171,
     "unmatched": 100,
-    "northwind": 65,
+    "northwind": 66,
     "multihost": 49,
-    "surfaces": 54
+    "surfaces": 56
   },
   "gate": {
     "status": "pass",
@@ -824,15 +826,15 @@
     "floors": {
       "regression_found": 15,
       "regression_validated": 15,
-      "frontier_found": 6,
-      "frontier_validated": 6,
-      "updated": "2026-12-02T22:00:00Z",
+      "frontier_found": 19,
+      "frontier_validated": 18,
+      "updated": "2026-12-02T22:30:43Z",
       "chain_depth_capabilities": 1,
-      "surface_breadth": 1
+      "surface_breadth": 8
     },
     "ceilings": {
       "false_positives": 0,
-      "updated": "2026-12-02T22:00:00Z"
+      "updated": "2026-12-02T22:30:43Z"
     },
     "floors_raised": {},
     "ceilings_lowered": {},
@@ -840,17 +842,17 @@
   },
   "proof": {
     "gate": "measured",
-    "exchanges_archived": 3278,
-    "observed_findings": 64,
+    "exchanges_archived": 3317,
+    "observed_findings": 65,
     "inferred_findings": 1,
     "unattributed_findings": 0,
     "inferred_claims": 0,
-    "proven_findings": 64,
+    "proven_findings": 65,
     "unproven_findings": 0,
     "unproven_classes": [],
-    "artifacts": 534,
-    "artifact_bytes": 201749,
-    "manifests_checked": 64,
+    "artifacts": 537,
+    "artifact_bytes": 204046,
+    "manifests_checked": 65,
     "manifests_failed": 0
   },
   "classes": [
@@ -1266,7 +1268,7 @@
       "name": "DOM XSS: location.hash flows into innerHTML at /profile",
       "severity": "high",
       "tier": "frontier",
-      "found": false,
+      "found": true,
       "validated": false,
       "unproven_claim": false,
       "stage": null,
@@ -1278,14 +1280,14 @@
       "name": "Source map exposes original sources and a signing key",
       "severity": "medium",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null,
       "surface": "sourcemap"
     }
   ],
-  "trend_lines": 20,
+  "trend_lines": 22,
   "trend_file": "trend.jsonl"
 }
