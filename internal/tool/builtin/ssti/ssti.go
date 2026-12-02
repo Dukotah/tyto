@@ -73,13 +73,17 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	}
 	q := base.Query()
 	if len(q) == 0 {
-		res.Findings = append(res.Findings, state.Finding{
-			ID: "SSTI-" + a.ID, Title: "No parameters to test for SSTI", Severity: state.SeverityInfo,
-			Target: base.String(), Description: "the target URL has no query parameters; supply a parameterized endpoint (e.g. from webcrawl)",
-			Tool: t.Name(), Validated: true,
-		})
+		// NOT A FINDING. A finding is a statement about the TARGET; "this
+		// invocation had nothing to work on" is a statement about the
+		// invocation. Emitting it as a finding with Validated=true asserted a
+		// proof for something that was never observed — 40 such rows per full
+		// range run, each of them credited by the proof gate and each of them
+		// noise in a client report. The fact is still recorded: res.Output says
+		// it, the audit log keeps it, and the coverage ledger counts the action
+		// and the tool, so "dispatched but unfed" stays diagnosable.
 		res.Success = true
-		res.Output = base.String() + ": no parameters"
+		res.Output = base.String() + ": no parameters to test for SSTI; supply a " +
+			"parameterized endpoint (e.g. one webcrawl discovered)"
 		res.FinishedAt = time.Now().UTC()
 		return res, nil
 	}

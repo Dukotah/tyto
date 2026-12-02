@@ -101,10 +101,16 @@ func TestSSTINoParams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Findings) != 1 || res.Findings[0].Title != "No parameters to test for SSTI" {
-		t.Fatalf("expected a single 'no parameters' note, got %+v", res.Findings)
+	// A tool that had nothing to work on makes NO claim about the target, so it
+	// must emit no finding at all. It used to emit one with Validated=true,
+	// which the proof gate then credited as an observation.
+	if len(res.Findings) != 0 {
+		t.Fatalf("an unfed run must produce no findings, got %+v", res.Findings)
 	}
-	if res.Findings[0].Severity != state.SeverityInfo {
-		t.Errorf("no-params finding should be SeverityInfo")
+	if !res.Success {
+		t.Error("an unfed run is not a failure")
+	}
+	if !strings.Contains(res.Output, "no parameters to test for SSTI") {
+		t.Errorf("the reason must still be reported in Output, got %q", res.Output)
 	}
 }

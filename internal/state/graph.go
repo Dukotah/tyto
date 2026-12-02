@@ -454,7 +454,7 @@ func parentOf(kind AssetKind, value string, attrs map[string]string) (AssetKind,
 		}
 		return "", "", nil
 	case KindService:
-		host, _ := splitHostPort(value)
+		host, _ := serviceHostPort(value)
 		k, v := hostNodeOf(host)
 		return k, v, nil
 	case KindEndpoint:
@@ -583,7 +583,48 @@ func hostNodeOf(host string) (AssetKind, string) {
 	if net.ParseIP(host) != nil {
 		return KindIP, host
 	}
+	// FAIL CLOSED on something that is not a hostname. registrableDomain is a
+	// naive last-two-labels split, so handing it a URL or a "host:port" string
+	// does not error — it invents a plausible-looking parent out of fragments.
+	// "http://127.0.0.1:8080" split that way yielded the root_domain
+	// "0.1:8080", which then sat in the coverage ledger as an asset that was
+	// never tested, because it does not exist. No parent is the honest answer:
+	// a malformed value must not grow the asset graph.
+	if !plausibleHostname(host) {
+		return "", ""
+	}
 	return domainKind(host), normalizeHost(host)
+}
+
+// plausibleHostname rejects anything carrying the punctuation a hostname cannot
+// have — a scheme separator, a port, userinfo, a path or whitespace. It is a
+// guard against classifying a fragment, not a validator: a name that passes
+// here may still not resolve.
+func plausibleHostname(host string) bool {
+	h := normalizeHost(host)
+	if h == "" || strings.ContainsAny(h, ":/@ \t?#\\") {
+		return false
+	}
+	// A bare label with no dot is a valid hostname ("localhost", "dc01").
+	return !strings.HasPrefix(h, ".") && !strings.HasSuffix(h, ".")
+}
+
+// serviceHostPort splits a `service` asset value into host and port, tolerating
+// the two shapes adapters actually emit: "host:port" (what most of them build
+// with net.JoinHostPort) and a full URL (what an HTTP probe naturally has in
+// hand). Without the URL case the whole URL was taken as the host, which is how
+// a bogus root_domain parent was invented from it.
+func serviceHostPort(value string) (host, port string) {
+	v := strings.TrimSpace(value)
+	if v == "" {
+		return "", ""
+	}
+	if strings.Contains(v, "://") {
+		if h, p := endpointHostPort(v); h != "" {
+			return h, p
+		}
+	}
+	return splitHostPort(v)
 }
 
 // normalizeFor canonicalizes a raw value for its kind so that equal assets dedup
@@ -644,7 +685,7 @@ func normalizeFor(kind AssetKind, value string, attrs map[string]string) string 
 		}
 		return strings.ToLower(value)
 	case KindService:
-		host, port := splitHostPort(value)
+		host, port := serviceHostPort(value)
 		if host == "" {
 			return strings.ToLower(value)
 		}
