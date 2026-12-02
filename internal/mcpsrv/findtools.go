@@ -55,10 +55,13 @@ var toolSynonyms = map[string][]string{
 	"portscan":      {"port", "ports", "tcp", "open", "service", "services", "listening"},
 	"netsweep":      {"host", "hosts", "discovery", "cidr", "range", "subnet", "alive", "live", "ping", "sweep"},
 	"accesscontrol": {"idor", "authz", "authorization", "broken", "access", "control", "object", "reference", "privilege"},
-	// authmatrix (item G3) has no methodology catalog node by design, so its
-	// ONLY retrieval terms are these. Without them the cross-identity authz
-	// adapter is unreachable by any natural-language intent, which is how it
-	// landed: lane G built it and lane A had already frozen its corpus.
+	// authmatrix (item G3) is now in the `authz` playbook as well, but these
+	// terms stay: the playbook gives an operator a reading path and these give
+	// the intent search a hit on the words an operator actually types ("can one
+	// user read another tenant's object"). It landed with NEITHER — lane G built
+	// it and lane A had already frozen its corpus — so it was unreachable by any
+	// natural-language intent and dispatched by nothing for three waves.
+	// cmd/tyto/arsenal_reachable_test.go now fails on that shape.
 	"authmatrix":   {"authz", "authorization", "matrix", "bola", "bfla", "idor", "cross", "tenant", "tenants", "identity", "identities", "another", "user", "users", "role", "roles", "forced", "browsing", "object", "horizontal", "vertical", "session", "sessions", "replay"},
 	"subtakeover":  {"takeover", "dangling", "cname", "subdomain", "orphan"},
 	"subfinder":    {"subdomain", "subdomains", "enumerate", "passive", "dns", "brute"},
