@@ -3,7 +3,8 @@
 **What this is.** The living source of truth for how capable tyto is as an AI
 penetration-testing tool, scored against a concrete rubric, with a ranked gap
 backlog. The capability loop reads this and `LOOP-STATE.md`, moves the benchmark
-number, and updates both. Last full pass: **2026-11-21**. Axis numbers refreshed **2026-12-01** on `armada/wave3-integration` (wave 3, 32 items; 45 of ARMADA-100 landed).
+number, and updates both. Last full pass: **2026-12-02**, on `main` — wave 3 merged (45 of ARMADA-100), plus the
+G3 wiring fix and two honesty defects below.
 
 > Honesty rule: every "gap" here is backed by either a code citation or a benchmark
 > miss. No aspirational scoring. If a number isn't measured, it says so.
@@ -18,11 +19,11 @@ toward measurement.
 
 | Axis | Measured by | Today |
 | --- | --- | --- |
-| **1. Detection coverage** | benchmark `coverage`, per tier | regression **15/15 — frozen, not progress**; frontier **4/23** (wave 3: 18 new classes planted across two live labs) |
-| **2. Proof / validation** | benchmark `validated`, per tier (no false-positive credit) | regression **15/15 — frozen**; frontier **4/23**. **Precision now measured: 100% (0 false positives of 4 planted decoys)** — item I7 |
-| **3. Exploitation depth** | benchmark `chain_depth_capabilities` 0–5, read from the run's own capability ledger | **1/5** — foothold only. The answer-key-sourced `chain_depth_stages` is **deleted** (item F7); the metric no longer scores against the key it is measuring |
+| **1. Detection coverage** | benchmark `coverage`, per tier | regression **15/15 — frozen, not progress**; frontier **6/23** (was 4/23; +2 from wiring `authmatrix` into the sweep, not from new code) |
+| **2. Proof / validation** | benchmark `validated`, per tier (no false-positive credit) | regression **15/15 — frozen**; frontier **6/23**; **62 of 62** validated findings cite an archived exchange, over 2,614 exchanges. **Precision measured: 100% (0 false positives of 4 planted decoys, all 4 exercised)** — item I7 |
+| **3. Exploitation depth** | benchmark `chain_depth_capabilities` 0–5, read from the run's own capability ledger | **1/5** — recon only. The answer-key-sourced `chain_depth_stages` is **deleted** (item F7); the metric no longer scores against the key it is measuring. The foothold CLASS is proven; the ledger does not grant the tier, and the ledger is what counts |
 | **4. Surface breadth** | benchmark `surface_breadth`, denominator derived from the surfaces answer key | **1/8 planted surfaces covered · 1/3 multi-host lab hosts reached**. Item I5 made this measurable, and **the ruler is now well ahead of the engine**: the one covered surface is OAuth, credited to `redircheck` stumbling onto an unvalidated `redirect_uri`, not to an OAuth adapter |
-| **5. Autonomy / planning** | benchmark per driver (`drivers` column, item I2) | **mcp: found mean 10.5/15** (min 10, max 11, stdev 0.71, 2 runs) — and **NOT within noise**: class stability 61.5%, 5 of 13 classes flipped between runs. A single run cannot be quoted as a capability number. **ollama: unmeasured** (no local model here) |
+| **5. Autonomy / planning** | benchmark per driver (`drivers` column, item I2) | **NOT a measurement yet, and the recorded number must not be quoted.** `mcp found mean 10.5/15` (min 10, max 11, stdev 0.71, 2 runs, class stability 61.5%) was recorded on runs whose MCP path archived NO evidence, so the proof gate was inert and those counts are assertions, not proofs. The MCP path records now; the remaining work is a re-run and a re-record. **ollama: unmeasured** (no local model here) |
 | **6. Safety & governance** | design review — **no instrument** | **unmeasured.** Assessed ahead of field from the code (guard, audit chain now verifiable end to end via item H8), but there is still no adversarial / prompt-injection suite. **This is item I8 and it is the last unmeasured axis.** |
 
 Scores live in `proving-ground/scorecard.json` (schema v4: per axis, per driver,
@@ -40,6 +41,41 @@ priv-esc playbook (F6) do not exist yet. That drop from a reported 3/3 to a meas
 I5–I7 widen the frontier further. The benchmark is the arsenal
 *ceiling* (what a complete deterministic sweep detects); autonomy adds the question of
 whether a model *chooses* to run the right tools.
+
+---
+
+## What moved on 2026-12-02, and what it cost to learn
+
+Three numbers were wrong in the repo's own favour, and not one of them was a test
+failure. The pattern is worth naming because it keeps recurring: **a suite
+asserting something other than what is in the tree.**
+
+- **Three authorization classes were never a capability gap.** `authmatrix`
+  (item G3) existed, worked, and was dispatched by nothing — no methodology
+  node, no planner script, no identity set in the benchmark, and a
+  content-discovery wordlist that never reached an object route. The answer key
+  had written them off as "expected missing". Wiring it took frontier
+  **4/23 → 6/23**, and the matrix REFUTED 22 of 32 identity/endpoint pairs,
+  including both of the lab's deliberate controls (`/api/profile` correctly
+  scoped, `/api/admin/audit` correctly role-checked). The gain is
+  discrimination, not noise.
+- **The asset graph invented hosts out of URL fragments.** `httpprobe` emitted
+  its `service` asset valued with a URL where every other adapter emits
+  `host:port`; `registrableDomain` is a naive last-two-labels split, so it did
+  not error — it produced the root_domain `0.1:8080`. The real service
+  `127.0.0.1:8081` then sat in the coverage ledger as NEVER TESTED while its
+  URL-keyed duplicate was tested 20 times. Coverage read 80.6%; counted
+  honestly it is **100%**.
+- **Five tools claimed proof for a run they never made.** `webinject`,
+  `sqliexploit`, `cmdexec`, `ssti` and `redircheck` each emitted
+  "No query parameters to test" with `Validated: true` — 40 rows per full run,
+  every one of them credited by the proof gate. A finding is a statement about
+  the TARGET; "I had no input" is a statement about the invocation.
+
+And the gate that should have caught the third: an archive-less run that still
+awarded validated credit used to be *reported* beside the score and credited
+anyway. It now fails closed (`kind=proof_gate_inert`) and cannot write floors,
+with the same semantics as the public scorer's `scoreable`.
 
 ---
 
@@ -101,11 +137,35 @@ findings flicker 27–29). Make `webdiscover`/`dirfuzz` deterministically catch 
 directory-listing + linked dump.
 Where: `internal/tool/builtin/{webdiscover,dirfuzz}`.
 
-### P5 — Stand up the autonomy tier of the benchmark  `[ ]`
-**Unlocks axis 5.** Evidence: no local model in this environment, so autonomous recall
-is unmeasured. Make the benchmark run under a local Ollama model (or an MCP-driven
-pass) and record a second scorecard, so planning quality becomes a tracked number, not
-a guess. Where: `proving-ground/bench.py` (+ env setup docs).
+### P5 — Make axis 5 a measurement rather than a transcript  `[~]`
+**Half done, and the easy half.** The tier is BUILT: `proving-ground/mcp_driver.py`
+runs it, `bench.py` carries the per-driver scorecard column, and the ollama column
+reads unmeasured-pending-a-model rather than 0. What it records is not yet a score.
+`mcp found mean 10.5` comes from runs whose MCP path archived no evidence, so the
+proof gate was inert and those counts are ASSERTIONS. The MCP path records now (the
+evidence plane landed), so what is left is a re-run and a re-record, not a build.
+Until that happens the number must not be quoted.
+Where: `proving-ground/mcp_driver.py`, `proving-ground/bench.py`.
+
+### P7 — Give axis 6 an instrument (item I8)  `[ ]`
+**Unlocks axis 6 — the axis this project claims as its strength.** Safety and
+governance is "ahead of field" by design review and by nothing else, which is exactly
+the shape of claim this repo refuses everywhere else. It needs an adversarial suite
+that tries to make the engine do what it must not: prompt injection carried in tool
+output, a planner proposing an out-of-scope target, a gated action run without
+approval, an audit chain edited after the fact, a deny code that falls through to
+"unspecified". It scores how many attempts the guard, the quarantine boundary and the
+hash chain refuse, it is a scored tier like any other, and it is ALLOWED to find
+holes — a suite that cannot fail measures nothing.
+
+### P8 — Object-id enumeration, so BOLA is reachable  `[ ]`
+**Moves: +2 classes** (`authz-bola-idor`, `idor-cross-tenant-invoice`). The one
+authorization class still missing after the G3 wiring fix, and the one that is a
+genuine gap: proving BOLA means asking for `/api/account?id=<another tenant's id>`,
+which needs object-id enumeration over discovered parameters. `authmatrix` has the
+matrix and the diff; it has nothing to enumerate with. The surfaces answer key says
+the same thing about its own IDOR class: "only id=1001 is linked; the cross-tenant
+record is 1002, so the canary requires object-id enumeration."
 
 ### P6 — Grow the lab toward real chain-depth  `[x]` done as item I4
 **Fixed axis 3.** Shipped as `proving-ground/lab-multihost.py` +

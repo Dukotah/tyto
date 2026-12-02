@@ -266,9 +266,12 @@ Measured, not asserted — the engine's own scored run against the range:
 
 | | |
 |---|---|
-| regression tier | **15/15** classes found and proven |
-| frontier tier | **1/5** — foothold reached, 1 of 3 hosts |
-| proof-backed | 501 HTTP exchanges archived, 0 claims unproven |
+| regression tier | **15/15** classes found and proven — frozen; holding it is the requirement |
+| frontier tier | **6/23** proven, across three labs |
+| exploitation depth | **1/5** capability tiers, from the run's own capability ledger |
+| surface breadth | **1/8** modern surfaces covered |
+| precision | **100%** — 0 false positives, 0 of 4 planted decoys claimed |
+| proof-backed | 2,614 HTTP exchanges archived; **62 of 62** validated findings cite one |
 
 The frontier number is the honest one, and it is low on purpose: a maxed ruler
 measures nothing. [`docs/ROADMAP.md`](docs/ROADMAP.md) has what's next, and
