@@ -22,6 +22,7 @@ hostheader	scan	low
 httpmethods	scan	low
 httpprobe	recon	low
 hydra	identity	high
+idorprobe	scan	medium
 jsmine	recon	low
 jwtcheck	scan	low
 kali	recon	low

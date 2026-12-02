@@ -67,8 +67,17 @@ func NewScriptedMock(targets []string) *Mock {
 		// With no named identity it reports the coverage gap and tests nothing,
 		// which is cheap and honest; with `--sessions` it proves BOLA, BFLA and
 		// forced browsing, or refutes them per identity/endpoint pair.
+		//
+		// idorprobe rides the same cycle for the same reason and closes the
+		// complementary half: authmatrix varies the IDENTITY at a fixed object,
+		// idorprobe varies the OBJECT ID under one identity. Object-level
+		// authorization needs the second move, because the only object an
+		// engagement is ever handed is the caller's own — the cross-tenant
+		// record is always an id nothing linked. It also needs cycles 1-2 to
+		// have archived an id-bearing endpoint, so it cannot run first either.
 		authz = append(authz,
 			fmt.Sprintf(`{"tool":"authmatrix","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"replay archived authenticated exchanges under every other identity and diff: BOLA, BFLA, forced browsing"}`, t),
+			fmt.Sprintf(`{"tool":"idorprobe","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"enumerate the object ids of archived id-bearing endpoints over a bounded adjacent range and diff: BOLA/IDOR"}`, t),
 		)
 	}
 	return &Mock{Responses: []string{
