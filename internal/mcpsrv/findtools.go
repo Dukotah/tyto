@@ -55,6 +55,11 @@ var toolSynonyms = map[string][]string{
 	"portscan":      {"port", "ports", "tcp", "open", "service", "services", "listening"},
 	"netsweep":      {"host", "hosts", "discovery", "cidr", "range", "subnet", "alive", "live", "ping", "sweep"},
 	"accesscontrol": {"idor", "authz", "authorization", "broken", "access", "control", "object", "reference", "privilege"},
+	// adpath (item G5) has no methodology catalog node: it analyses a dataset
+	// rather than touching an asset, so these terms are its only retrieval
+	// surface. "shortest path to domain admin" is the question an operator
+	// actually types, and it must land here rather than on ldapenum.
+	"adpath": {"bloodhound", "path", "paths", "shortest", "attack", "graph", "escalation", "escalate", "domain", "admin", "admins", "dcsync", "acl", "dacl", "writedacl", "genericall", "membership", "privilege", "dataset", "ad", "directory"},
 	// authmatrix (item G3) is now in the `authz` playbook as well, but these
 	// terms stay: the playbook gives an operator a reading path and these give
 	// the intent search a hit on the words an operator actually types ("can one
