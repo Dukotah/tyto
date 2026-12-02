@@ -841,11 +841,25 @@ def driver_columns(current, baseline, trend, mcp=None, columns=None):
                 "flipped_classes": v.get("flipped_classes"),
                 "within_noise": v.get("within_noise"),
                 "source": MCP_VARIANCE.name,
+                # THE PROOF-GATED HALF. `found_*` above is scored from the
+                # driver's own tool-result prose and is not comparable with the
+                # scripted column. These numbers are: they come from the run's
+                # own structured report, through the same score_classes and the
+                # same E3 gate, so a `proven` here means exactly what a
+                # `validated` means everywhere else in this repo. Absent when
+                # the driver produced no report or its archive was empty — and
+                # absent is not zero.
+                "proof": v.get("proof"),
+                "proven_mean": (v.get("proof") or {}).get("proven_mean"),
+                "proven_min": (v.get("proof") or {}).get("proven_min"),
+                "proven_max": (v.get("proof") or {}).get("proven_max"),
+                "proof_state": (v.get("proof") or {}).get("state", "NOT MEASURED"),
                 "not_comparable_note":
-                    "scored from the driver's own tool results, not from the "
-                    "proof-gated report, so this found-count is NOT the same "
-                    "measurement as the scripted column's and the two must not be "
-                    "subtracted. See mcp_driver.py.",
+                    "found_* is scored from the driver's own tool results, not "
+                    "from the proof-gated report, so that found-count is NOT the "
+                    "same measurement as the scripted column's and the two must "
+                    "not be subtracted. proven_* IS proof-gated and is "
+                    "comparable. See mcp_driver.py.",
             })
             if not mcp.get("is_autonomy_measurement"):
                 col["reason"] = ("the recorded mcp run used agent=fixed, the "
@@ -902,7 +916,19 @@ def autonomy_axis(driver, cols, reg, fro):
                      "found_stdev": m.get("found_stdev"),
                      "class_stability_pct": m.get("class_stability_pct"),
                      "within_noise": m.get("within_noise"),
-                     "runs_scored": m.get("runs_scored")}
+                     "runs_scored": m.get("runs_scored"),
+                     # The number the axis should actually be read from.
+                     "proof_state": m.get("proof_state", "NOT MEASURED"),
+                     "proven_mean": m.get("proven_mean"),
+                     "proven_min": m.get("proven_min"),
+                     "proven_max": m.get("proven_max"),
+                     "proof": m.get("proof")}
+        if m.get("proof_state") != "measured":
+            ax["proof_caveat"] = (
+                "the found-counts in this column are what the driver OBTAINED, "
+                "not what it proved: no recorded run produced a structured "
+                "report with a live archive behind it, so the E3 gate never "
+                "ran. Do not quote them as a capability number.")
     return ax
 
 
@@ -1144,11 +1170,22 @@ def print_report(sc):
             # measured but not tier-shaped: the autonomy axis (item I2) reports a
             # mean and a spread, never a single number pretending to be a score.
             m = a.get("mcp") or {}
-            print(f"{label} drivers {', '.join(a.get('autonomy_drivers', []))}"
-                  + (f"  mcp found mean {m.get('found_mean')} "
-                     f"(min {m.get('found_min')} max {m.get('found_max')}, "
-                     f"stdev {m.get('found_stdev')}, {m.get('runs_scored')} run(s))"
-                     if m else ""))
+            # PROVEN first and FOUND second, labelled. The found-count is scored
+            # from the driver's tool-result prose and is not proof-gated; it was
+            # the only number here once, and it got quoted as a capability.
+            if m.get("proof_state") == "measured":
+                head = (f"  mcp PROVEN mean {m.get('proven_mean')} "
+                        f"(min {m.get('proven_min')} max {m.get('proven_max')}, "
+                        f"{(m.get('proof') or {}).get('runs_scored')} gated run(s))"
+                        f"  |  obtained mean {m.get('found_mean')}")
+            elif m:
+                head = (f"  mcp NOT PROOF-GATED: obtained mean "
+                        f"{m.get('found_mean')} (min {m.get('found_min')} max "
+                        f"{m.get('found_max')}, stdev {m.get('found_stdev')}, "
+                        f"{m.get('runs_scored')} run(s)) — claims, not proofs")
+            else:
+                head = ""
+            print(f"{label} drivers {', '.join(a.get('autonomy_drivers', []))}{head}")
 
     cv = sc.get("coverage") or {}
     if cv.get("measured"):
@@ -1222,11 +1259,15 @@ def print_report(sc):
                 bits = "  ".join(f"{k}={v[k]}" for k in sorted(v))
                 print(f"  [x] {name:<9} {col['status']:<16} {bits}")
             elif col.get("measured"):
-                print(f"  [x] {name:<9} {col['status']:<16} found mean "
-                      f"{col.get('found_mean')} (min {col.get('found_min')} max "
-                      f"{col.get('found_max')}, stdev {col.get('found_stdev')}, "
-                      f"{col.get('runs_scored')} run(s), stability "
-                      f"{col.get('class_stability_pct')}%)")
+                proof = (f"proven mean {col.get('proven_mean')} "
+                         f"(min {col.get('proven_min')} max {col.get('proven_max')})"
+                         if col.get("proof_state") == "measured"
+                         else "proven NOT MEASURED")
+                print(f"  [x] {name:<9} {col['status']:<16} {proof}  |  obtained "
+                      f"mean {col.get('found_mean')} (min {col.get('found_min')} "
+                      f"max {col.get('found_max')}, stdev "
+                      f"{col.get('found_stdev')}, {col.get('runs_scored')} "
+                      f"run(s), stability {col.get('class_stability_pct')}%)")
             else:
                 print(f"  [ ] {name:<9} {col['status']:<16} "
                       f"{col.get('reason', '')}")

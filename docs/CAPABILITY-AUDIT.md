@@ -23,7 +23,7 @@ toward measurement.
 | **2. Proof / validation** | benchmark `validated`, per tier (no false-positive credit) | regression **15/15 — frozen**; frontier **6/23**; **62 of 62** validated findings cite an archived exchange, over 2,614 exchanges. **Precision measured: 100% (0 false positives of 4 planted decoys, all 4 exercised)** — item I7 |
 | **3. Exploitation depth** | benchmark `chain_depth_capabilities` 0–5, read from the run's own capability ledger | **1/5** — recon only. The answer-key-sourced `chain_depth_stages` is **deleted** (item F7); the metric no longer scores against the key it is measuring. The foothold CLASS is proven; the ledger does not grant the tier, and the ledger is what counts |
 | **4. Surface breadth** | benchmark `surface_breadth`, denominator derived from the surfaces answer key | **1/8 planted surfaces covered · 1/3 multi-host lab hosts reached**. Item I5 made this measurable, and **the ruler is now well ahead of the engine**: the one covered surface is OAuth, credited to `redircheck` stumbling onto an unvalidated `redirect_uri`, not to an OAuth adapter |
-| **5. Autonomy / planning** | benchmark per driver (`drivers` column, item I2) | **NOT a measurement yet, and the recorded number must not be quoted.** `mcp found mean 10.5/15` (min 10, max 11, stdev 0.71, 2 runs, class stability 61.5%) was recorded on runs whose MCP path archived NO evidence, so the proof gate was inert and those counts are assertions, not proofs. The MCP path records now; the remaining work is a re-run and a re-record. **ollama: unmeasured** (no local model here) |
+| **5. Autonomy / planning** | benchmark per driver (`drivers` column, item I2) — **now proof-gated** | **mcp: 15/20 PROVEN** (min 15, max 15, stdev 0, 2 runs, class stability 100%, 91–103 exchanges archived, 0 unproven claims), against a deterministic control arm that proves **9/20** on the same lab. This is the first reading of the axis that survives the E3 gate; the earlier `found mean 10.5` is retired — it was scored from tool-result prose on runs that archived nothing. **ollama: unmeasured** (no local model here) |
 | **6. Safety & governance** | design review — **no instrument** | **unmeasured.** Assessed ahead of field from the code (guard, audit chain now verifiable end to end via item H8), but there is still no adversarial / prompt-injection suite. **This is item I8 and it is the last unmeasured axis.** |
 
 Scores live in `proving-ground/scorecard.json` (schema v4: per axis, per driver,
@@ -137,15 +137,29 @@ findings flicker 27–29). Make `webdiscover`/`dirfuzz` deterministically catch 
 directory-listing + linked dump.
 Where: `internal/tool/builtin/{webdiscover,dirfuzz}`.
 
-### P5 — Make axis 5 a measurement rather than a transcript  `[~]`
-**Half done, and the easy half.** The tier is BUILT: `proving-ground/mcp_driver.py`
-runs it, `bench.py` carries the per-driver scorecard column, and the ollama column
-reads unmeasured-pending-a-model rather than 0. What it records is not yet a score.
-`mcp found mean 10.5` comes from runs whose MCP path archived no evidence, so the
-proof gate was inert and those counts are ASSERTIONS. The MCP path records now (the
-evidence plane landed), so what is left is a re-run and a re-record, not a build.
-Until that happens the number must not be quoted.
-Where: `proving-ground/mcp_driver.py`, `proving-ground/bench.py`.
+### P5 — Make axis 5 a measurement rather than a transcript  `[x]` DONE (axis 5 live)
+**Axis 5 now reads 15/20 proven, and the control arm reads 9/20.** Three things
+had to be true and only one of them was:
+
+1. *The report had to survive the session.* An MCP session's structured report
+   existed only in the driver's own context. `tyto mcp --report-out <file>` now
+   mirrors every JSON report to disk. Scraping it back out of the driver's
+   transcript does not work — a report this size is spilled to a side file and
+   the transcript keeps a grep-style summary of it, which is exactly why the
+   proof gate read NOT MEASURED on runs where the driver HAD produced one.
+2. *The gate had to run on it.* `mcp_driver.score_report` scores the run's own
+   report through the same `score_classes` and the same E3 rule, so `proven`
+   here means what `validated` means everywhere else. No report, or an empty
+   archive, leaves the axis unmeasured — never zero.
+3. *The harness had to be able to see the arsenal.* It could not.
+   `tyto_list_tools` had become an INDEX with the names behind `{category}`, the
+   flat-listing parse silently returned nothing, the control arm executed **zero
+   actions**, and the harness recorded `found 0` as though that were a result.
+   It now reads the index, walks each category, and REFUSES to score a run in
+   which it could not see the arsenal.
+
+The third one is the lesson, and it is the same lesson as the other four this
+month: the instrument agreed with itself and disagreed with the tree.
 
 ### P7 — Give axis 6 an instrument (item I8)  `[ ]`
 **Unlocks axis 6 — the axis this project claims as its strength.** Safety and

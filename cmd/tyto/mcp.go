@@ -15,10 +15,11 @@ import (
 )
 
 type mcpOptions struct {
-	engPath   string
-	exec      string
-	auditPath string
-	queuePath string
+	engPath    string
+	exec       string
+	auditPath  string
+	queuePath  string
+	reportPath string
 }
 
 func newMcpCmd() *cobra.Command {
@@ -38,6 +39,7 @@ func newMcpCmd() *cobra.Command {
 	f.StringVar(&o.exec, "exec", "", `where shell-out tools run: ""=host (auto-detects Kali WSL on Windows), "wsl:<distro>"`)
 	f.StringVar(&o.auditPath, "audit", "", "audit log path (default: <engagement-id>.mcp.audit.jsonl)")
 	f.StringVar(&o.queuePath, "approvals", "", "durable approval queue + operator question channel (default: <engagement-id>.approvals.json) — clear it out-of-band with `tyto approvals`")
+	f.StringVar(&o.reportPath, "report-out", "", "also WRITE the structured JSON report here every time the driver renders one — the agent-driven equivalent of `tyto run --report-out`, so a session's result survives the session")
 	return cmd
 }
 
@@ -50,6 +52,7 @@ func (o *mcpOptions) run(cmd *cobra.Command, _ []string) error {
 		Exec:           o.exec,
 		AuditPath:      o.auditPath,
 		ApprovalPath:   o.queuePath,
+		ReportPath:     o.reportPath,
 		Registry:       defaultRegistry(),
 		Classifier:     defaultClassifier(),
 		Snapshot:       toolSnapshot,

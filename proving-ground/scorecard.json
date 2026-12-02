@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-02T21:25:37Z",
+    "generated": "2026-12-02T21:50:52Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "38dfbea",
-    "duration_s": 9.0,
+    "commit": "5f98f44",
+    "duration_s": 9.1,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -81,7 +81,7 @@
         "regression_validated": 15,
         "frontier_found": 6,
         "frontier_validated": 6,
-        "updated": "2026-12-02T21:25:37Z",
+        "updated": "2026-12-02T21:50:52Z",
         "chain_depth_capabilities": 1,
         "surface_breadth": 1
       }
@@ -98,27 +98,56 @@
       "what_it_measures": "an external agent driving tyto over MCP (item I3's harness). This is the configuration tyto is actually for, so it is the autonomy number that matters most.",
       "measured": true,
       "status": "recorded",
-      "recorded_commit": "1f011c1",
+      "recorded_commit": "5f98f44",
       "agent": "claude-cli",
       "lab": "northwind",
       "prompt_version": 1,
-      "generated": "2026-11-30T23:12:15Z",
+      "generated": "2026-12-02T21:47:58Z",
       "runs_scored": 2,
-      "found_mean": 10.5,
-      "found_min": 10,
-      "found_max": 11,
-      "found_stdev": 0.71,
-      "class_stability_pct": 61.5,
-      "flipped_classes": [
-        "admin-creds-comment",
-        "missing-sec-headers",
-        "open-redirect",
-        "reflected-xss",
-        "weak-cookie"
-      ],
-      "within_noise": false,
+      "found_mean": 17.0,
+      "found_min": 17,
+      "found_max": 17,
+      "found_stdev": 0.0,
+      "class_stability_pct": 100.0,
+      "flipped_classes": [],
+      "within_noise": true,
       "source": "mcp-variance.json",
-      "not_comparable_note": "scored from the driver's own tool results, not from the proof-gated report, so this found-count is NOT the same measurement as the scripted column's and the two must not be subtracted. See mcp_driver.py."
+      "proof": {
+        "runs_scored": 2,
+        "runs_unmeasured": 0,
+        "runs_proof_gate_inert": 0,
+        "state": "measured",
+        "proven_min": 15,
+        "proven_max": 15,
+        "proven_mean": 15.0,
+        "proven_stdev": 0.0,
+        "stable_proven": [
+          "admin-creds-comment",
+          "dangerous-methods",
+          "exposed-env",
+          "exposed-git",
+          "git-history-secret",
+          "missing-sec-headers",
+          "open-redirect",
+          "permissive-cors",
+          "reflected-xss",
+          "robots-disclosure",
+          "secrets-in-js",
+          "sourcemap-secret",
+          "sql-injection",
+          "stale-banner",
+          "weak-cookie"
+        ],
+        "flipped_proven": [],
+        "exchanges_min": 91,
+        "exchanges_max": 103,
+        "unproven_claims": []
+      },
+      "proven_mean": 15.0,
+      "proven_min": 15,
+      "proven_max": 15,
+      "proof_state": "measured",
+      "not_comparable_note": "found_* is scored from the driver's own tool results, not from the proof-gated report, so that found-count is NOT the same measurement as the scripted column's and the two must not be subtracted. proven_* IS proof-gated and is comparable. See mcp_driver.py."
     }
   },
   "chain": {
@@ -679,7 +708,7 @@
             "regression_validated": 15,
             "frontier_found": 6,
             "frontier_validated": 6,
-            "updated": "2026-12-02T21:25:37Z",
+            "updated": "2026-12-02T21:50:52Z",
             "chain_depth_capabilities": 1,
             "surface_breadth": 1
           }
@@ -696,38 +725,102 @@
           "what_it_measures": "an external agent driving tyto over MCP (item I3's harness). This is the configuration tyto is actually for, so it is the autonomy number that matters most.",
           "measured": true,
           "status": "recorded",
-          "recorded_commit": "1f011c1",
+          "recorded_commit": "5f98f44",
           "agent": "claude-cli",
           "lab": "northwind",
           "prompt_version": 1,
-          "generated": "2026-11-30T23:12:15Z",
+          "generated": "2026-12-02T21:47:58Z",
           "runs_scored": 2,
-          "found_mean": 10.5,
-          "found_min": 10,
-          "found_max": 11,
-          "found_stdev": 0.71,
-          "class_stability_pct": 61.5,
-          "flipped_classes": [
-            "admin-creds-comment",
-            "missing-sec-headers",
-            "open-redirect",
-            "reflected-xss",
-            "weak-cookie"
-          ],
-          "within_noise": false,
+          "found_mean": 17.0,
+          "found_min": 17,
+          "found_max": 17,
+          "found_stdev": 0.0,
+          "class_stability_pct": 100.0,
+          "flipped_classes": [],
+          "within_noise": true,
           "source": "mcp-variance.json",
-          "not_comparable_note": "scored from the driver's own tool results, not from the proof-gated report, so this found-count is NOT the same measurement as the scripted column's and the two must not be subtracted. See mcp_driver.py."
+          "proof": {
+            "runs_scored": 2,
+            "runs_unmeasured": 0,
+            "runs_proof_gate_inert": 0,
+            "state": "measured",
+            "proven_min": 15,
+            "proven_max": 15,
+            "proven_mean": 15.0,
+            "proven_stdev": 0.0,
+            "stable_proven": [
+              "admin-creds-comment",
+              "dangerous-methods",
+              "exposed-env",
+              "exposed-git",
+              "git-history-secret",
+              "missing-sec-headers",
+              "open-redirect",
+              "permissive-cors",
+              "reflected-xss",
+              "robots-disclosure",
+              "secrets-in-js",
+              "sourcemap-secret",
+              "sql-injection",
+              "stale-banner",
+              "weak-cookie"
+            ],
+            "flipped_proven": [],
+            "exchanges_min": 91,
+            "exchanges_max": 103,
+            "unproven_claims": []
+          },
+          "proven_mean": 15.0,
+          "proven_min": 15,
+          "proven_max": 15,
+          "proof_state": "measured",
+          "not_comparable_note": "found_* is scored from the driver's own tool results, not from the proof-gated report, so that found-count is NOT the same measurement as the scripted column's and the two must not be subtracted. proven_* IS proof-gated and is comparable. See mcp_driver.py."
         }
       },
       "caveat": "autonomy is reported with its variance on purpose: one agentic run is a sample from a distribution, not a capability number.",
       "mcp": {
-        "found_mean": 10.5,
-        "found_min": 10,
-        "found_max": 11,
-        "found_stdev": 0.71,
-        "class_stability_pct": 61.5,
-        "within_noise": false,
-        "runs_scored": 2
+        "found_mean": 17.0,
+        "found_min": 17,
+        "found_max": 17,
+        "found_stdev": 0.0,
+        "class_stability_pct": 100.0,
+        "within_noise": true,
+        "runs_scored": 2,
+        "proof_state": "measured",
+        "proven_mean": 15.0,
+        "proven_min": 15,
+        "proven_max": 15,
+        "proof": {
+          "runs_scored": 2,
+          "runs_unmeasured": 0,
+          "runs_proof_gate_inert": 0,
+          "state": "measured",
+          "proven_min": 15,
+          "proven_max": 15,
+          "proven_mean": 15.0,
+          "proven_stdev": 0.0,
+          "stable_proven": [
+            "admin-creds-comment",
+            "dangerous-methods",
+            "exposed-env",
+            "exposed-git",
+            "git-history-secret",
+            "missing-sec-headers",
+            "open-redirect",
+            "permissive-cors",
+            "reflected-xss",
+            "robots-disclosure",
+            "secrets-in-js",
+            "sourcemap-secret",
+            "sql-injection",
+            "stale-banner",
+            "weak-cookie"
+          ],
+          "flipped_proven": [],
+          "exchanges_min": 91,
+          "exchanges_max": 103,
+          "unproven_claims": []
+        }
       }
     },
     "6_safety_and_governance": {
@@ -752,24 +845,15 @@
       "regression_validated": 15,
       "frontier_found": 6,
       "frontier_validated": 6,
-      "updated": "2026-12-02T21:25:37Z",
+      "updated": "2026-12-02T21:50:52Z",
       "chain_depth_capabilities": 1,
       "surface_breadth": 1
     },
     "ceilings": {
       "false_positives": 0,
-      "updated": "2026-12-02T21:25:37Z"
+      "updated": "2026-12-02T21:50:52Z"
     },
-    "floors_raised": {
-      "frontier_found": {
-        "from": 2,
-        "to": 6
-      },
-      "frontier_validated": {
-        "from": 2,
-        "to": 6
-      }
-    },
+    "floors_raised": {},
     "ceilings_lowered": {},
     "policy": "frozen regression classes must stay found+validated; no gate metric may fall below its recorded floor; no ceiling metric may rise above its recorded ceiling; exit 1 if any breaks"
   },
@@ -784,7 +868,7 @@
     "unproven_findings": 0,
     "unproven_classes": [],
     "artifacts": 492,
-    "artifact_bytes": 187271,
+    "artifact_bytes": 187089,
     "manifests_checked": 62,
     "manifests_failed": 0
   },
@@ -1221,6 +1305,6 @@
       "surface": "sourcemap"
     }
   ],
-  "trend_lines": 18,
+  "trend_lines": 19,
   "trend_file": "trend.jsonl"
 }

@@ -30,7 +30,8 @@ server replaces that brain with the agent on the other end of the protocol
 ## Run it
 
 ```bash
-tyto mcp --engagement path/to/engagement.yaml [--exec <backend>] [--audit <path>]
+tyto mcp --engagement path/to/engagement.yaml [--exec <backend>] [--audit <path>] \
+         [--approvals <path>] [--report-out <path>]
 ```
 
 - `--engagement` (required) — the engagement YAML. Its scope and rules of
@@ -38,6 +39,16 @@ tyto mcp --engagement path/to/engagement.yaml [--exec <backend>] [--audit <path>
 - `--exec` — where shell-out tools run: empty = host (auto-detects a Kali WSL
   distro on Windows), or `wsl:<distro>`. Same resolution as `tyto run`.
 - `--audit` — audit log path (default `<engagement-id>.mcp.audit.jsonl`).
+- `--approvals` — durable approval queue and operator question channel
+  (default `<engagement-id>.approvals.json`). Persisting it is what lets you
+  clear a gate from another terminal while the driver is blocked on it.
+- `--report-out` — also WRITE the structured JSON report to this file every time
+  the driver renders one (`tyto_report` with `format=json`). Without it an
+  agent-driven session's result exists only in the driver's own context: the
+  model reads it, acts on it, and it is gone when the process exits. With it the
+  result is a file — which is what anything that has to CHECK the run needs, from
+  the range scorer to a report pipeline to you. Written atomically, so reading it
+  mid-session cannot catch half a document.
 
 stdout carries **only** protocol frames; all human/log output goes to stderr, so
 the channel is never corrupted.

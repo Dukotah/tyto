@@ -69,6 +69,15 @@ type Options struct {
 	// what lets the owner clear a gate out-of-band, from another process, while
 	// this driver is dead — and what stops the same question being asked twice.
 	ApprovalPath string
+	// ReportPath, when set, is a file the structured JSON report is written to
+	// every time the driver renders one. An MCP session's result otherwise
+	// exists only in the driver's own context: the model reads it, acts on it,
+	// and it is gone when the process exits. That is fine for an operator
+	// watching the transcript and useless for anything that has to CHECK the
+	// result afterwards — a benchmark harness, a report pipeline, or an owner
+	// who wants the file. `tyto run --report-out` has always done this; the
+	// agent-driven path had no equivalent.
+	ReportPath string
 
 	Registry   *tool.Registry
 	Classifier guard.RiskClassifier
@@ -166,6 +175,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 
 	srv := NewWithCeiling(eng, reg, g, alog, o.ResultByteCeiling).WithApprovals(queue)
+	srv.reportPath = strings.TrimSpace(o.ReportPath)
 
 	// HTTP archive. The engine installs one per run; an agent-driven session
 	// needs the same thing for the same reason, or every finding it reports is
@@ -198,6 +208,9 @@ func Run(ctx context.Context, o Options) error {
 		fmt.Fprintf(stderr, "approval queue: %s\n", qp)
 	}
 	fmt.Fprintf(stderr, "result budget: %d bytes/call (full output in the audit log + tyto_result)\n", srv.ceilingBytes)
+	if srv.reportPath != "" {
+		fmt.Fprintf(stderr, "report-out: %s — rewritten on every JSON report the driver renders\n", srv.reportPath)
+	}
 	if archived {
 		fmt.Fprintln(stderr, "evidence: HTTP archive recording — findings cite the exchange that proves them")
 	} else {
@@ -228,6 +241,10 @@ type Server struct {
 	// queue, which WithApprovals replaces with the persisted one.
 	approvals *approval.Queue
 
+	// reportPath mirrors every rendered JSON report to this file, or "" to keep
+	// the report inside the session. See Options.ReportPath.
+	reportPath string
+
 	// evidence is the HTTP archive this session records into, or nil. It is what
 	// makes an agent-driven report provable: without it every finding the agent
 	// claims is validated would be reported with nothing behind it, and the
@@ -242,6 +259,25 @@ type Server struct {
 // plane, which is honest but weaker: the report then says 0 exchanges and every
 // finding is flagged unproven rather than silently counted as proven.
 func (s *Server) SetEvidence(st evidence.Store) { s.evidence = st }
+
+// mirrorReport writes the rendered JSON report to reportPath, atomically, and
+// returns "" on success or a note to append to the driver's reply on failure.
+// Atomic because a harness or an owner may read this file while a session is
+// still running, and half a JSON document is worse than a stale one.
+func (s *Server) mirrorReport(b []byte) string {
+	if s.reportPath == "" {
+		return ""
+	}
+	tmp := s.reportPath + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return "note: could not write --report-out: " + err.Error()
+	}
+	if err := os.Rename(tmp, s.reportPath); err != nil {
+		_ = os.Remove(tmp)
+		return "note: could not replace --report-out: " + err.Error()
+	}
+	return ""
+}
 
 // New builds a server over an already-wired engagement, registry, guard and audit
 // log. Exported so tests can drive the handler table directly.
@@ -539,6 +575,12 @@ func (s *Server) renderReport(format string) (string, bool) {
 		b, err := json.MarshalIndent(r, "", "  ")
 		if err != nil {
 			return "report: cannot render json: " + err.Error(), true
+		}
+		// Mirror it to disk when asked. A write failure is reported to the
+		// driver and does NOT withhold the report: the report is the answer to
+		// what was asked, and the file is a convenience on top of it.
+		if note := s.mirrorReport(b); note != "" {
+			return string(b) + "\n" + note, false
 		}
 		return string(b), false
 	default:
