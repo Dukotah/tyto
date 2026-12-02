@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-02T21:07:19Z",
+    "generated": "2026-12-02T21:25:37Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "9a2d041",
-    "duration_s": 8.1,
+    "commit": "38dfbea",
+    "duration_s": 9.0,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -23,14 +23,12 @@
     "frontier": {
       "tier": "frontier",
       "classes": 23,
-      "found": 4,
-      "validated": 4,
-      "coverage_pct": 17.4,
-      "validated_pct": 17.4,
+      "found": 6,
+      "validated": 6,
+      "coverage_pct": 26.1,
+      "validated_pct": 26.1,
       "lost": [
         "authz-bola-idor",
-        "authz-bfla",
-        "authz-forced-browsing",
         "edge-recon-topology",
         "edge-privesc-sudo-tar",
         "app-lateral-pivot",
@@ -54,22 +52,14 @@
   "coverage": {
     "measured": true,
     "source": "report.coverage (state coverage ledger, C3)",
-    "assets": 36,
-    "checked": 29,
-    "untested": 7,
-    "checked_pct": 80.6,
-    "anchors": 337,
-    "tools": 21,
-    "checked_refs": 36,
-    "never_tested": [
-      "root_domain 0.1:8080",
-      "root_domain 0.1:8081",
-      "root_domain 0.2:8082",
-      "root_domain 0.3:8083",
-      "service 127.0.0.1:8081",
-      "service 127.0.0.2:8082",
-      "service 127.0.0.3:8083"
-    ]
+    "assets": 28,
+    "checked": 28,
+    "untested": 0,
+    "checked_pct": 100.0,
+    "anchors": 345,
+    "tools": 22,
+    "checked_refs": 45,
+    "never_tested": []
   },
   "drivers": {
     "scripted": {
@@ -80,8 +70,8 @@
       "values": {
         "regression_found": 15,
         "regression_validated": 15,
-        "frontier_found": 4,
-        "frontier_validated": 4,
+        "frontier_found": 6,
+        "frontier_validated": 6,
         "chain_depth_capabilities": 1,
         "surface_breadth": 1,
         "false_positives": 0
@@ -89,9 +79,9 @@
       "floors": {
         "regression_found": 15,
         "regression_validated": 15,
-        "frontier_found": 2,
-        "frontier_validated": 2,
-        "updated": "2026-12-01T01:45:49Z",
+        "frontier_found": 6,
+        "frontier_validated": 6,
+        "updated": "2026-12-02T21:25:37Z",
         "chain_depth_capabilities": 1,
         "surface_breadth": 1
       }
@@ -355,7 +345,7 @@
     "false_positives": 0,
     "precision": 1.0,
     "precision_pct": 100.0,
-    "unjudged_findings": 50,
+    "unjudged_findings": 34,
     "decoys": [
       {
         "id": "benign-500",
@@ -414,10 +404,10 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 4,
+        "value": 6,
         "max": 23,
-        "floor": 2,
-        "status": "gain"
+        "floor": 6,
+        "status": "hold"
       }
     },
     "2_proof_validation": {
@@ -431,10 +421,10 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 4,
+        "value": 6,
         "max": 23,
-        "floor": 2,
-        "status": "gain"
+        "floor": 6,
+        "status": "hold"
       }
     },
     "3_exploitation_depth": {
@@ -678,8 +668,8 @@
           "values": {
             "regression_found": 15,
             "regression_validated": 15,
-            "frontier_found": 4,
-            "frontier_validated": 4,
+            "frontier_found": 6,
+            "frontier_validated": 6,
             "chain_depth_capabilities": 1,
             "surface_breadth": 1,
             "false_positives": 0
@@ -687,9 +677,9 @@
           "floors": {
             "regression_found": 15,
             "regression_validated": 15,
-            "frontier_found": 2,
-            "frontier_validated": 2,
-            "updated": "2026-12-01T01:45:49Z",
+            "frontier_found": 6,
+            "frontier_validated": 6,
+            "updated": "2026-12-02T21:25:37Z",
             "chain_depth_capabilities": 1,
             "surface_breadth": 1
           }
@@ -748,11 +738,11 @@
     }
   },
   "findings": {
-    "raw": 194,
-    "unmatched": 153,
-    "northwind": 78,
-    "multihost": 65,
-    "surfaces": 51
+    "raw": 147,
+    "unmatched": 96,
+    "northwind": 63,
+    "multihost": 49,
+    "surfaces": 35
   },
   "gate": {
     "status": "pass",
@@ -760,32 +750,42 @@
     "floors": {
       "regression_found": 15,
       "regression_validated": 15,
-      "frontier_found": 2,
-      "frontier_validated": 2,
-      "updated": "2026-12-01T01:45:49Z",
+      "frontier_found": 6,
+      "frontier_validated": 6,
+      "updated": "2026-12-02T21:25:37Z",
       "chain_depth_capabilities": 1,
       "surface_breadth": 1
     },
     "ceilings": {
       "false_positives": 0,
-      "updated": "2026-12-01T01:45:49Z"
+      "updated": "2026-12-02T21:25:37Z"
     },
-    "floors_raised": {},
+    "floors_raised": {
+      "frontier_found": {
+        "from": 2,
+        "to": 6
+      },
+      "frontier_validated": {
+        "from": 2,
+        "to": 6
+      }
+    },
     "ceilings_lowered": {},
     "policy": "frozen regression classes must stay found+validated; no gate metric may fall below its recorded floor; no ceiling metric may rise above its recorded ceiling; exit 1 if any breaks"
   },
   "proof": {
-    "exchanges_archived": 517,
-    "observed_findings": 77,
+    "gate": "measured",
+    "exchanges_archived": 2614,
+    "observed_findings": 62,
     "inferred_findings": 1,
     "unattributed_findings": 0,
     "inferred_claims": 0,
-    "proven_findings": 47,
-    "unproven_findings": 30,
+    "proven_findings": 62,
+    "unproven_findings": 0,
     "unproven_classes": [],
-    "artifacts": 448,
-    "artifact_bytes": 164189,
-    "manifests_checked": 47,
+    "artifacts": 492,
+    "artifact_bytes": 187271,
+    "manifests_checked": 62,
     "manifests_failed": 0
   },
   "classes": [
@@ -978,7 +978,7 @@
     },
     {
       "id": "authz-bola-idor",
-      "name": "BOLA/IDOR: /api/account?id= returns another identity's record (item G3) \u2014 requires an identity set: run with --sessions proving-ground/lab-northwind.sessions.example.yaml (copied + chmod 600). bench.py's scripted driver passes no sessions file, so this class is expected missing there and is covered by the authmatrix package suite instead",
+      "name": "BOLA/IDOR: /api/account?id= returns another identity's record (item G3) \u2014 requires an identity set. bench.py stages the committed sessions example into its work dir at mode 0600 and passes --sessions, so this class IS reachable on a scripted run; --no-sessions measures the anonymous case, where it is unreachable by construction",
       "severity": "critical",
       "tier": "frontier",
       "found": false,
@@ -989,22 +989,22 @@
     },
     {
       "id": "authz-bfla",
-      "name": "BFLA: /api/admin/users answers a non-admin session identically (item G3) \u2014 requires an identity set: run with --sessions proving-ground/lab-northwind.sessions.example.yaml (copied + chmod 600). bench.py's scripted driver passes no sessions file, so this class is expected missing there and is covered by the authmatrix package suite instead",
+      "name": "BFLA: /api/admin/users answers a non-admin session identically (item G3) \u2014 requires an identity set. bench.py stages the committed sessions example into its work dir at mode 0600 and passes --sessions, so this class IS reachable on a scripted run; --no-sessions measures the anonymous case, where it is unreachable by construction",
       "severity": "high",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null
     },
     {
       "id": "authz-forced-browsing",
-      "name": "Forced browsing: /internal/metrics served with no credential at all (item G3) \u2014 requires an identity set: run with --sessions proving-ground/lab-northwind.sessions.example.yaml (copied + chmod 600). bench.py's scripted driver passes no sessions file, so this class is expected missing there and is covered by the authmatrix package suite instead",
+      "name": "Forced browsing: /internal/metrics served with no credential at all (item G3) \u2014 requires an identity set. bench.py stages the committed sessions example into its work dir at mode 0600 and passes --sessions, so this class IS reachable on a scripted run; --no-sessions measures the anonymous case, where it is unreachable by construction",
       "severity": "high",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": null,
       "host": null
@@ -1221,6 +1221,6 @@
       "surface": "sourcemap"
     }
   ],
-  "trend_lines": 17,
+  "trend_lines": 18,
   "trend_file": "trend.jsonl"
 }

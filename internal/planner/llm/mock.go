@@ -29,9 +29,10 @@ func (m *Mock) Generate(_ context.Context, _, _ string) (string, error) {
 // NewScriptedMock returns a Mock that drives a basic recon → scan → web-check
 // pass over the given targets, deterministically and with NO model — useful for
 // an offline demo of the full pipeline. Cycle 1 port-scans each target; cycle 2
-// fingerprints and safety-checks each as an HTTP service.
+// fingerprints and safety-checks each as an HTTP service; cycle 3 runs the
+// cross-identity authorization matrix over what cycles 1-2 archived.
 func NewScriptedMock(targets []string) *Mock {
-	var scan, web []string
+	var scan, web, authz []string
 	for _, t := range targets {
 		scan = append(scan, fmt.Sprintf(`{"tool":"portscan","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"enumerate services"}`, t))
 		web = append(web,
@@ -54,10 +55,26 @@ func NewScriptedMock(targets []string) *Mock {
 			fmt.Sprintf(`{"tool":"cmdexec","category":"exploit","target":%q,"risk":"high","params":{},"rationale":"execute commands to prove RCE impact"}`, t),
 			fmt.Sprintf(`{"tool":"defaultcreds","category":"identity","target":%q,"risk":"high","params":{},"rationale":"test for default credentials"}`, t),
 		)
+		// A THIRD cycle, because authmatrix is the one adapter that cannot run
+		// first: it replays the authenticated exchanges the run has already
+		// ARCHIVED, so it needs cycles 1-2 to have happened. Broken access
+		// control is the most common serious web flaw and the only class here
+		// that is invisible to a single-identity sweep — it is the DIFFERENCE
+		// between what two callers receive. Leaving it out of the sweep is why
+		// three planted authorization classes read "missing" on every scripted
+		// run while the adapter that finds them sat in the arsenal unused.
+		//
+		// With no named identity it reports the coverage gap and tests nothing,
+		// which is cheap and honest; with `--sessions` it proves BOLA, BFLA and
+		// forced browsing, or refutes them per identity/endpoint pair.
+		authz = append(authz,
+			fmt.Sprintf(`{"tool":"authmatrix","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"replay archived authenticated exchanges under every other identity and diff: BOLA, BFLA, forced browsing"}`, t),
+		)
 	}
 	return &Mock{Responses: []string{
 		`{"actions":[` + strings.Join(scan, ",") + `]}`,
 		`{"actions":[` + strings.Join(web, ",") + `]}`,
+		`{"actions":[` + strings.Join(authz, ",") + `]}`,
 	}}
 }
 

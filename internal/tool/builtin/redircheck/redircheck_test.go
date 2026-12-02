@@ -63,7 +63,12 @@ func TestRedircheckNoParams(t *testing.T) {
 	defer srv.Close()
 
 	res, _ := New().Execute(context.Background(), action.Action{ID: "a3", Target: srv.URL + "/go"})
-	if len(res.Findings) != 1 || res.Findings[0].Title != "No redirect parameters to test" {
-		t.Fatalf("expected a single 'no parameters' note, got %+v", res.Findings)
+	// No finding: the tool had nothing to test, which says nothing about the
+	// target. The reason belongs in Output, not in the findings list.
+	if len(res.Findings) != 0 {
+		t.Fatalf("an unfed run must produce no findings, got %+v", res.Findings)
+	}
+	if !strings.Contains(res.Output, "no redirect parameters to test") {
+		t.Errorf("the reason must still be reported in Output, got %q", res.Output)
 	}
 }

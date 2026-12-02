@@ -9,7 +9,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	neturl "net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -37,6 +39,26 @@ func (t *Tool) MaxRisk() action.RiskLevel { return action.RiskLow }
 const maxBody = 64 << 10 // cap the body we read for title extraction
 
 var titleRe = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+
+// serviceAddr turns the probed URL into the "host:port" a service asset wants,
+// defaulting the port from the scheme when the URL leaves it implied. It returns
+// "" when the URL carries no host, so a malformed target emits no asset at all
+// rather than a malformed one.
+func serviceAddr(raw, scheme string) string {
+	u, err := neturl.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	port := u.Port()
+	if port == "" {
+		if scheme == "https" {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+	return net.JoinHostPort(u.Hostname(), port)
+}
 
 // Execute GETs the target and records what the service advertises.
 func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, error) {
@@ -83,12 +105,19 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	if strings.HasPrefix(url, "https://") {
 		scheme = "https"
 	}
-	res.Assets = append(res.Assets, state.Asset{
-		ID:    "svc:" + url,
-		Type:  "service",
-		Value: url,
-		Attrs: map[string]string{"service": scheme, "status": resp.Status, "server": server},
-	})
+	// A `service` asset's value is "host:port", the shape every other adapter
+	// emits with net.JoinHostPort. Emitting the full URL here instead made the
+	// asset graph take the whole URL as the host and invent a root_domain
+	// parent out of its last two dot-separated fragments.
+	if hp := serviceAddr(url, scheme); hp != "" {
+		res.Assets = append(res.Assets, state.Asset{
+			ID:    "svc:" + hp,
+			Type:  "service",
+			Value: hp,
+			Attrs: map[string]string{"service": scheme, "status": resp.Status,
+				"server": server, "url": url},
+		})
+	}
 	res.Findings = append(res.Findings, state.Finding{
 		ID:          "HTTP-" + a.ID,
 		Title:       fmt.Sprintf("HTTP service at %s (%d)", url, resp.StatusCode),
