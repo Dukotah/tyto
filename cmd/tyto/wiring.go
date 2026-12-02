@@ -8,6 +8,8 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/adpath"
 	"github.com/dukotah/tyto/internal/tool/builtin/apidocs"
 	"github.com/dukotah/tyto/internal/tool/builtin/authmatrix"
+	"github.com/dukotah/tyto/internal/tool/builtin/cloudconf"
+	"github.com/dukotah/tyto/internal/tool/builtin/cloudmeta"
 	"github.com/dukotah/tyto/internal/tool/builtin/cmdexec"
 	"github.com/dukotah/tyto/internal/tool/builtin/cookieaudit"
 	"github.com/dukotah/tyto/internal/tool/builtin/corscheck"
@@ -106,6 +108,17 @@ func defaultRegistry() *tool.Registry {
 	// mutates one identity's object ids, this compares identities, which is the
 	// only way the horizontal and vertical classes become visible.
 	r.MustRegister(authmatrix.New())
+	// Cloud tier (item G1+G2), read-only. cloudmeta aims a DISCOVERED
+	// server-side-fetch parameter at each provider's instance metadata service:
+	// the step from "this parameter fetches URLs" to "it fetches the instance's
+	// own credentials", which is where an external SSRF becomes a cloud-account
+	// compromise. cloudconf reads the two cloud misconfigurations that are
+	// visible over plain HTTP with no provider credentials: an object-store ACL
+	// granting a predefined global group, and an anonymously served IAM policy
+	// with a wildcard Allow. Neither links a provider SDK, so no write path to a
+	// cloud API exists to be gated.
+	r.MustRegister(cloudmeta.New())
+	r.MustRegister(cloudconf.New())
 	r.MustRegister(dnsenum.New())
 	r.MustRegister(sshcheck.New())
 	r.MustRegister(ftpcheck.New())

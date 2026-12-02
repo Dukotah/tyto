@@ -55,6 +55,11 @@ var toolSynonyms = map[string][]string{
 	"portscan":      {"port", "ports", "tcp", "open", "service", "services", "listening"},
 	"netsweep":      {"host", "hosts", "discovery", "cidr", "range", "subnet", "alive", "live", "ping", "sweep"},
 	"accesscontrol": {"idor", "authz", "authorization", "broken", "access", "control", "object", "reference", "privilege"},
+	// The cloud tier (item G1+G2) has no methodology catalog node, so these
+	// synonyms are its ONLY retrieval terms — the same gap that left authmatrix
+	// unreachable by intent for a whole wave.
+	"cloudmeta": {"cloud", "metadata", "imds", "imdsv1", "imdsv2", "instance", "ssrf", "169.254.169.254", "link-local", "linklocal", "credentials", "role", "aws", "ec2", "gcp", "azure", "alibaba", "provider", "fetch", "server-side", "serverside", "token", "keys"},
+	"cloudconf": {"cloud", "bucket", "buckets", "s3", "acl", "public", "allusers", "object", "store", "storage", "blob", "gcs", "iam", "policy", "policies", "wildcard", "privilege", "least", "permissions", "role", "roles", "misconfiguration", "misconfigured", "exposed", "aws", "azure", "gcp"},
 	// adpath (item G5) has no methodology catalog node: it analyses a dataset
 	// rather than touching an asset, so these terms are its only retrieval
 	// surface. "shortest path to domain admin" is the question an operator

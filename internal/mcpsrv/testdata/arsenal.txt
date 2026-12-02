@@ -5,6 +5,8 @@ accesscontrol	scan	medium
 adpath	recon	low
 apidocs	scan	low
 authmatrix	scan	medium
+cloudconf	scan	low
+cloudmeta	scan	medium
 cmdexec	exploit	high
 cookieaudit	scan	low
 corscheck	scan	low
