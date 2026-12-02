@@ -69,13 +69,13 @@ var playbookMeta = []Playbook{
 		Slug:    "injection",
 		Title:   "Injection",
 		Summary: "Find input that crosses into an interpreter — template, SQL, shell, browser — and prove it, including the blind half that needs an out-of-band witness.",
-		Tools:   []string{"webcrawl", "jsmine", "webinject", "ssti", "sqlmap", "sqliexploit", "cmdexec", "oobcheck", "nucleiscan", "nikto"},
+		Tools:   []string{"webcrawl", "jsmine", "webinject", "domsink", "ssti", "sqlmap", "sqliexploit", "cmdexec", "oobcheck", "nucleiscan", "nikto"},
 	},
 	{
 		Slug:    "secrets",
 		Title:   "Secrets and exposure",
 		Summary: "The cheap, passive, disproportionately high-impact class: served .git, JS bundles, response sweeps, error-page disclosure, DNS and dependencies.",
-		Tools:   []string{"dotgit", "jsmine", "secretscan", "webcheck", "apidocs", "webdiscover", "dnsenum", "emailsec", "trivyscan"},
+		Tools:   []string{"dotgit", "jsmine", "secretscan", "sourcemap", "webcheck", "apidocs", "webdiscover", "dnsenum", "emailsec", "trivyscan"},
 	},
 	{
 		Slug:    "cloud-enum",

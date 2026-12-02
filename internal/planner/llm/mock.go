@@ -46,6 +46,12 @@ func NewScriptedMock(targets []string) *Mock {
 			fmt.Sprintf(`{"tool":"jwtcheck","category":"scan","target":%q,"risk":"low","params":{},"rationale":"analyze JWTs"}`, t),
 			fmt.Sprintf(`{"tool":"templatescan","category":"scan","target":%q,"risk":"low","params":{},"rationale":"run detection templates"}`, t),
 			fmt.Sprintf(`{"tool":"webcrawl","category":"recon","target":%q,"risk":"low","params":{},"rationale":"discover endpoints"}`, t),
+			// Client-side pass (item G8). domsink crawls one hop itself, so it
+			// does not need discovered endpoints; sourcemap follows the bundle's
+			// sourceMappingURL. Both are passive GETs, and both sat unreachable
+			// on every scripted run until they were named here.
+			fmt.Sprintf(`{"tool":"domsink","category":"recon","target":%q,"risk":"low","params":{},"rationale":"static DOM XSS sink analysis of the served JavaScript"}`, t),
+			fmt.Sprintf(`{"tool":"sourcemap","category":"recon","target":%q,"risk":"low","params":{},"rationale":"follow sourceMappingURL and report disclosed original source"}`, t),
 			fmt.Sprintf(`{"tool":"dirfuzz","category":"scan","target":%q,"risk":"low","params":{},"rationale":"content discovery"}`, t),
 			fmt.Sprintf(`{"tool":"webinject","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"injection testing"}`, t),
 			fmt.Sprintf(`{"tool":"ssti","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"template injection testing"}`, t),

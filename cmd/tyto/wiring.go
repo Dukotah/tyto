@@ -14,6 +14,7 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/defaultcreds"
 	"github.com/dukotah/tyto/internal/tool/builtin/dirfuzz"
 	"github.com/dukotah/tyto/internal/tool/builtin/dnsenum"
+	"github.com/dukotah/tyto/internal/tool/builtin/domsink"
 	"github.com/dukotah/tyto/internal/tool/builtin/dotgit"
 	"github.com/dukotah/tyto/internal/tool/builtin/emailsec"
 	"github.com/dukotah/tyto/internal/tool/builtin/exploitdb"
@@ -42,6 +43,7 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/secretscan"
 	"github.com/dukotah/tyto/internal/tool/builtin/shell"
 	"github.com/dukotah/tyto/internal/tool/builtin/smbenum"
+	"github.com/dukotah/tyto/internal/tool/builtin/sourcemap"
 	"github.com/dukotah/tyto/internal/tool/builtin/spacrawl"
 	"github.com/dukotah/tyto/internal/tool/builtin/sqliexploit"
 	"github.com/dukotah/tyto/internal/tool/builtin/sqlmapadapter"
@@ -75,6 +77,18 @@ func defaultRegistry() *tool.Registry {
 	r.MustRegister(tlscheck.New())
 	r.MustRegister(webcrawl.New())
 	r.MustRegister(jsmine.New())
+	// Client-side (item G8): static source-to-sink analysis for DOM XSS, the one
+	// class no server-side probe can see — a URL fragment never reaches the
+	// server — plus missing SRI on third-party scripts. Reads the code it is
+	// served; it does not execute it (that is spacrawl), so sink findings are
+	// reported unvalidated by construction.
+	r.MustRegister(domsink.New())
+	// Source-map SOURCE DISCLOSURE (item G8): follows a bundle's
+	// sourceMappingURL and reports, with the disclosed lines quoted, what the
+	// published map hands a stranger. secretscan recovers the same sources but
+	// redacts every value and only recognises a few key names, which is why an
+	// exposed SIGNING_KEY came back as nothing at all.
+	r.MustRegister(sourcemap.New())
 	r.MustRegister(dotgit.New())
 	r.MustRegister(cookieaudit.New())
 	r.MustRegister(graphqlcheck.New())
