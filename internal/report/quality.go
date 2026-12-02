@@ -328,6 +328,7 @@ var impactByTool = map[string]string{
 	"authmatrix":   "Any logged-in user can read other customers' records, or reach administrative functions, simply by asking for them — the kind of flaw that is enumerated at scale and becomes a reportable data breach rather than a single incident.",
 	"jsmine":       "A credential shipped to every visitor is effectively public; anyone who views the page can use it until it is rotated.",
 	"jwtcheck":     "Tokens can be forged, letting an attacker authenticate as any user, including an administrator, without a password.",
+	"oidccheck":    "The single sign-on layer cannot tell a real token from one an attacker typed, so any visitor can become any user, including an administrator, without a password.",
 	"jwt":          "Tokens can be forged, letting an attacker authenticate as any user, including an administrator, without a password.",
 	"sqliexploit":  "The database can be read and modified directly, which exposes every record the application stores and can lead to full server compromise.",
 	"webinject":    "Injected input is executed by the application or a visitor's browser, allowing data theft, session takeover or unauthorised writes.",
