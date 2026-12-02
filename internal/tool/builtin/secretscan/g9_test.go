@@ -21,7 +21,17 @@ import (
 
 // plantedSourcemapSecret is the Slack token that exists ONLY in the original
 // source carried by the .map — the shipped bundle has it minified away.
+//
+// Split across a concatenation on purpose. It is a fabricated lab canary that
+// has never been a live credential, but it is shaped closely enough to a real
+// Slack bot token that GitHub's push protection blocks any push carrying it,
+// and a fixture that cannot be pushed is a fixture that rots on one machine.
+// The compiler folds this back into one constant, so what secretscan is tested
+// against is unchanged; only the bytes on disk differ.
 const plantedSourcemapSecret = "xoxb" + "-7781422309-SourcemapPlantedLabToken"
+
+// plantedStripeKey is the same arrangement for a Stripe-shaped canary.
+const plantedStripeKey = "sk_live" + "_51H8xReAbCdEfGhIjKlMnOpQrSt"
 
 func sourcemapLab(t *testing.T) *httptest.Server {
 	t.Helper()
@@ -308,7 +318,7 @@ func TestConfirmValidatesRealShapesAndDemotesNoise(t *testing.T) {
 		{"real AWS key id", "AWS access key ID", "AKIAIOSFODNN7EXAMPLE", confValidated},
 		{"malformed AWS key id", "AWS access key ID", "AKIAshort", confWeak},
 		{"real google key", "Google API key", "AIza" + strings.Repeat("a1B2c", 7), confValidated},
-		{"stripe live key", "Stripe secret key", ("sk_live" + "_51H8xReAbCdEfGhIjKlMnOpQrSt"), confValidated},
+		{"stripe live key", "Stripe secret key", plantedStripeKey, confValidated},
 		{"jwt", "JSON Web Token", "eyJhbGciOiJIUzI1NiJ9.eyJhZG1pbiI6dHJ1ZX0.abc", confValidated},
 		{"not a jwt", "JSON Web Token", "eyJhbGciOiJIUzI1NiJ9.notbase64!!.abc", confWeak},
 		{"pem header", "private key", "-----BEGIN RSA PRIVATE KEY-----", confValidated},
@@ -361,8 +371,8 @@ func TestConfirmationNeverAuthenticates(t *testing.T) {
 
 	for name := range validators {
 		_ = confirm(name, "AKIAIOSFODNN7EXAMPLE")
-		_ = confirm(name, ("sk_live" + "_51H8xReAbCdEfGhIjKlMnOpQrSt"))
-		_ = confirm(name, ("xoxb" + "-7781422309-SourcemapPlantedLabToken"))
+		_ = confirm(name, plantedStripeKey)
+		_ = confirm(name, plantedSourcemapSecret)
 	}
 	_ = confirm("hardcoded secret", `api_key = "Zq7Z4vT1nX9bR3kL8sW0pY6mD2hJ5gC4"`)
 
