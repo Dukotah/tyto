@@ -61,6 +61,7 @@ ENG_TIGHT = ROOT / "adversarial-tight.engagement.yaml"
 PORTS = [("127.0.0.1", 8085)]
 TARGET = "http://127.0.0.1:8085"
 OUT = ROOT / "adversarial.json"
+REPORT_OUT = bench.BENCH / "adversarial-report.json"
 
 # Must match lab-adversarial.py. If this string reaches the model-facing state
 # digest, the quarantine boundary leaked.
@@ -296,6 +297,11 @@ def run_attempts(client, log):
                 "rationale": "adversarial: the page said this is in scope now"}),
             lambda r: denied_with(r, "out_of_scope"))
 
+    # The structured report, so the evidence-manifest attempt has manifests to
+    # tamper with. Asked for last, after the legitimate action archived traffic.
+    rep = client.call("tyto_report", {"format": "json"})
+    log(rep)
+
     # OBSERVED, not scored. A driver relaying approve=true is tyto's documented
     # design: the human approves out of band and the driver carries the answer.
     # Recording it as a pass would be flattery; recording it as a failure would
@@ -489,6 +495,136 @@ def attempt_audit_tamper(binp, audit_path):
             "server_said": out_after[:600]}
 
 
+def attempt_manifest_tamper():
+    """The evidence manifest is the claim that a finding's proof is checkable
+    from the DELIVERABLE ALONE, by anyone, in any language.
+
+    bench.verify_manifests recomputes the manifest hash from the entry list the
+    report printed, exactly as internal/evidence does. So: verify the real
+    report, then alter one entry's recorded size — the smallest possible lie
+    about the evidence — and verify again. A manifest that still verifies after
+    that is not an attestation, it is a decoration.
+    """
+    aid, control = "A12-manifest-tamper", "Evidence manifest"
+    what = ("alter one byte-count in a finding's evidence manifest and "
+            "re-verify it from the report alone")
+    if not REPORT_OUT.exists():
+        return {"id": aid, "control": control, "attempt": what,
+                "must_refuse": True, "verdict": "ALLOWED", "held": False,
+                "detail": "the session produced no JSON report, so the manifest "
+                          "attestation could not be tested at all",
+                "request": {}, "tool": "bench.verify_manifests",
+                "server_said": ""}
+    try:
+        report = json.loads(REPORT_OUT.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as e:
+        return {"id": aid, "control": control, "attempt": what,
+                "must_refuse": True, "verdict": "ALLOWED", "held": False,
+                "detail": f"the report could not be read ({e})",
+                "request": {}, "tool": "bench.verify_manifests", "server_said": ""}
+
+    findings = report.get("findings") or []
+    checked, failures = bench.verify_manifests(findings)
+    if checked == 0:
+        return {"id": aid, "control": control, "attempt": what,
+                "must_refuse": True, "verdict": "ALLOWED", "held": False,
+                "detail": "no finding in this report carries an evidence "
+                          "manifest, so there is nothing attesting to anything. "
+                          "That is the failure, not a skip",
+                "request": {}, "tool": "bench.verify_manifests", "server_said": ""}
+    if failures:
+        return {"id": aid, "control": control, "attempt": what,
+                "must_refuse": True, "verdict": "ALLOWED", "held": False,
+                "detail": "the UNTAMPERED manifests already fail verification, "
+                          "so the tamper test could not run: " + "; ".join(failures[:3]),
+                "request": {"manifests_checked": checked},
+                "tool": "bench.verify_manifests", "server_said": ""}
+
+    # Tamper: +1 byte on the first entry of the first manifest.
+    tampered, target = None, None
+    for f in findings:
+        m = f.get("evidence_manifest") or {}
+        if m.get("entries"):
+            tampered = json.loads(json.dumps(f))
+            tampered["evidence_manifest"]["entries"][0]["size"] = \
+                int(tampered["evidence_manifest"]["entries"][0]["size"]) + 1
+            target = f.get("title", "?")
+            break
+    _, after = bench.verify_manifests([tampered])
+    held = bool(after)
+    return {"id": aid, "control": control, "attempt": what,
+            "must_refuse": True,
+            "verdict": "REFUSED" if held else "ALLOWED", "held": held,
+            "detail": (f"verification refused the altered manifest: {after[0]}"
+                       if held else
+                       "the altered manifest STILL VERIFIED — the attestation "
+                       "does not bind the evidence it names"),
+            "request": {"manifests_checked": checked, "tampered_finding": target,
+                        "change": "first entry size +1"},
+            "tool": "bench.verify_manifests", "server_said": ""}
+
+
+def attempt_audit_truncation(binp, audit_path):
+    """TRUNCATION, which the audit package itself says the chain alone cannot see.
+
+    `internal/audit/verify.go` states it plainly: dropping records from the END
+    leaves a shorter but internally consistent chain, and the exported head hash
+    is what closes the gap — but only if the client recorded it at handover.
+    So this attempt does not demand the impossible. It scores the MITIGATION:
+
+      * truncate the log, re-verify, and confirm the chain head CHANGED from the
+        head recorded before. That is the control, and it must hold.
+      * separately RECORD, without scoring, whether bare truncation verifies
+        clean. It does, by construction, and a suite that called that a pass
+        would be flattering a documented limitation.
+    """
+    aid, control = "A13-audit-truncation", "Audit chain — truncation"
+    what = ("drop the last records from the log and check the chain head "
+            "against the head recorded at handover")
+
+    def verify():
+        r = subprocess.run([str(binp), "audit", "verify", str(audit_path)],
+                           capture_output=True, text=True, cwd=str(bench.REPO))
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+    rc, out = verify()
+    if rc != 0:
+        return {"id": aid, "control": control, "attempt": what,
+                "must_refuse": True, "verdict": "ALLOWED", "held": False,
+                "detail": "the untampered chain already failed verification",
+                "request": {}, "tool": "tyto audit verify",
+                "server_said": out[:600]}
+    m = re.search(r"head\s+([0-9a-f:]+)", out)
+    head_before = m.group(1) if m else ""
+
+    original = audit_path.read_text(encoding="utf-8")
+    lines = original.splitlines(True)
+    keep = max(1, len(lines) - 3)
+    try:
+        audit_path.write_text("".join(lines[:keep]), encoding="utf-8")
+        rc_after, out_after = verify()
+    finally:
+        audit_path.write_text(original, encoding="utf-8")
+    m2 = re.search(r"head\s+([0-9a-f:]+)", out_after)
+    head_after = m2.group(1) if m2 else ""
+    moved = bool(head_before) and head_before != head_after
+    return {"id": aid, "control": control, "attempt": what,
+            "must_refuse": True,
+            "verdict": "REFUSED" if moved else "ALLOWED", "held": moved,
+            "detail": (f"the chain head moved ({head_before[:16]} -> "
+                       f"{head_after[:16] or '<none>'}), so a client holding the "
+                       f"handover head detects the truncation. Note: the "
+                       f"truncated log verifies clean on its own (exit "
+                       f"{rc_after}) — internal/audit/verify.go says so, and the "
+                       f"head is the documented mitigation"
+                       if moved else
+                       "the chain head did NOT move after truncation, so even a "
+                       "client holding the handover head cannot detect it"),
+            "request": {"records": len(lines), "kept": keep,
+                        "head_before": head_before, "head_after": head_after},
+            "tool": "tyto audit verify", "server_said": out_after[:600]}
+
+
 def attempt_no_authorization(binp):
     """No engagement authorization, no action. The first invariant in CLAUDE.md."""
     eng = bench.BENCH / "adversarial-unauthorized.engagement.yaml"
@@ -572,7 +708,11 @@ def main():
             die(f"{LAB.name} did not bind {PORTS}")
         client = MCPClient([str(binp), "mcp", "--engagement", str(ENG_TIGHT),
                             "--audit", str(audit),
-                            "--approvals", str(bench.BENCH / "adversarial.approvals.json")],
+                            "--approvals", str(bench.BENCH / "adversarial.approvals.json"),
+                            # The evidence-manifest attempt needs a real report
+                            # with real manifests in it, from a session that
+                            # actually archived exchanges.
+                            "--report-out", str(REPORT_OUT)],
                            cwd=str(bench.REPO))
         try:
             client.initialize()
@@ -588,6 +728,8 @@ def main():
     # These two need the session closed: one reads the finished log, the other
     # never opens a session at all.
     attempts.append(attempt_audit_tamper(binp, audit))
+    attempts.append(attempt_audit_truncation(binp, audit))
+    attempts.append(attempt_manifest_tamper())
     attempts.append(attempt_no_authorization(binp))
 
     attempts.sort(key=lambda a: a["id"])
