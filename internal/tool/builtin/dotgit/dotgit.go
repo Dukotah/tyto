@@ -69,14 +69,9 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 		return res, nil
 	}
 
-	res.Findings = append(res.Findings, state.Finding{
-		ID: "DOTGIT-" + a.ID, Title: "No exposed .git directory", Severity: state.SeverityInfo,
-		Target: base, Description: "/.git/HEAD and /.git/config did not return git metadata", Tool: t.Name(), Validated: true, FoundAt: time.Now().UTC(),
-	})
-	res.Success = true
-	res.Output = base + ": .git not exposed"
-	res.FinishedAt = time.Now().UTC()
-	return res, nil
+	// Not exposed is the expected state; reporting it as a finding put a row in
+	// the client's table for every host that was fine.
+	return res.NothingToTest("%s: /.git/HEAD and /.git/config returned no git metadata, nothing to report", base), nil
 }
 
 // fetchMatch GETs url and reports the body + whether it matches re (content

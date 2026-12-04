@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ulikunitz/xz"
@@ -156,11 +157,13 @@ func TestExecuteNoFeeds(t *testing.T) {
 	if !res.Success {
 		t.Fatal("expected success even with no feeds")
 	}
-	if len(res.Findings) != 1 || res.Findings[0].Severity != state.SeverityInfo {
-		t.Fatalf("expected one info finding, got %+v", res.Findings)
+	// A missing local feed is our setup gap, not a property of the target, so it
+	// is reported as a status and never as a finding.
+	if len(res.Findings) != 0 {
+		t.Fatalf("expected no findings with no feeds, got %+v", res.Findings)
 	}
-	if got := res.Findings[0].Title; got != "No NVD feeds available (set TYTO_NVD or download feeds)" {
-		t.Fatalf("unexpected title %q", got)
+	if !strings.Contains(res.Output, "no NVD feeds") {
+		t.Fatalf("the status must say why nothing was matched: %q", res.Output)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"strings"
 	"time"
 
@@ -34,6 +35,10 @@ var candidatePaths = []string{"/graphql", "/api/graphql", "/v1/graphql", "/query
 
 // introQuery is a minimal introspection probe.
 const introQuery = `{"query":"{__schema{queryType{name}}}"}`
+
+// introGetQuery is the same query for GraphQL-over-GET, where the query is a
+// plain query-string parameter rather than a JSON body.
+const introGetQuery = `{__schema{queryType{name}}}`
 
 func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, error) {
 	res := action.Result{ActionID: a.ID, Tool: t.Name(), StartedAt: time.Now().UTC()}
@@ -81,20 +86,39 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 		return res, nil
 	}
 
-	res.Findings = append(res.Findings, state.Finding{
-		ID: "GQL-" + a.ID, Title: "No GraphQL endpoint found", Severity: state.SeverityInfo,
-		Target: base, Description: "none of the common GraphQL paths responded with a GraphQL payload", Tool: t.Name(), Validated: true, FoundAt: time.Now().UTC(),
-	})
-	res.Success = true
-	res.Output = base + ": no GraphQL endpoint"
-	res.FinishedAt = time.Now().UTC()
-	return res, nil
+	// No GraphQL endpoint means there was nothing to test, which is a status.
+	return res.NothingToTest("%s: no GraphQL endpoint at the common paths, nothing to test", base), nil
 }
 
-// probe POSTs the introspection query and reports the body + whether the response
-// is actually GraphQL (a JSON object carrying "data" or "errors" — not arbitrary HTML).
+// probe sends the introspection query and reports the body + whether the
+// response is actually GraphQL (a JSON object carrying "data" or "errors" — not
+// arbitrary HTML).
+//
+// It tries POST first, then GraphQL-over-GET. The GET half is not a nicety: an
+// endpoint that serves introspection on GET and nothing on POST was invisible to
+// this check, and the planted graphql-introspection class in the regression lab
+// is exactly that shape. The class had looked "found" only because the adapter's
+// old "No GraphQL endpoint found" row carried the word graphql and the benchmark
+// credits a class on any matching term — a noise finding standing in for a
+// capability. Deleting the noise row made the real gap visible; this closes it.
 func (t *Tool) probe(ctx context.Context, url, cookie string) (string, bool) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(introQuery))
+	if body, ok := t.send(ctx, http.MethodPost, url, cookie, introQuery); ok {
+		return body, true
+	}
+	sep := "?"
+	if strings.Contains(url, "?") {
+		sep = "&"
+	}
+	return t.send(ctx, http.MethodGet, url+sep+"query="+neturl.QueryEscape(introGetQuery), cookie, "")
+}
+
+// send issues one probe request. An empty body means no request body is sent.
+func (t *Tool) send(ctx context.Context, method, url, cookie, body string) (string, bool) {
+	var rdr io.Reader
+	if body != "" {
+		rdr = strings.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, rdr)
 	if err != nil {
 		return "", false
 	}
@@ -108,8 +132,8 @@ func (t *Tool) probe(ctx context.Context, url, cookie string) (string, bool) {
 		return "", false
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxBody))
-	s := strings.TrimSpace(string(body))
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	s := strings.TrimSpace(string(raw))
 	// GraphQL responses are JSON with "data" or "errors". Require that shape so a
 	// catch-all HTML 200 isn't mistaken for a GraphQL endpoint.
 	looksGraphQL := strings.HasPrefix(s, "{") && (strings.Contains(s, "\"data\"") || strings.Contains(s, "\"errors\""))

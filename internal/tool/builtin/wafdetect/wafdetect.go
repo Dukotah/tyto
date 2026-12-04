@@ -79,12 +79,8 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	for _, d := range detected {
 		add(d.title, d.detail, d.evidence)
 	}
-	if len(findings) == 0 {
-		add("No WAF/CDN fingerprinted",
-			"no known WAF/CDN vendor signature matched and the malicious probe was not blocked",
-			"no matching header, cookie, status, or body signal")
-	}
-
+	// No signature matched = nothing fingerprinted. res.Output says so; a
+	// finding would claim an observation about the target that was not made.
 	res.Findings = findings
 	res.Success = true
 	res.Output = fmt.Sprintf("%s: %d WAF/CDN signal(s)", target, len(detected))

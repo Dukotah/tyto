@@ -56,9 +56,18 @@ type Finding struct {
 	CVSS string `planner:"quarantined"`
 	// Validated is true when a tool DIRECTLY observed the condition (vs an
 	// inference). The report separates validated findings from candidates —
-	// tyto's "confirm before you report" discipline.
+	// tyto's "confirm before you report" discipline. It is ENFORCED, not
+	// declared: a finding entering the state with no captured exchange or
+	// hashed artefact bound to it is downgraded to advisory and carries a
+	// ProofGap saying so (see proofcontract.go).
 	Validated bool
-	FoundAt   time.Time
+	// ProofGap records why a finding that claimed direct observation is carried
+	// as advisory instead. Empty for every finding that either never claimed
+	// validation or has proof bound to it. It is quarantined from the planner
+	// prompt like every other free-text field, and it is the memory that lets
+	// the claim be restored when the proof is bound later.
+	ProofGap string `planner:"quarantined"`
+	FoundAt  time.Time
 	// Param names the input the finding is about (a query/form parameter, a
 	// header, a cookie) when the producing check knows it. It is part of the
 	// finding's identity (item C5): two injectable parameters on one endpoint

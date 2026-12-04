@@ -81,11 +81,12 @@ func TestExecuteMissService(t *testing.T) {
 	if !res.Success {
 		t.Errorf("expected Success=true")
 	}
-	if len(res.Findings) != 1 || res.Findings[0].Severity != state.SeverityInfo {
-		t.Fatalf("expected 1 Info finding, got %+v", res.Findings)
+	// A missing param is a statement about the invocation: status, not finding.
+	if len(res.Findings) != 0 {
+		t.Fatalf("expected no findings, got %+v", res.Findings)
 	}
-	if !strings.Contains(res.Findings[0].Title, "service") {
-		t.Errorf("title = %q, want it to mention 'service'", res.Findings[0].Title)
+	if !strings.Contains(res.Output, "service") {
+		t.Errorf("output = %q, want it to mention the missing 'service' param", res.Output)
 	}
 }
 
@@ -102,11 +103,11 @@ func TestExecuteMissCreds(t *testing.T) {
 	if !res.Success {
 		t.Errorf("expected Success=true")
 	}
-	if len(res.Findings) != 1 || res.Findings[0].Severity != state.SeverityInfo {
-		t.Fatalf("expected 1 Info finding, got %+v", res.Findings)
+	if len(res.Findings) != 0 {
+		t.Fatalf("expected no findings, got %+v", res.Findings)
 	}
-	if !strings.Contains(strings.ToLower(res.Findings[0].Title), "user(list) + pass(list)") {
-		t.Errorf("title = %q, want it to mention the missing cred sources", res.Findings[0].Title)
+	if !strings.Contains(res.Output, "passlist") {
+		t.Errorf("output = %q, want it to mention the missing cred sources", res.Output)
 	}
 }
 

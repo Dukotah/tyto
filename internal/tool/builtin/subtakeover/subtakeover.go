@@ -75,15 +75,9 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 			Validated:   true,
 		})
 	} else {
-		res.Findings = append(res.Findings, state.Finding{
-			ID:          fmt.Sprintf("STO-%s-0", a.ID),
-			Title:       "No subdomain-takeover detected",
-			Severity:    state.SeverityInfo,
-			Target:      target,
-			Description: r.Reason,
-			Tool:        t.Name(),
-			Validated:   true,
-		})
+		// Not vulnerable is the expected state and belongs in the status, with
+		// the reason the check reached it, not in the finding table.
+		return res.NothingToTest("subtakeover %s: no takeover (%s)", target, r.Reason), nil
 	}
 
 	res.Success = true

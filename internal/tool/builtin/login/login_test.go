@@ -87,8 +87,12 @@ func TestFormLoginWrongPassword(t *testing.T) {
 	if res.Session != nil {
 		t.Errorf("res.Session = %+v, want nil on failed login", res.Session)
 	}
-	if !findingTitled(res, "Login failed") {
-		t.Errorf("missing 'Login failed' finding; got %+v", res.Findings)
+	// A rejected credential is a fact about our own input, so it is a status.
+	if len(res.Findings) != 0 {
+		t.Errorf("a failed login is not a finding; got %+v", res.Findings)
+	}
+	if !strings.Contains(res.Output, "login failed") {
+		t.Errorf("the status must say the login failed: %q", res.Output)
 	}
 	if len(res.Credentials) != 0 {
 		t.Errorf("len(Credentials) = %d, want 0 on failure", len(res.Credentials))
@@ -144,8 +148,11 @@ func TestBasicLoginSuccess(t *testing.T) {
 	if bad.Session != nil {
 		t.Errorf("res.Session = %+v, want nil on bad basic creds", bad.Session)
 	}
-	if !findingTitled(bad, "Login failed") {
-		t.Errorf("missing 'Login failed' finding; got %+v", bad.Findings)
+	if len(bad.Findings) != 0 {
+		t.Errorf("a failed login is not a finding; got %+v", bad.Findings)
+	}
+	if !strings.Contains(bad.Output, "failed") {
+		t.Errorf("the status must say the login failed: %q", bad.Output)
 	}
 }
 

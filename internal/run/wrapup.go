@@ -24,12 +24,33 @@ import (
 // one. It dedups findings, fills in evidence that exists but was never bound,
 // scores every finding against H2's quality scorer, and renders the report with
 // a partial banner when the run did not finish. It changes nothing about what is
-// allowed or denied, and it withholds nothing: scoring is shown, not enforced.
+// allowed or denied.
 //
-// Deliberately NOT gated by default. H2's --quality-gate stays opt-in, because
-// turning it on today would withhold every finding whose only evidence is the
-// finding itself, and a mandatory pass that silently drops findings is worse than
-// no pass at all.
+// It now also runs the gate, when the caller asks for it (WrapUpInput.Gate).
+// H2's gate used to bypass this pass entirely, which had the ordering exactly
+// backwards: it withheld findings for having no evidence, and the step that
+// would have bound their evidence ran only on the ungated path. The gate is
+// therefore applied HERE, after the fill and after the evidence contract has
+// re-judged each claim, so a withheld finding is one that genuinely has nothing
+// behind it. The withheld findings are retained in the report's withheld
+// section, never dropped.
+
+// FillEvidence binds captured-but-unassociated exchanges to the findings they
+// belong to and then re-runs the evidence contract over the result, returning
+// how many exchanges were bound and how many claims were restored or withdrawn.
+//
+// It is the half of the wrap-up pass the non-markdown formats need. They render
+// outside WrapUp, and with the quality gate on by default a report built before
+// the fill would withhold findings for lacking evidence that this run captured
+// and merely failed to bind — judging the binding, not the finding.
+func FillEvidence(st *state.State, store evidence.Store) (filled, restored, withdrawn int) {
+	if st == nil {
+		return 0, 0, 0
+	}
+	filled = fillMissingEvidence(st, store)
+	restored, withdrawn = st.ReapplyProofContract()
+	return filled, restored, withdrawn
+}
 
 // maxFilledPerFinding caps how many unbound exchanges are attributed to one
 // finding. Attribution by (tool, host) is circumstantial, not proof, so it is
@@ -47,8 +68,14 @@ type WrapUpInput struct {
 	// Session carries the ending, the ledger and the goal tree for the footer.
 	Session *Session
 	// Threshold is the quality bar findings are scored against (0 = H2's
-	// default). Scoring only: nothing is withheld.
+	// default).
 	Threshold int
+	// Gate withholds the sub-threshold findings instead of merely labelling
+	// them. It is the --quality-gate flag, threaded through the wrap-up pass
+	// rather than around it, so a gated report still gets the dedup, the
+	// evidence fill and the partial banner. Without that ordering the gate
+	// withheld findings whose proof the very next step would have bound.
+	Gate bool
 }
 
 // WrapUpResult is the deliverable plus what the pass did to produce it.
@@ -64,6 +91,14 @@ type WrapUpResult struct {
 	Partial bool
 	// Scored is how many findings carry a quality score.
 	Scored int
+	// ProofRestored / ProofWithdrawn are the evidence contract's verdict after
+	// the fill: claims whose proof turned up, and claims that still have none.
+	ProofRestored  int
+	ProofWithdrawn int
+	// Withheld is how many findings the gate held out of the client report. It
+	// is zero when Gate is off, which is not the same fact as "nothing was
+	// sub-threshold" — scoring still says that.
+	Withheld int
 }
 
 // WrapUp runs the mandatory termination pass and returns the finished report. It
@@ -82,15 +117,26 @@ func WrapUp(in WrapUpInput) (WrapUpResult, error) {
 	// 1. Fill missing evidence FIRST, so the report is built over the completed
 	//    associations rather than having to be rebuilt afterwards.
 	res.EvidenceFilled = fillMissingEvidence(in.State, in.Evidence)
+	// 1b. Re-run the evidence contract now that the fill is done: a finding that
+	//     entered as advisory because its proof was not yet bound has its claim
+	//     restored, and a claim that still has nothing behind it is withdrawn.
+	//     The contract is inert when no oracle is installed.
+	res.ProofRestored, res.ProofWithdrawn = in.State.ReapplyProofContract()
 
 	// 2. Build, then dedup. Dedup runs on the built views so a merged finding
 	//    keeps the union of both copies' evidence.
 	r := report.BuildWithEvidence(eng, in.State, in.Evidence)
 	r, res.Deduped = dedupFindings(r)
 
-	// 3. Score every finding (H2). ScoreReport attaches scores WITHOUT gating:
-	//    the operator sees the bar, the client is not quietly handed less.
-	r = report.ScoreReport(r, report.ClientOptions{Threshold: in.Threshold, Enrich: true})
+	// 3. Score every finding (H2), and withhold the sub-threshold ones when the
+	//    gate is on. Off, ScoreReport attaches scores WITHOUT gating: the
+	//    operator sees the bar, the client is not quietly handed less.
+	if in.Gate {
+		r = report.BuildClient(r, report.ClientOptions{Threshold: in.Threshold, Enrich: true})
+		res.Withheld = len(r.Withheld)
+	} else {
+		r = report.ScoreReport(r, report.ClientOptions{Threshold: in.Threshold, Enrich: true})
+	}
 	for _, f := range r.Findings {
 		if f.Quality != nil {
 			res.Scored++

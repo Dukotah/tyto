@@ -59,31 +59,14 @@ var successLine = regexp.MustCompile(
 // source + one pass source were supplied, detects hydra, and — if present —
 // runs a lockout-conscious `hydra ... -t 4 -f -w 5 <host> <service>`, parsing
 // any recovered credentials. Missing params or a missing binary degrade
-// gracefully to an info finding with Success=true.
+// gracefully to a successful no-op result (res.Output says what was missing),
+// never to a finding: nothing about the target was observed.
 func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, error) {
 	res := action.Result{ActionID: a.ID, Tool: t.Name(), StartedAt: time.Now().UTC()}
 
-	add := func(sev state.Severity, title, detail, evidence string) {
-		res.Findings = append(res.Findings, state.Finding{
-			ID:          fmt.Sprintf("HY-%s-%d", a.ID, len(res.Findings)),
-			Title:       title,
-			Severity:    sev,
-			Target:      a.Target,
-			Description: detail,
-			Evidence:    evidence,
-			Tool:        t.Name(),
-			Validated:   sev == state.SeverityCritical,
-		})
-	}
-
 	service := strings.TrimSpace(a.Params["service"])
 	if service == "" {
-		add(state.SeverityInfo, "hydra adapter requires a 'service' param",
-			"hydra needs a service module (e.g. ssh, ftp, http-get) to attack; none was provided", "")
-		res.Success = true
-		res.Output = "hydra: no service param; nothing to attack"
-		res.FinishedAt = time.Now().UTC()
-		return res, nil
+		return res.NothingToTest("hydra: no 'service' param (e.g. ssh, ftp, http-get); nothing to attack"), nil
 	}
 
 	user := strings.TrimSpace(a.Params["user"])
@@ -92,12 +75,8 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	passlist := strings.TrimSpace(a.Params["passlist"])
 
 	if (user == "" && userlist == "") || (pass == "" && passlist == "") {
-		add(state.SeverityInfo, "hydra needs user(list) + pass(list)",
-			"hydra requires at least one user source (user|userlist) AND one pass source (pass|passlist)", "")
-		res.Success = true
-		res.Output = "hydra: missing credential sources; nothing to attack"
-		res.FinishedAt = time.Now().UTC()
-		return res, nil
+		return res.NothingToTest("hydra: needs one user source (user|userlist) AND one pass source " +
+			"(pass|passlist); nothing to attack"), nil
 	}
 
 	bin := adapter.Detect("hydra")
@@ -140,10 +119,9 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	out, _ := adapter.Run(ctx, bin, args, 1<<20)
 
 	findings, creds := parseHydra(out)
-	if len(findings) == 0 {
-		add(state.SeverityInfo, "hydra ran; no valid credentials found",
-			fmt.Sprintf("hydra completed against %s (%s) with no valid credentials recovered", host, service), "")
-	} else {
+	// "ran and recovered nothing" is the result line, not a finding: it says
+	// nothing about the target that a client could act on.
+	if len(findings) > 0 {
 		// Stamp IDs/host/tool on parsed findings (parseHydra stays host/tool-agnostic
 		// so it can be unit-tested in isolation).
 		for i := range findings {

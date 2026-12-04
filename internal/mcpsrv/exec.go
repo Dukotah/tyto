@@ -222,6 +222,17 @@ func (s *Server) execAction(ctx context.Context, toolName, target string, params
 	if s.evidence != nil && cap != nil {
 		exchangeIDs = cap.IDs()
 	}
+	// Same rule as the engine's commit phase: a tool with no HTTP traffic to
+	// bind gets its command transcript recorded as proof, so a non-HTTP finding
+	// is evidence-backed rather than an assertion the evidence contract has to
+	// downgrade.
+	if s.evidence != nil && len(exchangeIDs) == 0 && len(res.Findings) > 0 {
+		ids := make([]string, 0, len(res.Findings))
+		for _, f := range res.Findings {
+			ids = append(ids, f.ID)
+		}
+		evidence.BindTranscriptProof(s.evidence, toolName, a.Target, id, res.Output, ids)
+	}
 	var newFindings, newAssets, newCreds int
 	for _, f := range res.Findings {
 		if len(exchangeIDs) > 0 {
