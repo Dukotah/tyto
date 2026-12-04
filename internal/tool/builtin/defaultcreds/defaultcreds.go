@@ -83,13 +83,9 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	baseResp.Body.Close()
 
 	if !challenges {
-		add(state.SeverityInfo, "No HTTP authentication to test",
-			"the endpoint returned a non-401 response with no WWW-Authenticate challenge, so there is no Basic auth to test",
-			fmt.Sprintf("baseline HTTP %d, no auth challenge", baseResp.StatusCode), "")
-		res.Success = true
-		res.Output = fmt.Sprintf("%s: not auth-protected, nothing to test", url)
-		res.FinishedAt = time.Now().UTC()
-		return res, nil
+		// No auth challenge means no Basic auth to test: a status.
+		return res.NothingToTest("%s: HTTP %d with no WWW-Authenticate challenge, no Basic auth to test",
+			url, baseResp.StatusCode), nil
 	}
 
 	// Try the tiny default list, stopping at the first accepted pair.

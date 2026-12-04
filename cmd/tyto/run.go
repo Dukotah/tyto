@@ -64,9 +64,14 @@ type runOptions struct {
 	// finding and belongs in the deliverable, labelled.
 	observedOnly bool
 	// qualityGate scores every finding and holds the sub-threshold ones out of
-	// the md/json report, into a withheld section. Off by default: a gate that
-	// silently changed what an existing caller receives would be the wrong
-	// default for a tool whose output a client signs off on.
+	// the md/json report, into a withheld section. ON by default since the
+	// evidence contract landed: the reason it had to stay off was that adapters
+	// manufactured evidence-less claims, so the gate punished the report for a
+	// defect upstream of it. With "nothing to test" reported as a status instead
+	// of a finding, and with non-HTTP tools recording their transcript as proof,
+	// a sub-threshold finding is now a real proof gap and withholding it from
+	// the client's section is the correct default. `--quality-gate=false`
+	// restores the old behaviour.
 	qualityGate      bool
 	qualityThreshold int
 	resume           bool
@@ -117,7 +122,7 @@ func newRunCmd() *cobra.Command {
 	f.BoolVar(&o.noReport, "no-report", false, "skip printing the report at the end")
 	f.StringVar(&o.reportFormat, "report-format", "md", "report format: md|submission|json|sarif|html")
 	f.StringVar(&o.reportOut, "report-out", "", "write the report to this file (default: stdout)")
-	f.BoolVar(&o.qualityGate, "quality-gate", false, "score every finding (evidence, repro, impact, CVSS) and hold sub-threshold findings out of the md/json report, listing them in a withheld section")
+	f.BoolVar(&o.qualityGate, "quality-gate", true, "score every finding (evidence, repro, impact, CVSS) and hold sub-threshold findings out of the client section of the report, listing them in a withheld section; --quality-gate=false reports everything together")
 	f.IntVar(&o.qualityThreshold, "quality-threshold", report.DefaultThreshold, "quality score (0-100) a finding must reach to appear in a --quality-gate report")
 	f.BoolVar(&o.observedOnly, "observed-only", false, "report only findings a tool directly OBSERVED; inferred/unattributed findings move to the withheld section (item C6)")
 	f.BoolVar(&o.resume, "resume", false, "resume from a saved state snapshot (skips completed actions)")
@@ -271,6 +276,15 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 		} else {
 			defer restore()
 		}
+	}
+	// The evidence contract (internal/state/proofcontract.go): with an archive
+	// recording, a finding that claims direct observation must have the exchange
+	// or artefact that proves it bound to it, or it enters the state as advisory
+	// — whatever the adapter asserted. With --no-archive there is nothing to ask,
+	// so the contract stays inert rather than downgrading every finding in a run
+	// the operator deliberately asked not to record.
+	if archive != nil {
+		st.SetProofOracle(func(f state.Finding) bool { return evidence.HasProof(archive, f.ID) })
 	}
 
 	// Resume: replay a prior snapshot so the run continues where it left off.
@@ -472,12 +486,14 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 	// The wrap-up pass (B8) owns the human-readable report: it dedups, fills
-	// unbound evidence, scores every finding and banners a partial run. The
-	// other formats keep their own renderers.
-	// --quality-gate keeps its own path: it WITHHOLDS findings, which the wrap-up
-	// pass deliberately never does, so the operator's explicit opt-in must not be
-	// quietly replaced by a pass that only scores.
-	if (o.reportFormat == "md" || o.reportFormat == "markdown") && !o.qualityGate {
+	// unbound evidence, re-judges each claim against the evidence contract,
+	// scores every finding, gates it when the gate is on, and banners a partial
+	// run. The other formats keep their own renderers.
+	//
+	// The gate used to take its own path around this pass, which is how it came
+	// to withhold findings whose proof the fill would have bound a step later.
+	// It runs inside the pass now, so md always goes through here.
+	if o.reportFormat == "md" || o.reportFormat == "markdown" {
 		_, err := o.wrapUp(eng, st, sess, archiveStore(archive), out)
 		return err
 	}
@@ -490,6 +506,7 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 func (o *runOptions) wrapUp(eng *engagement.Engagement, st *state.State, sess *run.Session, ev evidence.Store, out io.Writer) (run.WrapUpResult, error) {
 	res, err := run.WrapUp(run.WrapUpInput{
 		Engagement: eng, State: st, Evidence: ev, Session: sess, Threshold: o.qualityThreshold,
+		Gate: o.qualityGate,
 	})
 	if err != nil {
 		return res, err
@@ -515,6 +532,13 @@ func (o *runOptions) wrapUp(eng *engagement.Engagement, st *state.State, sess *r
 // submission report's adversarial re-proof so it re-fetches authenticated.
 func emitReport(o *runOptions, eng *engagement.Engagement, st *state.State, sess *run.Session, sessions map[string]string, ev evidence.Store, out io.Writer) error {
 	var data []byte
+	// Bind the evidence this run captured but never associated, and re-judge
+	// each claim against the evidence contract, BEFORE anything is rendered.
+	// The markdown path gets this from the wrap-up pass; every other format
+	// renders outside it, and with the gate on by default an unfilled report
+	// would withhold findings over a missing association rather than a missing
+	// observation.
+	run.FillEvidence(st, ev)
 	// The quality gate (H2) operates on the built Report, so md and json share
 	// one gated object: a withheld finding is withheld in both, and the two
 	// formats cannot disagree about what the client was handed.

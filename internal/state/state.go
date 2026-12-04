@@ -54,6 +54,11 @@ type State struct {
 	coverageKeys map[string]bool            // dedup by (kind, ref, direction, asset)
 	coveredRefs  map[string]bool            // normalized asset ref -> touched at all
 	coveredDirs  map[string]map[string]bool // normalized asset ref -> covered directions
+
+	// proof is the injected evidence contract (see proofcontract.go): it decides
+	// whether a finding claiming direct observation actually has proof bound to
+	// it. Nil means the contract is inert.
+	proof ProofOracle
 }
 
 // New returns an empty State.
@@ -135,6 +140,11 @@ func (s *State) AddFinding(f Finding) bool {
 		}
 	}
 	f.Prov = s.resolveProvLocked(f.Prov, f.FoundAt)
+	// The evidence contract (see proofcontract.go): a finding that claims direct
+	// observation and binds no captured exchange or artefact enters as ADVISORY,
+	// whatever the adapter said. This is the boundary, so no producer can bypass
+	// it by accident.
+	f = s.applyProofContractLocked(f)
 	legacy := legacyFindingKey(f)
 	idx, known := s.findingIndex[f.Fingerprint]
 	if !known {
@@ -171,7 +181,10 @@ func (s *State) mergeFindingLocked(idx int, f Finding) {
 	}
 	cur.Occurrences += f.Occurrences
 	if f.Validated {
-		cur.Validated = true
+		// This sighting passed the evidence contract, so the recorded proof gap
+		// is closed: the issue IS proven, it just took a second observation to
+		// bind the proof.
+		cur.Validated, cur.ProofGap = true, ""
 	}
 	if f.Severity > cur.Severity {
 		cur.Severity = f.Severity

@@ -874,6 +874,18 @@ func (e *Engine) commit(ad *admitted) (bool, error) {
 	if e.opts.Evidence != nil && ad.cap != nil {
 		exchangeIDs = ad.cap.IDs()
 	}
+	// A tool that never speaks HTTP (a port scan, a TLS handshake, a DNS lookup,
+	// a shell command) has no exchange to bind, and its findings used to arrive
+	// with nothing behind them. Its proof is the command and what it printed, so
+	// record that as a transcript artefact and cite it. Done BEFORE AddFinding,
+	// because the evidence contract reads the binding at insertion.
+	if e.opts.Evidence != nil && len(exchangeIDs) == 0 && len(res.Findings) > 0 {
+		ids := make([]string, 0, len(res.Findings))
+		for _, f := range res.Findings {
+			ids = append(ids, f.ID)
+		}
+		evidence.BindTranscriptProof(e.opts.Evidence, a.Tool, a.Target, a.ID, res.Output, ids)
+	}
 	newFinding := false
 	for _, f := range res.Findings {
 		if len(exchangeIDs) > 0 {

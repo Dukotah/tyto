@@ -315,11 +315,17 @@ func TestAuthMatrixWithoutSecondIdentityReportsCoverageGap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if len(res.Findings) != 1 || res.Findings[0].Severity != state.SeverityInfo {
-		t.Fatalf("with no identity the honest answer is one info finding, got %s", titles(res.Findings))
+	// The honest answer is a STATUS, not a finding: with one identity there is
+	// no matrix, which says nothing about the target. The gap stays visible in
+	// res.Output (and in the coverage ledger and the audit log).
+	if len(res.Findings) != 0 {
+		t.Fatalf("a coverage gap is not a finding, got %s", titles(res.Findings))
 	}
-	if !strings.Contains(res.Findings[0].Description, "not a clean result") {
-		t.Errorf("a coverage gap must not read as a pass: %q", res.Findings[0].Description)
+	if !res.Success {
+		t.Fatalf("a no-op is still a successful run: %q", res.Err)
+	}
+	if !strings.Contains(res.Output, "NOT tested") {
+		t.Errorf("a coverage gap must not read as a pass: %q", res.Output)
 	}
 }
 

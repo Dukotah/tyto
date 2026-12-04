@@ -104,20 +104,12 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 		return res, nil
 	}
 
-	info := func(title string) {
-		res.Findings = append(res.Findings, state.Finding{
-			ID: fmt.Sprintf("CM-%s-%d", a.ID, len(res.Findings)), Title: title,
-			Severity: state.SeverityInfo, Target: a.Target, Tool: t.Name(),
-			Validated: false, FoundAt: time.Now().UTC(),
-		})
-	}
-
 	// 1. Resolve (product, version).
 	product, version := t.resolveProduct(ctx, a)
 	if product == "" {
+		// Nothing to match against: a status about the invocation.
 		res.Success = true
-		info("No product/version fingerprinted to match")
-		res.Output = a.Target + ": no product fingerprinted"
+		res.Output = a.Target + ": no product/version fingerprinted, nothing to match"
 		return finish()
 	}
 	product = strings.ToLower(product)
@@ -158,9 +150,11 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	}
 	files := feedFiles(dir)
 	if err != nil || len(files) == 0 {
+		// A missing local feed is our own setup gap, not a property of the
+		// target, so it is a status (and it is in the audit log).
 		res.Success = true
-		info("No NVD feeds available (set TYTO_NVD or download feeds)")
-		res.Output = fmt.Sprintf("product %s v%s: no NVD feeds at %s", product, version, dir)
+		res.Output = fmt.Sprintf("product %s v%s: no NVD feeds at %s, nothing to match (set TYTO_NVD or run `tyto feeds`)",
+			product, version, dir)
 		return finish()
 	}
 

@@ -117,12 +117,8 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 		}
 	}
 
-	if hits == 0 {
-		res.Findings = append(res.Findings, state.Finding{
-			ID: "RCE-" + a.ID, Title: "No command execution confirmed", Severity: state.SeverityInfo,
-			Target: base.String(), Tool: t.Name(), Validated: true,
-		})
-	}
+	// A clean result is res.Output's business. "No command execution confirmed"
+	// as a finding asserted a proof (Validated) for a condition nobody observed.
 	res.Success = true
 	res.Output = fmt.Sprintf("%s: %d parameter(s) with RCE", base.String(), hits)
 	res.FinishedAt = time.Now().UTC()

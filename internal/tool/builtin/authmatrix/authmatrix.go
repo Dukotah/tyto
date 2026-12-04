@@ -144,24 +144,11 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 		res.Output = fmt.Sprintf("%s: no named identity available (need >= 1 authenticated session for the host, "+
 			"e.g. tyto run --sessions sessions.yaml, or an identity.<name> param); "+
 			"cross-identity authorization was NOT tested", target)
-		res.Findings = []state.Finding{{
-			Title:    "Authorization matrix not tested (no second identity)",
-			Severity: state.SeverityInfo,
-			Target:   target,
-			Description: "authmatrix needs at least one authenticated identity to establish a baseline before a " +
-				"replay can prove anything. None was configured for this host, so BOLA/BFLA/forced-browsing " +
-				"were not tested. This is a coverage gap in the engagement setup, not a clean result.",
-			Evidence: fmt.Sprintf("identities available: %d named, anonymous only", named),
-			Repro:    "tyto run --engagement <file> --sessions <sessions.yaml>",
-			// NOT validated. This is a statement about the engagement setup, not
-			// an observation of the target: nothing was tested, so there is
-			// nothing to have proven. Claiming otherwise is what let a tool that
-			// never ran be credited by the proof gate.
-			Validated: false,
-			Tool:      t.Name(),
-			ID:        fmt.Sprintf("AUTHMX-%s-0", a.ID),
-			FoundAt:   time.Now().UTC(),
-		}}
+		// The coverage gap is real and must stay visible, but it is a statement
+		// about the engagement setup rather than an observation of the target,
+		// so it belongs in the result status (and the coverage ledger, and the
+		// audit log) and not in the client's finding table. It was the single
+		// largest source of "I had nothing to test" rows in a range run.
 		res.FinishedAt = time.Now().UTC()
 		return res, nil
 	}
@@ -446,7 +433,15 @@ func (t *Tool) identities(ctx context.Context, a action.Action, host string) []i
 func (t *Tool) candidates(a action.Action, target, host string) []string {
 	var out []string
 	seen := map[string]bool{}
-	add := func(raw string) {
+	// byPath=true keys the candidate on its PATH alone. Archived traffic is used
+	// that way, because cross-identity authorization is a property of the
+	// endpoint and not of each query string: ten probe variants of
+	// /api/graphql?... are one endpoint, and keying on path+query let them eat
+	// the whole candidate budget and crowd out ten DIFFERENT endpoints (which is
+	// how the authenticated admin paths stopped being replayed at all). The first
+	// URL seen for a path still goes in whole, so an id-carrying query — what
+	// BOLA needs — is preserved.
+	add := func(raw string, byPath bool) {
 		if len(out) >= maxCandidates {
 			return
 		}
@@ -458,20 +453,20 @@ func (t *Tool) candidates(a action.Action, target, host string) []string {
 			return // same host only
 		}
 		key := u.Path + "?" + u.RawQuery
-		if seen[key] {
+		if seen[key] || (byPath && seen["path:"+u.Path]) {
 			return
 		}
-		seen[key] = true
+		seen[key], seen["path:"+u.Path] = true, true
 		out = append(out, raw)
 	}
 
 	// Explicit paths win: an operator naming an endpoint means it.
 	for _, p := range splitList(a.Params["paths"]) {
 		if strings.Contains(p, "://") {
-			add(p)
+			add(p, false)
 			continue
 		}
-		add(strings.TrimRight(target, "/") + "/" + strings.TrimLeft(p, "/"))
+		add(strings.TrimRight(target, "/")+"/"+strings.TrimLeft(p, "/"), false)
 	}
 
 	if t.archive == nil {
@@ -493,7 +488,7 @@ func (t *Tool) candidates(a action.Action, target, host string) []string {
 		}
 	}
 	for _, r := range append(authed, plain...) {
-		add(r.URL)
+		add(r.URL, true)
 	}
 	return out
 }

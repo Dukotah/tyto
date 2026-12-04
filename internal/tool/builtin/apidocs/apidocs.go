@@ -67,14 +67,9 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 		return res, nil
 	}
 
-	res.Findings = append(res.Findings, state.Finding{
-		ID: "APIDOCS-" + a.ID, Title: "No exposed API documentation", Severity: state.SeverityInfo,
-		Target: base, Description: "no Swagger/OpenAPI spec found at the common paths", Tool: t.Name(), Validated: true, FoundAt: time.Now().UTC(),
-	})
-	res.Success = true
-	res.Output = base + ": no API docs found"
-	res.FinishedAt = time.Now().UTC()
-	return res, nil
+	// No spec at any of the common paths is a statement about the invocation,
+	// not about the target, so it is a status (see action.Result.NothingToTest).
+	return res.NothingToTest("%s: no Swagger/OpenAPI spec at the common paths, nothing to test", base), nil
 }
 
 // isSpec confirms the body is actually an API spec (not catch-all HTML).

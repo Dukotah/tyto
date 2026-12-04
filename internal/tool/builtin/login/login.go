@@ -117,13 +117,9 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 			return res, nil
 		}
 
-		add("Login failed (credentials rejected or no session)",
-			"HTTP Basic authentication did not succeed (status >= 400)",
-			fmt.Sprintf("HTTP %d for Basic %s", code, user))
-		res.Success = true
-		res.Output = fmt.Sprintf("%s: basic auth failed (HTTP %d)", loginURL, code)
-		res.FinishedAt = time.Now().UTC()
-		return res, nil
+		// A rejected credential is a fact about our own input, not a finding
+		// about the target. res.Output carries it.
+		return res.NothingToTest("%s: basic auth failed (HTTP %d); no session established", loginURL, code), nil
 
 	default: // "form"
 		form := url.Values{}
@@ -175,13 +171,8 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 			return res, nil
 		}
 
-		add("Login failed (credentials rejected or no session)",
-			"the login response set no cookie and did not redirect away from the login page",
-			fmt.Sprintf("HTTP %d, no Set-Cookie", code))
-		res.Success = true
-		res.Output = fmt.Sprintf("%s: login failed (HTTP %d)", loginURL, code)
-		res.FinishedAt = time.Now().UTC()
-		return res, nil
+		return res.NothingToTest("%s: login failed (HTTP %d); no cookie set and no redirect away from the "+
+			"login page, so no session was established", loginURL, code), nil
 	}
 }
 

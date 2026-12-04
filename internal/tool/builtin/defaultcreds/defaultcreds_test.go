@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/dukotah/tyto/internal/action"
@@ -104,14 +105,13 @@ func TestDefaultcredsNoAuthToTest(t *testing.T) {
 		t.Fatalf("expected success, got %q", res.Err)
 	}
 
-	const want = "No HTTP authentication to test"
-	titles := findingTitles(res)
-	sev, ok := titles[want]
-	if !ok {
-		t.Fatalf("expected finding %q; got %v", want, titles)
+	// No auth challenge = nothing to test, which is a status about this
+	// invocation and not a finding about the target.
+	if titles := findingTitles(res); len(titles) != 0 {
+		t.Fatalf("expected no findings when there is no auth to test; got %v", titles)
 	}
-	if sev != state.SeverityInfo {
-		t.Errorf("expected %q to be Info, got %s", want, sev)
+	if !strings.Contains(res.Output, "no Basic auth to test") {
+		t.Fatalf("the status must say nothing was tested: %q", res.Output)
 	}
 	if len(res.Credentials) != 0 {
 		t.Fatalf("expected no credentials, got %d", len(res.Credentials))

@@ -52,20 +52,10 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 
 	bin := detectTool()
 	if bin == "" {
-		res.Findings = append(res.Findings, state.Finding{
-			ID:          "F-" + a.ID,
-			Title:       "No SMB enumeration tool installed (install netexec/crackmapexec) — optional adapter",
-			Severity:    state.SeverityInfo,
-			Target:      host,
-			Description: "smbenum is a runtime-detected shell-out adapter. None of nxc/netexec/crackmapexec were found on PATH, so SMB/AD enumeration was skipped. Install NetExec to enable it.",
-			Evidence:    "exec.LookPath: nxc/netexec/crackmapexec not found",
-			Tool:        t.Name(),
-			FoundAt:     time.Now().UTC(),
-		})
-		res.Success = true
-		res.Output = "no SMB enumeration tool installed; skipped (graceful degrade)"
-		res.FinishedAt = time.Now().UTC()
-		return res, nil
+		// A missing local binary is a fact about this machine, not about the
+		// target, so it is a status and not a row in the client's findings.
+		return res.NothingToTest("no SMB enumeration tool installed (nxc/netexec/crackmapexec not on PATH); " +
+			"SMB/AD enumeration skipped, nothing was tested"), nil
 	}
 
 	// Honor cancellation before launching the external process.

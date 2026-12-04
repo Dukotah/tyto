@@ -274,7 +274,19 @@ func engagementID(eng *engagement.Engagement) string {
 // transport captures are the ones the report can cite. Nil disables the evidence
 // plane, which is honest but weaker: the report then says 0 exchanges and every
 // finding is flagged unproven rather than silently counted as proven.
-func (s *Server) SetEvidence(st evidence.Store) { s.evidence = st }
+// It also installs the evidence contract on the shared state: with an archive
+// attached, a finding claiming direct observation must have proof bound to it or
+// it enters as advisory (see internal/state/proofcontract.go). Without an
+// archive there is nothing to ask, so the contract stays inert and the session
+// behaves as before.
+func (s *Server) SetEvidence(st evidence.Store) {
+	s.evidence = st
+	if st == nil {
+		s.state.SetProofOracle(nil)
+		return
+	}
+	s.state.SetProofOracle(func(f state.Finding) bool { return evidence.HasProof(st, f.ID) })
+}
 
 // mirrorReport writes the rendered JSON report to reportPath, atomically, and
 // returns "" on success or a note to append to the driver's reply on failure.

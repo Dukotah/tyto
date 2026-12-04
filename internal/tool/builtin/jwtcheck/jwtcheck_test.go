@@ -89,7 +89,12 @@ func TestNoJWT(t *testing.T) {
 	res := run(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("nothing to see here"))
 	})
-	if !hasFinding(res, state.SeverityInfo, "No JWT found") {
-		t.Fatalf("expected 'No JWT found' info finding; got %+v", res.Findings)
+	// No token in the response is a statement about the invocation, not about
+	// the target: it belongs in res.Output, never in the finding table.
+	if len(res.Findings) != 0 {
+		t.Fatalf("expected no findings when there is no JWT; got %+v", res.Findings)
+	}
+	if !strings.Contains(res.Output, "found 0 JWT(s)") {
+		t.Fatalf("the status must say nothing was found: %q", res.Output)
 	}
 }
