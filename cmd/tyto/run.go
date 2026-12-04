@@ -76,6 +76,13 @@ type runOptions struct {
 	// (engine HuntMode) instead of the model planner — the overnight bounty engine.
 	hunt         bool
 	huntMaxHosts int
+	// Bounty-mode budget (REDESIGN §7). These are only read when the engagement
+	// carries `mode: bounty`; the program profile supplies the per-host RPS and
+	// concurrency ceilings, these cap the run's total size.
+	maxRequests    int64
+	deadman        time.Duration
+	checkpointPath string
+	digestOut      string
 	// exec selects where shell-out tools run: ""=host (auto-detects Kali WSL on
 	// Windows), "wsl:<distro>"=a WSL distro. Mirrors `tyto serve --exec`.
 	exec string
@@ -127,6 +134,7 @@ func newRunCmd() *cobra.Command {
 	f.StringVar(&o.harOut, "har-out", "", "write the run's full HTTP exchange archive to this path as HAR 1.2 (importable into Burp/DevTools)")
 	f.StringVar(&o.sessionsPath, "sessions", "", "named authenticated sessions with liveness detection and re-auth (see docs/PROXY.md); a dead session annotates results instead of blocking them")
 	f.BoolVar(&o.noArchive, "no-archive", false, "do not archive HTTP exchanges (disables inline request/response proof in the report)")
+	o.addBountyBudgetFlags(f)
 	return cmd
 }
 
@@ -273,6 +281,32 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
+	// Bounty mode (REDESIGN §7): in a bug-bounty engagement the program's
+	// published policy IS the authorization record, so its rules are installed as
+	// ENFORCEMENT before the first request can leave — identifying headers at the
+	// transport (so the traffic is attributable), a budget governor with a deadman
+	// (so an unattended run cannot outlive its cap), and an arsenal filtered to
+	// the proof-only ceiling (so it cannot go past a minimum demonstration).
+	// Installed after the evidence recorder on purpose: the marker is the outer
+	// layer, so the archive records the request exactly as the target saw it.
+	var bm *bountyMode
+	if eng.BountyMode() {
+		mode, closeBounty, err := startBountyMode(eng,
+			bountyCaps(*eng.Program, o.maxWallClock, o.maxRequests, o.deadman),
+			o.checkpointPath, out)
+		if err != nil {
+			return err
+		}
+		defer closeBounty()
+		bm = mode
+		filtered, denied, err := bountyRegistry(reg, mode.Gate)
+		if err != nil {
+			return err
+		}
+		reg = filtered
+		reportBountyArsenal(out, len(reg.Names()), denied)
+	}
+
 	// Resume: replay a prior snapshot so the run continues where it left off.
 	statePath := o.statePath
 	if statePath == "" {
@@ -302,6 +336,13 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 			fmt.Fprintf(out, "resumed from %s: %d asset(s), %d finding(s), %d completed action(s)\n",
 				statePath, len(snap.Assets), len(snap.Findings), len(priorActions))
 		}
+	}
+
+	// The bounty checkpoint is a resume source too: hunt skips any action whose
+	// canonical key is already done, so feeding the checkpoint's keys back is the
+	// whole of resume for an unattended leg.
+	if bm != nil && len(bm.Prior.DoneKeys) > 0 {
+		priorActions = append(priorActions, bm.Prior.DoneKeys...)
 	}
 
 	// ── the run session (B1) + its accounted budget envelope (B7) ──────────────
@@ -396,6 +437,15 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 		defer cancel()
 	}
 
+	// The bounty budget is also a context: the governor cancels the run when a cap
+	// or the deadman fires, so an in-flight adapter dies with the budget instead
+	// of outliving it.
+	if bm != nil {
+		var stopGov func()
+		ctx, stopGov = bm.Gov.Begin(ctx)
+		defer stopGov()
+	}
+
 	// Hard-stop the run when the permitted operating window closes (in addition to
 	// SIGINT). No windows configured ⇒ no time-based deadline.
 	if deadline, ok := eng.RoE.Deadline(time.Now().UTC()); ok {
@@ -422,6 +472,13 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(out, "run session %s written to %s\n", sess.ID, sessPath)
 	}
 	fmt.Fprintf(out, "ended: %s\n", sess.Terminal)
+
+	// An unattended run's deliverable is the digest plus the checkpoint, and both
+	// are written here — before any error path can return — so a run stopped by
+	// its own budget still leaves an account of what it did and where to resume.
+	if bm != nil {
+		finishBounty(bm, st, eg.CompletedActionKeys(), o.checkpointPath, o.digestOut, out)
+	}
 
 	// An operator stop (SIGINT, or the operating window closing) is a legitimate
 	// ending, not a failure: it must still produce a deliverable. Anything else

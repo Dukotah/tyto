@@ -1,0 +1,107 @@
+# tyto — bug-bounty program engagement TEMPLATE
+#
+# In bounty mode the program's PUBLISHED POLICY is the authorization record.
+# Nobody countersigns a scope for you, so the profile below is what stands
+# between "authorized research" and "unsolicited attack traffic". Every field
+# under `program:` is ENFORCED in code, not documented:
+#
+#   automated_scanning  prohibited => an unattended run REFUSES to start and
+#                                     only passive classes are available
+#                       restricted => only the light breadth classes run
+#                       allowed    => the full bounty arsenal, still proof-only
+#   max_rps             per-host request ceiling (governor, at the transport)
+#   max_concurrent      in-flight request ceiling (governor)
+#   required_headers    injected into EVERY outbound request (transport marker);
+#                       at least one is REQUIRED — unattributable bounty traffic
+#                       is indistinguishable from an attack
+#   forbidden_classes   removed from the arsenal before the run starts
+#
+# Pin the policy the day you run:
+#   curl -s <policy_url> | sha256sum     # -> program.policy_hash
+#
+# Validate BEFORE you run, not during:
+#   tyto engagement validate engagements/my-program.engagement.yaml
+#
+# Then an unattended leg, capped and resumable:
+# Copy this file to engagements/my-program.engagement.yaml first: engagements/ is
+# gitignored, so a real program profile never lands in the repo.
+#
+#   tyto hunt --engagement engagements/my-program.engagement.yaml \
+#             --max-wall-clock 8h --max-requests 5000 --deadman 10m \
+#             --checkpoint my-program.checkpoint.json \
+#             --digest-out my-program.digest.md
+#
+# Fill in every <...>. Do not point this at a program you are not enrolled in.
+
+id: bounty-example
+client: "self-directed bug bounty — <program name>"
+description: >-
+  Authorized bug-bounty research against <program name>, under the program's
+  published policy. Breadth-first, unattended, proof-only: minimum demonstration
+  then stop. No data pull beyond a single proving record, no persistence, no
+  lateral movement, no chaining.
+
+mode: bounty
+
+objectives:
+  - Enumerate the published wildcard scope and find payable-class exposures.
+  - Prove each finding with the captured exchange and stop at the proof.
+
+authorization:
+  # Nobody signs a bug-bounty engagement, so the operator attests it and the
+  # pinned policy below is the record. Bounty mode REQUIRES self-attested.
+  mode: self-attested
+  authorized_by: "<your name> (operator, self-attested)"
+  authorized_on: "<YYYY-MM-DD>"
+  agreement_ref: "<program name> public bug-bounty policy, <policy URL>"
+  emergency_contact: "<your email>"
+
+program:
+  platform: "<hackerone|bugcrowd|direct>"
+  name: "<program name>"
+  # YOUR researcher handle. It is what the identifying header carries.
+  handle: "<your-handle>"
+  policy_url: "https://<program>/security/policy"
+  # sha256 of the policy TEXT as you captured it today.
+  policy_hash: "<64 hex chars>"
+  policy_captured_on: "<YYYY-MM-DD>"
+  automated_scanning: restricted
+  max_rps: 1
+  max_concurrent: 2
+  required_headers:
+    # "<handle>" is substituted with program.handle.
+    X-Bug-Bounty: "<handle>"
+  forbidden_classes:
+    - dos
+    - brute-force
+    - social-engineering
+    - physical
+
+scope:
+  in_scope:
+    # A `domain` entry already matches every subdomain beneath it, which is how
+    # a published wildcard scope is expressed.
+    - type: domain
+      value: "<example.com>"
+      notes: "published wildcard scope: *.<example.com>"
+  out_of_scope:
+    - type: domain
+      value: "<excluded.example.com>"
+      notes: "named in the program's exclusion list"
+
+rules_of_engagement:
+  # Breadth sweep classes only. The proof-only ceiling is enforced in code
+  # (internal/bountygate) regardless of what is written here.
+  max_risk: medium
+  allowed_categories:
+    - recon
+    - scan
+  forbidden_categories:
+    - exploit
+    - post-exploit
+    - identity
+    - dos
+  # Mirror the program's published ceilings here too, so the engine's own pacing
+  # authority agrees with the governor.
+  max_requests_per_second: 1
+  max_concurrent_actions: 2
