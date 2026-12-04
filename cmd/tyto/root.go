@@ -27,6 +27,7 @@ func newRootCmd() *cobra.Command {
 		newBlueCmd(),
 		newEngagementCmd(),
 		newAuditCmd(),
+		newReplayCmd(),
 		newAuthorizeCmd(),
 		newToolsCmd(),
 		newMethodologyCmd(),

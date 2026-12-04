@@ -16,6 +16,7 @@ import (
 
 	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/audit"
+	"github.com/dukotah/tyto/internal/core"
 	"github.com/dukotah/tyto/internal/engagement"
 	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
@@ -140,8 +141,14 @@ type Engine struct {
 	tools   *tool.Registry
 	state   *state.State
 	audit   *audit.Log
-	out     io.Writer
-	opts    Options
+	// core is the typed event-log append path (internal/core). Every world-model
+	// mutation goes through it, so the audit log is the engagement's source of
+	// truth and the in-memory state is a projection of it rather than a second,
+	// separately-maintained truth. It writes into the SAME log and the SAME hash
+	// chain as e.audit — there is no second file.
+	core *core.Core
+	out  io.Writer
+	opts Options
 	// seen holds the canonical keys of actions already handled this run so
 	// duplicates are skipped deterministically (part of the termination contract).
 	seen     map[string]bool
@@ -174,6 +181,10 @@ func New(
 	opts Options,
 ) *Engine {
 	e := &Engine{eng: eng, guard: g, planner: p, tools: tools, state: st, audit: a, out: out, opts: opts, seen: make(map[string]bool), throttle: paceThrottle(eng, opts), sessions: make(map[string]string), scratch: planner.NewScratchpad()}
+	// Adopt the caller's audit log as the typed event log. core.New returns nil
+	// for a nil log, and a nil *core.Core writes straight to state, so a caller
+	// that runs without an audit log behaves exactly as it did before.
+	e.core = core.New(a, core.Options{Actor: "engine", Engagement: eng.ID})
 	e.env = opts.Envelope
 	if e.env == nil {
 		// No caller-supplied envelope: account the ceilings this run was given
@@ -297,7 +308,13 @@ func (e *Engine) Run(ctx context.Context) error {
 		n := 0
 		for i := range seeded {
 			a := seeded[i]
-			if e.state.AddAsset(&a) {
+			// Through core: the scope seed is an observation like any other, and
+			// a replay that did not include it would rebuild a different frontier.
+			isNew, err := e.core.ObserveAsset(e.state, a)
+			if err != nil {
+				return err
+			}
+			if isNew {
 				n++
 			}
 		}
@@ -842,7 +859,9 @@ func (e *Engine) commit(ad *admitted) (bool, error) {
 	// coverage view (Covered / UncoveredDirections) reflects actions, not just
 	// findings. Direction is left empty — asset-level coverage; per-direction
 	// classification follows once the planner tags actions with a technique.
-	e.state.AddCoverage(state.CoverageAnchor{AssetRef: a.Target, Kind: state.CoverageAction, Ref: a.Tool, Tool: a.Tool})
+	if _, err := e.core.ObserveCoverage(e.state, state.CoverageAnchor{AssetRef: a.Target, Kind: state.CoverageAction, Ref: a.Tool, Tool: a.Tool}); err != nil {
+		return false, err
+	}
 	if ad.err != nil {
 		fmt.Fprintf(e.out, "  ERROR %-12s %-22s — %v\n", a.Tool, a.Target, ad.err)
 	}
@@ -860,26 +879,36 @@ func (e *Engine) commit(ad *admitted) (bool, error) {
 		if len(exchangeIDs) > 0 {
 			e.opts.Evidence.Associate(f.ID, exchangeIDs...)
 		}
-		if e.state.AddFinding(f) {
+		isNew, err := e.core.ObserveFinding(e.state, f)
+		if err != nil {
+			return false, err
+		}
+		if isNew {
 			newFinding = true
 			e.emit(Event{Kind: "finding", Severity: f.Severity.String(), Title: f.Title, Target: f.Target, Tool: f.Tool})
 		}
 	}
 	newAsset := false
 	for i := range res.Assets {
-		asset := res.Assets[i]
-		if e.state.AddAsset(&asset) {
+		isNew, err := e.core.ObserveAsset(e.state, res.Assets[i])
+		if err != nil {
+			return false, err
+		}
+		if isNew {
 			newAsset = true
 		}
 	}
 	newCred := false
 	for _, c := range res.Credentials {
-		if e.state.AddCredential(c) {
+		// core appends the recovery REDACTED — never the plaintext secret — and
+		// then folds the full credential into the in-memory state the operator's
+		// report reads. See core.CredentialEvent.
+		isNew, err := e.core.ObserveCredential(e.state, c)
+		if err != nil {
+			return false, err
+		}
+		if isNew {
 			newCred = true
-			// Audit the recovery, but REDACTED — never the plaintext secret.
-			if err := e.rec("credential", c.Redacted()); err != nil {
-				return false, err
-			}
 		}
 	}
 	// Capture an established session so later actions against the host inherit it.
