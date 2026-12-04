@@ -227,20 +227,36 @@ func (s *Server) execAction(ctx context.Context, toolName, target string, params
 		if len(exchangeIDs) > 0 {
 			s.evidence.Associate(f.ID, exchangeIDs...)
 		}
-		if s.state.AddFinding(f) {
+		// Through core: the event log is this engagement's source of truth, and
+		// the in-memory state is its projection. A write that the log refuses is
+		// a write the world model must not accept either, so it is reported to
+		// the driver rather than swallowed.
+		isNew, err := s.core.ObserveFinding(s.state, f)
+		if err != nil {
+			return fmt.Sprintf("audit write failed, refusing to record the result: %v", err), true
+		}
+		if isNew {
 			newFindings++
 		}
 	}
 	for i := range res.Assets {
-		asset := res.Assets[i]
-		if s.state.AddAsset(&asset) {
+		isNew, err := s.core.ObserveAsset(s.state, res.Assets[i])
+		if err != nil {
+			return fmt.Sprintf("audit write failed, refusing to record the result: %v", err), true
+		}
+		if isNew {
 			newAssets++
 		}
 	}
 	for _, c := range res.Credentials {
-		if s.state.AddCredential(c) {
+		// core appends the recovery REDACTED and keeps the plaintext only in the
+		// in-process state the report reads. See core.CredentialEvent.
+		isNew, err := s.core.ObserveCredential(s.state, c)
+		if err != nil {
+			return fmt.Sprintf("audit write failed, refusing to record the result: %v", err), true
+		}
+		if isNew {
 			newCreds++
-			_ = s.audit.Record("credential", c.Redacted())
 		}
 	}
 	if res.Session != nil && res.Session.Cookie != "" {
