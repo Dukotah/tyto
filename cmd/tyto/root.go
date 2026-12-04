@@ -11,9 +11,10 @@ func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "tyto",
 		Short: "AI-orchestrated authorized penetration testing",
-		Long: "tyto — an offline, scope-enforced, AI-orchestrated authorized\n" +
-			"penetration-testing platform with a deterministic Scope Guard and a\n" +
-			"tamper-evident audit log.",
+		Long: banner() +
+			"\ntyto is an operator, not a scanner. A model reads the engagement,\n" +
+			"decides what to do next, runs it, and re-plans on what came back.\n" +
+			"Offline-capable, every action evidenced, every run replayable.",
 		Version:       version.Version,
 		SilenceUsage:  true, // don't dump usage on a runtime error
 		SilenceErrors: false,

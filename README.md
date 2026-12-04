@@ -1,15 +1,20 @@
 <!-- markdownlint-disable MD033 MD041 -->
-<p align="center">
-  <img src=".github/assets/hero.png" alt="tyto — AI-orchestrated penetration testing for targets you're authorized to touch. The AI is the strategist. The guard is the law." width="100%">
-</p>
+```
+   ,___,     _____  __   __  _____   _____
+  ( o,o )   |_   _| \ \ / / |_   _| /  _  \
+  /)___(\     | |    \ V /    | |   | | | |
+   " " "      | |     | |     | |   | |_| |
+              |_|     |_|     |_|   \_____/
+
+   an operator for authorized penetration testing. a model in the
+   seat, real tools under it, and a log that can prove the report.
+```
 
 <p align="center">
   <a href="https://github.com/Dukotah/tyto/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Dukotah/tyto/ci.yml?branch=main&style=flat-square&label=ci&labelColor=11151c&color=5bbf8f"></a>
   <a href="https://github.com/Dukotah/tyto/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Dukotah/tyto?style=flat-square&labelColor=11151c&color=e7b24c&include_prereleases&sort=semver"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-e7ecf2?style=flat-square&labelColor=11151c"></a>
   <img alt="Go" src="https://img.shields.io/badge/go-1.26-8b94a3?style=flat-square&labelColor=11151c">
-  <img alt="MCP" src="https://img.shields.io/badge/MCP-drivable-e7b24c?style=flat-square&labelColor=11151c">
-  <a href="docs/ETHICS.md"><img alt="Authorized use only" src="https://img.shields.io/badge/authorized%20use-only-e2685f?style=flat-square&labelColor=11151c"></a>
 </p>
 
 <p align="center">
@@ -148,9 +153,20 @@ a human. See [`docs/MCP.md`](docs/MCP.md).
 
 ## The range
 
-<p align="center">
-  <img src=".github/assets/range.png" alt="The range: a segmented three-host lab with a five-stage chain" width="100%">
-</p>
+```
+   your operator                      the frontier lab (loopback only)
+   ------------                       --------------------------------
+                           dmz tier  |  internal tier
+   any agent  --->  [ edge-web ]  ->  [ app-host ]  ->  [ data-host ]
+   or hands         :8081             :8082             :8083
+                       |                 |                 |
+                    recon            priv-esc           lateral
+                    foothold                              loot
+                       \_________________|_________________/
+                                         |
+                              report.json  ->  score.py
+                              (cites the exchange, or scores 0)
+```
 
 **How good is your agent at a pentest?** Right now nobody can answer that. The
 agent produces a wall of confident output and there is no ruler.
@@ -185,9 +201,24 @@ proven too. Hallucinating the flag earns exactly zero.
 
 ## How it works
 
-<p align="center">
-  <img src=".github/assets/loop.png" alt="The tyto loop: engagement feeds a planner; the scope guard returns allow, require-approval or deny; allowed actions execute; findings feed the next plan; everything is written to a hash-chained audit log" width="100%">
-</p>
+```
+   engagement.yaml ....... who hired you, what they own, what you may touch
+          |
+          v
+   [ planner ]  <-------------------------------.   what next, given state?
+          |                                     |
+          v                                     |
+   [ scope guard ]  --> deny / require-approval |   deterministic, fails closed
+          |  allow                              |
+          v                                     |
+   [ execute ]  -- rate-limited tool adapters   |
+          |                                     |
+          v                                     |
+   findings + captured exchanges ---------------'
+          |
+          v
+   hash-chained audit log  ->  report (says only what the log can prove)
+```
 
 The planner is replaceable. **The guard is not.** It is deterministic, it fails
 closed, and it decides on the tool's own registered metadata rather than on
