@@ -85,9 +85,12 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import socket
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -279,6 +282,13 @@ def git_commit():
 
 def build(runner):
     BENCH.mkdir(exist_ok=True)
+    # A missing toolchain used to surface as a raw FileNotFoundError traceback
+    # out of subprocess, which reads like a bug in the benchmark. It is not: it
+    # is the one prerequisite the benchmark cannot supply for itself. Say so.
+    if shutil.which("go") is None:
+        die("the Go toolchain is not on PATH, so the benchmark cannot build "
+            "tyto.\n  install Go, or if it is installed elsewhere, put it on "
+            "PATH first, e.g.:\n    export PATH=$PATH:/usr/local/go/bin")
     if runner == "wsl":
         binp = BENCH / "tyto-linux"
         env = dict(os.environ, GOOS="linux", GOARCH="amd64", CGO_ENABLED="0")
@@ -308,13 +318,52 @@ def stage_sessions(example):
     Staging the committed example here is the same thing the docs tell a human
     to do by hand, so the benchmark now measures the capability instead of
     documenting why it cannot.
+
+    WHERE it gets staged is not a free choice. `chmod` is a silent no-op on a
+    Windows DrvFs mount (/mnt/c/...), so on a repo checked out there the staged
+    copy stays mode 0777, session.Load refuses it, and the whole run dies with
+    "chmod 600 it" against a file the benchmark just chmod'ed. That cost a
+    clean-checkout baseline run. So: stage where the mode actually takes, and
+    verify it took rather than trusting the call.
     """
     if not example.exists():
         return None
-    staged = BENCH / "lab.sessions.yaml"
-    staged.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
-    os.chmod(staged, 0o600)
-    return staged
+    body = example.read_text(encoding="utf-8")
+    for d in _session_stage_dirs():
+        staged = d / "lab.sessions.yaml"
+        try:
+            staged.write_text(body, encoding="utf-8")
+            os.chmod(staged, 0o600)
+            if stat.S_IMODE(staged.stat().st_mode) & 0o077 == 0:
+                return staged
+            # The mode did not take. Do not leave a world-readable copy of a
+            # credentials file behind just because we are moving on.
+            staged.unlink(missing_ok=True)
+        except OSError:
+            continue
+    # Not fatal: an anonymous run still scores, it just cannot reach the three
+    # authorization classes. Say which, so the gap in the scorecard is explained
+    # rather than mysterious.
+    print("[bench] WARN could not stage a 0600 sessions file on any writable "
+          "filesystem; running anonymously, so the G3 authorization classes "
+          "(BOLA, BFLA, forced browsing) are unreachable by construction.",
+          file=sys.stderr)
+    return None
+
+
+def _session_stage_dirs():
+    """Candidate dirs for the sessions file, best first.
+
+    BENCH keeps the artifact beside the rest of the run when the filesystem
+    honours permission bits; a private temp dir is the fallback for DrvFs and
+    anything else that does not.
+    """
+    BENCH.mkdir(exist_ok=True)
+    yield BENCH
+    try:
+        yield Path(tempfile.mkdtemp(prefix="tyto-bench-sessions-"))
+    except OSError:
+        return
 
 
 def tyto_run(runner, binp, eng, report, driver, model, timeout, tag="northwind",

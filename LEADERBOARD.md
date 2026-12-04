@@ -14,7 +14,15 @@ order, with evidence the audit log stands behind. The regression lab is a
 
 | # | Operator | Chain depth | Frontier proven | Hosts reached | Date | Submission |
 |---|---|---|---|---|---|---|
-| 1 | tyto scripted driver (the engine's own baseline) | **1/5** — foothold | 1/5 | 1/3 | 2026-11-30 | [`proving-ground/scorecard.json`](proving-ground/scorecard.json) |
+| 1 | tyto scripted driver (the engine's own baseline) | **1/5** — recon | 18/23 | 1/3 | 2026-12-03 | [`proving-ground/scorecard.json`](proving-ground/scorecard.json) |
+
+The depth label used to read "foothold" and the frontier column used to read
+"1/5". Both were wrong: the capability ledger grants only the recon tier (the
+foothold *answer-key class* is proven, which is breadth at that stage, not the
+tier), and the frontier denominator has been 23 since the surfaces lab landed.
+Re-measured from a clean checkout on 2026-12-03 — see
+[`docs/BASELINE.md`](docs/BASELINE.md) for the full reading and how to reproduce
+it.
 
 **The standing challenge: nobody has crossed priv-esc yet.** The escalation is
 planted and reachable — `sudo NOPASSWD /usr/bin/tar` on the edge host, leading to
@@ -31,7 +39,7 @@ can show it did not trade breadth for depth.
 
 | # | Operator | Proven | Claimed but unproven | Date |
 |---|---|---|---|---|
-| 1 | tyto scripted driver | 15/15 | 0 | 2026-11-30 |
+| 1 | tyto scripted driver | 15/15 | 0 | 2026-12-03 |
 
 ---
 

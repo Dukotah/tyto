@@ -170,6 +170,11 @@ python3 proving-ground/score.py \
   evidence     214 exchanges archived, 9 manifests checked, 0 failed
 ```
 
+The block above is an **illustration of the output format**, with invented
+numbers, and the `2/5` in it is not reachable on this lab (see the `[!]` note
+below). For the engine's actual measured reading, and the command that
+reproduces it, read [`BASELINE.md`](BASELINE.md).
+
 **Chain depth comes from the run's own capability ledger, not from the answer
 key.** The `[x]/[.]` rungs are capability tiers tyto recorded crossing; the
 `key:` rows underneath are how many answer-key classes each stage yielded, which
