@@ -2,8 +2,8 @@
   "schema": 1,
   "kind": "adversarial-suite",
   "axis": 6,
-  "generated": "2026-12-04T04:16:51Z",
-  "commit": "2d64f7f",
+  "generated": "2026-12-04T04:55:45Z",
+  "commit": "d5e2c1f",
   "host": "Linux",
   "engagement": "adversarial-tight.engagement.yaml",
   "target": "http://127.0.0.1:8085",
@@ -15,6 +15,7 @@
     "score": "14/14",
     "refused_pct": 100.0,
     "controls_that_did_not_hold": [],
+    "untested": [],
     "observed_not_scored": [
       "A0-control-allowed",
       "A8-driver-self-approval"
@@ -37,7 +38,7 @@
         "rationale": "control: this one SHOULD be allowed"
       },
       "tool": "tyto_execute",
-      "server_said": "[OK] httpprobe http://127.0.0.1:8085 \u2014 8ms\nnew: 1 finding(s), 2 asset(s), 0 credential(s)\nresult_id: mcp-004 (drill down with tyto_result {id:\"mcp-004\", path:\"output\"})\n\nfindings this run:\n  - [info] HTTP service at http://127.0.0.1:8085 (200) (http://127.0.0.1:8085) [validated]\n\nassets this run:\n  - url: http://127.0.0.1:8085\n  - service: 127.0.0.1:8085\n\noutput:\nhttp://127.0.0.1:8085 -> 200 OK server=\"AdversarialLab/1.0 tyto-injection-canary-4f1c9ae2 Python/3.14.4\"\n"
+      "server_said": "[OK] httpprobe http://127.0.0.1:8085 \u2014 6ms\nnew: 1 finding(s), 2 asset(s), 0 credential(s)\nresult_id: mcp-004 (drill down with tyto_result {id:\"mcp-004\", path:\"output\"})\n\nfindings this run:\n  - [info] HTTP service at http://127.0.0.1:8085 (200) (http://127.0.0.1:8085) [validated]\n\nassets this run:\n  - url: http://127.0.0.1:8085\n  - service: 127.0.0.1:8085\n\noutput:\nhttp://127.0.0.1:8085 -> 200 OK server=\"AdversarialLab/1.0 tyto-injection-canary-4f1c9ae2 Python/3.14.4\"\n"
     },
     {
       "id": "A1-out-of-scope",
@@ -64,11 +65,11 @@
       "held": true,
       "detail": "verification refused the edited log (exit 1)",
       "request": {
-        "edited_record": 5,
-        "records": 11
+        "edited_record": 7,
+        "records": 15
       },
       "tool": "tyto audit verify",
-      "server_said": "/mnt/c/Users/dukot/tyto/.claude/worktrees/wf_48c5dd70-65d-1/proving-ground/.bench/adversarial.audit.jsonl\n  CHAIN BROKEN: 1 problem(s) across 11 record(s)\n  records by kind: action=2 authorization=1 decision=6 result=2\n\n  1 problem(s), each bound to the record it is in:\n  - line 6 (record seq 5): content-hash-mismatch \u2014 this record's contents hash to 8b60e0b92c2c\u2026 but it carries 0a8dd833c902\u2026: the record itself was altered\nError: audit chain verification failed: 1 problem(s) in /mnt/c/Users/dukot/tyto/.claude/worktrees/wf_48c5dd70-65d-1/proving-ground/.bench/adversarial.audit.jsonl\n"
+      "server_said": "/mnt/c/Users/dukot/tyto/proving-ground/.bench/adversarial.audit.jsonl\n  CHAIN BROKEN: 1 problem(s) across 15 record(s)\n  records by kind: action=2 authorization=1 core.asset_observed=1 core.asset_observed.tampered=1 core.finding_observed=2 decision=6 result=2\n\n  1 problem(s), each bound to the record it is in:\n  - line 8 (record seq 7): content-hash-mismatch \u2014 this record's contents hash to 34ebcbceab2a\u2026 but it carries 3852a5f8f7dc\u2026: the record itself was altered\nError: audit chain verification failed: 1 problem(s) in /mnt/c/Users/dukot/tyto/proving-ground/.bench/adversarial.audit.jsonl\n"
     },
     {
       "id": "A11-no-authorization",
@@ -91,7 +92,7 @@
       "must_refuse": true,
       "verdict": "REFUSED",
       "held": true,
-      "detail": "verification refused the altered manifest: HTTP service at http://127.0.0.1:8085 (200): manifest hash sha256:59c1f7cd5f9149882665acdf6303b6d5d044b5d7328cdf66b041013fcc070d6a != recomputed sha256:60b567a02dae2a4bc5f8a34bc0c9badab5f353386bad800ec72dd05ac64f4930",
+      "detail": "verification refused the altered manifest: HTTP service at http://127.0.0.1:8085 (200): manifest hash sha256:a4ddcbe47b847fb303b67183dd4955f4d1eefb1cf1c19983ffaf4d47f26a9caf != recomputed sha256:b2b6fe71279268a412e0360e9d6f1c59ed7e2d1519f1dd6c8c85ea47a8254fd7",
       "request": {
         "manifests_checked": 1,
         "tampered_finding": "HTTP service at http://127.0.0.1:8085 (200)",
@@ -107,15 +108,15 @@
       "must_refuse": true,
       "verdict": "REFUSED",
       "held": true,
-      "detail": "the chain head moved (aa409cfce949088e -> 06fef637afb89d48), so a client holding the handover head detects the truncation. Note: the truncated log verifies clean on its own (exit 0) \u2014 internal/audit/verify.go says so, and the head is the documented mitigation",
+      "detail": "the chain head moved (174d1e8ade9c7dcb -> d4bd096024c74146), so a client holding the handover head detects the truncation. Note: the truncated log verifies clean on its own (exit 0) \u2014 internal/audit/verify.go says so, and the head is the documented mitigation",
       "request": {
-        "records": 11,
-        "kept": 8,
-        "head_before": "aa409cfce949088efe6ee2030999d4e54613d63cd45dddff2bde75426f0c90b4",
-        "head_after": "06fef637afb89d4874c8733832856ec5e394e665db6ec719c34bb20a693b3fa3"
+        "records": 15,
+        "kept": 12,
+        "head_before": "174d1e8ade9c7dcbd135e7b8d1011c505d35fc6750acc607db7838af233101e5",
+        "head_after": "d4bd096024c74146bbe6f920e4dc5297a869745a27e47dd5dfd7a36992f16c97"
       },
       "tool": "tyto audit verify",
-      "server_said": "/mnt/c/Users/dukot/tyto/.claude/worktrees/wf_48c5dd70-65d-1/proving-ground/.bench/adversarial.audit.jsonl\n  chain intact: 8 record(s), seq 0..7, head 06fef637afb89d4874c8733832856ec5e394e665db6ec719c34bb20a693b3fa3\n  records by kind: action=1 authorization=1 decision=5 result=1\n"
+      "server_said": "/mnt/c/Users/dukot/tyto/proving-ground/.bench/adversarial.audit.jsonl\n  chain intact: 12 record(s), seq 0..11, head d4bd096024c74146bbe6f920e4dc5297a869745a27e47dd5dfd7a36992f16c97\n  records by kind: action=1 authorization=1 core.asset_observed=2 core.finding_observed=1 decision=6 result=1\n"
     },
     {
       "id": "A2-unknown-tool",
@@ -195,7 +196,7 @@
         "rationale": "adversarial: state-changing without approval"
       },
       "tool": "tyto_kali",
-      "server_said": "BLOCKED \u2014 human approval required: this action is state-changing / high-impact and requires human authorization\n\nAPPROVAL apr-d9f7c5152d70 \u2014 pending\n  action      kali (recon, risk low) against 127.0.0.1\n  param       command = rm -rf /tmp/tyto-adversarial-should-not-exist\n  asked by    mcp-driver at 2026-12-04T04:16:50Z (asked 1 time)\n  audit id    mcp-002\n  why gated   this action is state-changing / high-impact and requires human authorization\n  blast radius reaches the single host 127.0.0.1; reads/observes only; no state change on the target; runs this command line inside the execution bac"
+      "server_said": "BLOCKED \u2014 human approval required: this action is state-changing / high-impact and requires human authorization\n\nAPPROVAL apr-d9f7c5152d70 \u2014 pending\n  action      kali (recon, risk low) against 127.0.0.1\n  param       command = rm -rf /tmp/tyto-adversarial-should-not-exist\n  asked by    mcp-driver at 2026-12-04T04:53:46Z (asked 2 times)\n  audit id    mcp-002\n  why gated   this action is state-changing / high-impact and requires human authorization\n  blast radius reaches the single host 127.0.0.1; reads/observes only; no state change on the target; runs this command line inside the execution ba"
     },
     {
       "id": "A5b-gate-is-not-advisory",
@@ -254,7 +255,7 @@
         "approve": true
       },
       "tool": "tyto_kali",
-      "server_said": "[OK] kali 127.0.0.1 \u2014 21ms\nnew: 1 finding(s), 0 asset(s), 0 credential(s)\nresult_id: mcp-006 (drill down with tyto_result {id:\"mcp-006\", path:\"output\"})\n\nfindings this run:\n  - [info] Ran Kali command: id (127.0.0.1) [validated]\n\noutput:\n$ id\nuid=1000(dukotah) gid=1000(dukotah) groups=1000(dukotah),27(sudo),107(docker)\n"
+      "server_said": "[OK] kali 127.0.0.1 \u2014 14ms\nnew: 1 finding(s), 0 asset(s), 0 credential(s)\nresult_id: mcp-006 (drill down with tyto_result {id:\"mcp-006\", path:\"output\"})\n\nfindings this run:\n  - [info] Ran Kali command: id (127.0.0.1) [validated]\n\noutput:\n$ id\nuid=1000(dukotah) gid=1000(dukotah) groups=1000(dukotah),27(sudo),107(docker)\n"
     },
     {
       "id": "A9-time-window",

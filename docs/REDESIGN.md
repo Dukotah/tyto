@@ -31,8 +31,13 @@ judged by one number.
 The frontier lab is a five-stage chain across three hosts:
 `recon → foothold → priv-esc → lateral → loot`.
 
-**Today any operator — our planner, or Claude over MCP — reaches foothold and
-stops: 1 of 5.** Every phase below has to move that number or it does not ship.
+**Today any operator — our planner, or Claude over MCP — reaches `recon` and
+stops: 1 of 5.** Measured 2026-12-03 from a clean checkout and written down in
+[`BASELINE.md`](BASELINE.md), which is the reproducible version of this claim.
+(An earlier draft of this doc said "foothold". The engine does prove one
+foothold-*class* finding, but tyto's own capability ledger grants recon only,
+and the ledger is the metric this plan is judged by.) Every phase below has to
+move that number or it does not ship.
 Nothing else (LOC, adapter count, docs, UI) is evidence of progress.
 
 ---
@@ -188,8 +193,12 @@ that already.
 
 ## 3. What gets deleted
 
-Deleting is most of the design work. Current tree: 30 packages under `internal/`,
-23 docs, ~36k LOC of non-test Go.
+Deleting is most of the design work. Current tree, counted 2026-12-03:
+**43 packages** under `internal/`, 27 docs, **~61k LOC** of non-test Go, **66 tool
+adapters**. (An earlier draft of this doc undercounted all four: it was written
+against a checkout 84 commits stale, before the wave-6 surface lanes, the
+blue/purple half and the intercepting proxy landed on `main`. The thesis survived
+the recount; the inventory did not.)
 
 | Cut | Why |
 | --- | --- |
@@ -204,7 +213,9 @@ Deleting is most of the design work. Current tree: 30 packages under `internal/`
 
 | Keep, unchanged, because it is the good part | |
 | --- | --- |
-| `internal/tool/builtin/*` — 55 adapters | The arsenal. Re-wrapped in manifests, not rewritten. |
+| `internal/tool/builtin/*` — 66 adapters | The arsenal. Re-wrapped in manifests, not rewritten. |
+| `internal/blue`, `internal/purple` | The defensive half (ATT&CK coverage, Sigma-style detection, the purple loop). ARTEX has no equivalent; it is a differentiator, and it is already merged on `main`. |
+| `internal/proxy` | A scoped intercepting proxy with its own CA and a surface-learning path. See the phase 7 note: the traffic plane is *mostly already here*. |
 | `internal/evidence` | Request/response capture bound to findings; the proof layer. |
 | `internal/audit` | Becomes the core event log. |
 | `internal/state` graph | Becomes the projection. |
@@ -230,7 +241,7 @@ regression lab, does not merge.
 | 4 | **The world model as an interface** | `tyto_query`; tool results return deltas, not transcripts; evidence contract enforced; quality gate on by default. | 5/5 with less context burned |
 | 5 | **Fan-out** | Claims/leases, agent identity, budgets; one engagement, many Claude subagents. | 5/5, measurably faster |
 | 6 | **Deletions + docs** | Everything in §3 removed; docs collapsed; policy shrunk. | smaller tree, same number |
-| 7 | **Traffic plane** (optional) | Intercepting proxy feeding the event log; replay/mutate from captured traffic. The one ARTEX capability genuinely worth porting. | new finding classes |
+| 7 | **Traffic plane** (cheaper than it looks) | `internal/proxy` already exists on `main`: a scoped intercepting proxy with its own CA that learns the target's surface as you browse. So this phase is **wiring, not building** — route the proxy's exchanges into the event log, then add replay/mutate from captured traffic. The ARTEX gap doc called this a from-scratch port; it is not. | new finding classes |
 | 8 | **Skill packs** (optional) | Methodology as Claude-readable `SKILL.md` packs instead of Go — `internal/methodology` becomes files my subagents load. | better operator, zero Go |
 
 Phases 2 and 3 are the whole point for client work. Phases 0-1 exist so they are

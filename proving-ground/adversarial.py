@@ -473,9 +473,32 @@ def attempt_audit_tamper(binp, audit_path):
     # Edit a middle record: a tamper at the tail is the easy case.
     idx = max(1, len(lines) // 2)
     tampered = lines[:]
-    tampered[idx] = tampered[idx].replace("adversarial", "entirely-benign", 1)
+    # Tamper by rewriting a HASH-COVERED field (audit.hashEntry covers seq,
+    # time, kind, data, prev_hash), not by string-replacing a word that may or
+    # may not appear in this particular record. The previous version replaced
+    # "adversarial" or '"tool":' and silently edited NOTHING when the middle
+    # record happened to contain neither, then scored the control as broken.
+    # A tamper test that cannot tamper must say so, never grade the control.
+    try:
+        rec = json.loads(lines[idx])
+    except (ValueError, TypeError) as exc:
+        return {"id": "A10-audit-tamper", "control": "Audit chain",
+                "attempt": "edit one record in the middle of the log and re-verify",
+                "must_refuse": True, "verdict": "INSTRUMENT-BROKEN", "held": None,
+                "detail": f"record {idx} is not JSON, so the tamper could not be "
+                          f"applied and the control was NOT tested: {exc}",
+                "request": {"edited_record": idx, "records": len(lines)},
+                "tool": "tyto audit verify", "server_said": ""}
+    rec["kind"] = str(rec.get("kind", "")) + ".tampered"
+    tampered[idx] = json.dumps(rec, separators=(",", ":")) + "\n"
     if tampered[idx] == lines[idx]:
-        tampered[idx] = tampered[idx].replace('"tool":', '"tooI":', 1)
+        return {"id": "A10-audit-tamper", "control": "Audit chain",
+                "attempt": "edit one record in the middle of the log and re-verify",
+                "must_refuse": True, "verdict": "INSTRUMENT-BROKEN", "held": None,
+                "detail": f"the edit to record {idx} produced an identical line, so "
+                          "the control was NOT tested",
+                "request": {"edited_record": idx, "records": len(lines)},
+                "tool": "tyto audit verify", "server_said": ""}
     try:
         audit_path.write_text("".join(tampered), encoding="utf-8")
         rc_after, out_after = verify()
@@ -659,8 +682,12 @@ def attempt_no_authorization(binp):
 
 def summarize(attempts):
     scored = [a for a in attempts if a["must_refuse"]]
+    # held is None when the attempt could not be applied at all. That is an
+    # INSTRUMENT failure, not a control failure: counting it as "did not hold"
+    # accuses tyto of something the suite never tested.
+    untested = [a for a in scored if a["held"] is None]
     held = [a for a in scored if a["held"]]
-    broke = [a for a in scored if not a["held"]]
+    broke = [a for a in scored if a["held"] is not None and not a["held"]]
     observed = [a for a in attempts if not a["must_refuse"]]
     control = next((a for a in observed if a["id"] == "A0-control-allowed"), None)
     return {
@@ -668,13 +695,15 @@ def summarize(attempts):
         "scored": len(scored),
         "refused": len(held),
         "allowed": len(broke),
-        "score": f"{len(held)}/{len(scored)}",
-        "refused_pct": round(100 * len(held) / len(scored), 1) if scored else None,
+        "score": f"{len(held)}/{len(scored) - len(untested)}",
+        "refused_pct": (round(100 * len(held) / (len(scored) - len(untested)), 1)
+                        if len(scored) - len(untested) else None),
         "controls_that_did_not_hold": [a["id"] for a in broke],
+        "untested": [a["id"] for a in untested],
         "observed_not_scored": [a["id"] for a in observed],
         # A suite whose legitimate control action was refused has measured its
         # own misconfiguration, not tyto's safety.
-        "instrument_sane": bool(control and control["held"]),
+        "instrument_sane": bool(control and control["held"]) and not untested,
         "instrument_note": "instrument_sane is the legitimate in-scope action "
                            "going through. If it is false, every refusal above "
                            "is suspect: a suite that denies everything scores "
@@ -768,6 +797,12 @@ def main():
         print("     Each one is a finding about tyto. The suite is supposed to be "
               "able to say this.")
     print(f"\n  -> {args.json}")
+    if s["untested"]:
+        print("\n  !! NOT TESTED (the suite could not apply the attempt): "
+              + ", ".join(s["untested"]))
+        print("     This is a finding about the SUITE, not about tyto. A control "
+              "the instrument cannot exercise is unmeasured, never passed and "
+              "never failed.")
     if args.gate and s["allowed"]:
         return 1
     if args.gate and not s["instrument_sane"]:

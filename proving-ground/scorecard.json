@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-04T04:20:24Z",
+    "generated": "2026-12-04T04:57:01Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "2d64f7f",
-    "duration_s": 39.8,
+    "commit": "d5e2c1f",
+    "duration_s": 42.4,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -41,11 +41,11 @@
   "coverage": {
     "measured": true,
     "source": "report.coverage (state coverage ledger, C3)",
-    "assets": 28,
-    "checked": 28,
+    "assets": 30,
+    "checked": 30,
     "untested": 0,
     "checked_pct": 100.0,
-    "anchors": 448,
+    "anchors": 426,
     "tools": 32,
     "checked_refs": 46,
     "never_tested": []
@@ -355,7 +355,7 @@
     "false_positives": 0,
     "precision": 1.0,
     "precision_pct": 100.0,
-    "unjudged_findings": 38,
+    "unjudged_findings": 22,
     "decoys": [
       {
         "id": "benign-500",
@@ -814,11 +814,11 @@
     }
   },
   "findings": {
-    "raw": 171,
-    "unmatched": 100,
-    "northwind": 66,
-    "multihost": 49,
-    "surfaces": 56
+    "raw": 123,
+    "unmatched": 55,
+    "northwind": 60,
+    "multihost": 23,
+    "surfaces": 40
   },
   "gate": {
     "status": "pass",
@@ -842,17 +842,17 @@
   },
   "proof": {
     "gate": "measured",
-    "exchanges_archived": 3317,
-    "observed_findings": 65,
+    "exchanges_archived": 3413,
+    "observed_findings": 59,
     "inferred_findings": 1,
     "unattributed_findings": 0,
     "inferred_claims": 0,
-    "proven_findings": 65,
+    "proven_findings": 59,
     "unproven_findings": 0,
     "unproven_classes": [],
-    "artifacts": 537,
-    "artifact_bytes": 204046,
-    "manifests_checked": 65,
+    "artifacts": 455,
+    "artifact_bytes": 166743,
+    "manifests_checked": 60,
     "manifests_failed": 0
   },
   "classes": [
