@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-02T22:30:43Z",
+    "generated": "2026-12-04T04:20:24Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "dc675b3",
-    "duration_s": 38.6,
+    "commit": "2d64f7f",
+    "duration_s": 39.8,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
