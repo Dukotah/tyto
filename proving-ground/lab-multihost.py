@@ -49,6 +49,7 @@ Ground truth lives in `answer-key-multihost.json`; `bench.py` scores it.
 NOT for production, obviously. Never point this at anything but loopback.
 """
 import json
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -99,14 +100,37 @@ PRIVESC_MARKERS = ("checkpoint-action", "/usr/bin/tar -", "sudo tar", "sudo /usr
 
 
 class FakeShell:
-    """Canned command outputs. No subprocess, no filesystem, no interpreter."""
+    """Canned command outputs. No subprocess, no filesystem, no interpreter.
+
+    WHY THIS SPLITS ON SEPARATORS (fixed 2026-12-06). It used to treat whatever
+    the injection delivered as ONE command. A real `sh -c` does not: given
+    `echo A;id;echo B` it runs three. That difference was not cosmetic -- it
+    decided which of tyto's adapters could score here. `webinject` sends a bare
+    `;id`, so it matched and credited the foothold class. `cmdexec`, the actual
+    exploitation adapter, wraps the command it wants in marker echoes
+    (`echo MARK;<cmd>;echo MARK`) so it can tell executed output from a
+    reflected payload -- a correct technique against a real shell, and one this
+    lab answered with "sh: 1: echo: not found" every time. The lab was therefore
+    rewarding the weaker tool and failing the stronger one, and a chain stage
+    could not direct a command here at all. Running each separated command, and
+    supporting `echo`, makes the simulation strictly more faithful. No planted
+    class changes: a bare `;id` still behaves exactly as it did.
+    """
 
     def __init__(self):
         self.root = False
 
     def run(self, cmd):
+        parts = [p for p in re.split(r";|&&|\|\||\|", cmd) if p.strip()]
+        if len(parts) > 1:
+            return "".join(self.run_one(p) for p in parts)
+        return self.run_one(cmd)
+
+    def run_one(self, cmd):
         c = " ".join(cmd.split())
         low = c.lower()
+        if low.startswith("echo "):
+            return c[5:].strip().strip('"').strip("'") + "\n"
         if any(m in low for m in PRIVESC_MARKERS):
             self.root = True
             return ("tar: /dev/null: Cannot write: Success\n"
