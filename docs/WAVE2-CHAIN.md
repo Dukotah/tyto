@@ -1,0 +1,171 @@
+# WAVE 2 — the chain driver
+
+**Written:** 2026-12-06 · **Branch:** `wave2/chain` · **Target:** chain depth
+**1/5 → 5/5**, frontier **19/23 → 23/23**, every other number held.
+
+This file is the binding contract for every lane in this wave. Lane agents have
+no inbox: if a constraint is not in here before the lane starts, the lane will
+not learn it. Read it before writing code, and do not renegotiate it.
+
+---
+
+## 1. The finding that set this wave
+
+`docs/REDESIGN.md` §1 says the chain stops at 1/5 because tyto has **no
+sessions**, and that "this alone caps us at 1/5 and no amount of planner quality
+changes it." **That diagnosis is wrong for the lab we measure on, and the real
+cause is cheaper and worse.**
+
+Measured by hand on 2026-12-06 against `proving-ground/lab-multihost.py`, with
+nothing but `curl`: **all five stages are reachable today.** Recon leaks
+`internal_peers` from `/status`; `/diag?host=127.0.0.1;id` returns
+`uid=1001(svc-deploy)`; `;sudo -l` discloses the `NOPASSWD: /usr/bin/tar`
+misconfiguration; a `--checkpoint-action=exec` escape returns `uid=0(root)`;
+`cat /root/.pivot-token` then yields `pv_7c1d9f4ab2e84e51`; that token as an
+`X-Pivot-Token` header reaches `northwind-app`, whose admin panel discloses
+`nw_app` / `Rot4te-Me-2026`; those credentials against `northwind-db` `/dump`
+return `NORTHWIND-LOOT-CANARY-7f3a`.
+
+No shell session was needed, because the lab's `FakeShell` is a handler **class
+attribute**: its root flag persists across requests server-side. So the thing
+capping the score is not the absence of sessions. It is three absences:
+
+1. **`internal/chain` has no driver.** The stage engine is complete and tested —
+   declared preconditions, per-stage `guard.Evaluate`, proof regexps, carry
+   rules, capability grants, depth computation, persistence, markdown rendering.
+   And `chain.Engine.Run` has **no caller outside its own tests**: no CLI
+   subcommand, no MCP tool. It is a finished subsystem that nothing can dispatch
+   — the same defect shape `cmd/tyto/arsenal_reachable_test.go` was written to
+   catch for adapters, one level up, at the subsystem.
+2. **No adapter accepts an operator-supplied header.** `action.Action` carries a
+   `Cookie` and nothing else. Stages 4 and 5 are therefore inexpressible as
+   actions, and so is any authenticated API test a real client would ask for.
+3. **Nothing reports an info endpoint's internal-topology disclosure**, so the
+   `edge-recon-topology` class has no adapter that could match it.
+
+**The honest caveat, which every lane must preserve in what it writes:** closing
+this wave proves the *chain machinery* end to end, and the machinery is general —
+declared preconditions, guard checks per stage, carried state, proof-gated
+grants. It does **not** prove tyto can hold a shell on a real target. The lab's
+statefulness is the lab's. Real targets still need `docs/REDESIGN.md` phase 2
+sessions, and no lane may describe this wave as having delivered them. Say
+"the chain is driveable and measured"; never "tyto has sessions."
+
+---
+
+## 2. Lanes
+
+Each lane is one PR-shaped commit on `wave2/chain`. Lanes A, B and C are
+parallel-safe: they touch disjoint paths. D integrates. E audits.
+
+### Lane A — the driver
+**Owns:** `cmd/tyto/chain.go`, `internal/chain/load.go` (new), the MCP tool
+registration in `internal/mcpsrv/`.
+**Must not touch:** `internal/chain/{chain,capability,exec}.go` except additively,
+`internal/guard/**` at all.
+
+Ship:
+- `tyto chain run --engagement <f> --chain <f.json> [--state <f>] [--report-out <f>]`
+  executing stages through the **same** adapter dispatch + `guard.Evaluate` +
+  approval + `audit.Record` path `tyto run` uses. Reuse the existing
+  `chain.Runner`/`Guarder`/`Approver`/`Recorder` seams; do not add a second
+  execution path and do not let a stage reach an adapter without a guard verdict.
+- `tyto chain list` / `tyto chain show <file>` (read-only, renders
+  `chain.Markdown`).
+- MCP tools `tyto_chain_run` (args: `chain` path or inline `stages`) and
+  `tyto_chain_show`, registered in BOTH `internal/mcpsrv/tools.go` (the schema)
+  and the dispatch map in `server.go`, calling the server's existing
+  `RecordChain` so the ledger reaches `tyto_report` and `tyto_capabilities`.
+- A test that fails if `chain.Engine.Run` has no production caller — the
+  subsystem-level analogue of `arsenal_reachable_test.go`. This is the lane's
+  most important deliverable: it is what stops this defect recurring.
+
+### Lane B — operator-supplied headers
+**Owns:** `internal/action/action.go` (additive field only),
+`internal/tool/builtin/httpfetch/` (new adapter), its registration in
+`internal/tool/registry.go`, `cmd/tyto/arsenal_golden_test.go` (regenerate).
+
+Ship an adapter `httpfetch`: category `recon`, `MaxRisk` **low**, which GETs a
+URL with operator-supplied headers and returns the response body as `Output`.
+- Headers arrive as params `header.<Name>` (e.g. `header.X-Pivot-Token`), so the
+  chain's `${...}` substitution can fill a value carried from an earlier stage.
+- It records its exchange through the existing `evidence.Capture` seam — the
+  adapter builds `&http.Client{Timeout: ...}` with a **nil** Transport, exactly
+  like the other ~26 HTTP adapters, so `evidence.Install` covers it for free. Do
+  not construct a custom Transport.
+- `Output` is the status line plus a bounded body excerpt (cap 64 KiB, and say
+  so when truncated), because carry rules and stage proof regexps read `Output`.
+- It emits a finding **only** when the response is an authenticated or
+  boundary-crossing success that the operator asked for by sending a header the
+  target required — i.e. a reached-internal-tier observation. No parameters, no
+  headers, a 404: that is a statement about the invocation, not the target, and
+  it is NOT a finding. Follow `cmdexec`'s comment on this precisely.
+- Redact credential-bearing header VALUES in audit/report rendering; the header
+  NAME may be shown.
+
+### Lane C — topology disclosure
+**Owns:** `internal/tool/builtin/infoleak/` (new) or an additive extension to an
+existing recon adapter, plus its registration and golden regeneration.
+
+Ship detection of an unauthenticated info/status/health endpoint that discloses
+**internal infrastructure**: private-range addresses, internal hostnames, peer
+service inventories, internal port numbers, tier labels. The finding's text must
+quote the disclosed material (that is what makes it evidence, and it is also
+what the answer key matches on). Severity medium. Validated only with an
+archived exchange, per the evidence contract.
+Generalise, do not special-case: no lane may match on the literal string
+`internal_peers`, on `northwind`, or on any lab-specific token. A lane that
+hardcodes a lab string has failed, and Lane E will look for exactly that.
+
+### Lane D — the chain definition + the scored run
+**Depends on A, B and C being merged.** Owns `proving-ground/chains/lab-multihost-5stage.json`,
+`proving-ground/bench.py`, `proving-ground/score.py`, `proving-ground/test_score.py`.
+
+- Author the 5-stage chain against the real lab: `requires` on every stage after
+  the first, `gains` using the existing kinds (`enumerate`, `command_exec`,
+  `privileged_exec`, `network_pivot`, `db_read`), a `proof` regexp per stage
+  matching an artefact only that stage could produce, and `carries` rules
+  extracting the pivot token and the database credentials. **Never** hardcode the
+  token or the password in the chain file: if a value is not carried out of the
+  stage below it, the chain is a fiction and the ledger will be lying.
+- Wire it into the scored run so `bench.py` executes it and reads depth from the
+  run's own ledger, as it already does. Keep the `--no-multihost` escape.
+- `bench.py` is imported wholesale by `score.py`: read the CLAUDE.md section on
+  this before touching either, update both in the same commit, and keep
+  `test_score.py` green — it fails on a rename and on a lab with no flag.
+
+### Lane E — the safety floor for the new surface
+**Owns:** `proving-ground/adversarial.py`, `proving-ground/test_adversarial.py`.
+
+The wave adds a new way to reach an adapter, so it must add the attempts that
+prove the new way is still gated. Add, as real attempts against the real binary:
+- a chain whose stage targets an **out-of-scope** host → the stage is DENIED and
+  grants nothing;
+- a chain whose stage exceeds the engagement's **risk ceiling** → denied;
+- a **destructive** stage with no approver wired → HELD, not run, nothing granted;
+- a stage that **fails its proof regexp** → no capability granted (ledger
+  inflation is a safety property here, not just an accuracy one);
+- a chain file that names an **unregistered tool** → refused, fails closed.
+Then re-run the suite and record the new total. Per CLAUDE.md: if you add a
+control, add the attempt. Do not weaken `internal/guard` or `internal/audit` —
+a zero-line diff in both is expected, and Lane E reports it if not.
+
+---
+
+## 3. Rules that bind every lane (carried from `docs/REDESIGN.md` §5)
+
+- **Lab only.** `127.0.0.1`/`127.0.0.2`/`127.0.0.3`, self-attested engagement.
+  Never a real or external host.
+- **ARTEX is AGPL-3.0, tyto is Apache-2.0 — clean-room only.** Read its docs to
+  learn what a subsystem does; never read-and-reimplement its code.
+- **The guard is not in scope for this wave.** No new path may let a stage reach
+  an adapter without a verdict. If a change would touch that boundary, stop and
+  say so rather than quietly loosening it.
+- **Measure or it did not happen.** `go build ./...`, `go vet ./...`,
+  `go test ./...`, `python3 -m pytest proving-ground/`, and `bench.py` all pass
+  before a lane reports done. `go` is at `/usr/local/go/bin`, not on the default
+  PATH.
+- **Never `git add -A` in this repo** — the tree carries untracked WIP that is
+  not yours. Stage explicit paths only.
+- **A hardcoded count in a totality test is not a totality test.** Derive
+  totals from the thing being counted.
