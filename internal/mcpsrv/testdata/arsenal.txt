@@ -23,6 +23,7 @@ ftpcheck	scan	low
 gobuster	scan	low
 graphqlcheck	scan	low
 hostheader	scan	low
+httpfetch	recon	low
 httpmethods	scan	low
 httpprobe	recon	low
 hydra	identity	high

@@ -57,7 +57,7 @@ var playbookMeta = []Playbook{
 		Slug:    "api-recon",
 		Title:   "API recon",
 		Summary: "Turn an HTTP service into a parameter inventory: fingerprint, find the spec, crawl, then fuzz — recon that does not end in parameters is wasted.",
-		Tools:   []string{"httpprobe", "apidocs", "graphqlcheck", "webcrawl", "jsmine", "spacrawl", "webdiscover", "dirfuzz", "ffuf", "gobuster", "httpmethods"},
+		Tools:   []string{"httpprobe", "apidocs", "graphqlcheck", "webcrawl", "jsmine", "spacrawl", "webdiscover", "dirfuzz", "ffuf", "gobuster", "httpmethods", "httpfetch"},
 	},
 	{
 		Slug:    "authz",

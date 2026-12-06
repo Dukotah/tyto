@@ -26,6 +26,16 @@ attack. Recon that does not end in parameters is wasted work.
    loudest and least precise step — do it after steps 2-4 have been exhausted.
 6. **Check what the verbs allow.** `httpmethods` per interesting path: a PUT or
    DELETE the UI never calls is a finding in waiting.
+7. **Spend the credential you were given, or the one you recovered.**
+   `httpfetch` GETs a path with headers you name as `header.<Name>` params
+   (`header.Authorization`, `header.X-Api-Key`, a token a chain stage carried
+   out of the stage below it). It issues a control request without your headers
+   first, so what it reports is the pair — refused without, served with — and
+   not just "I sent a token and got a 200". Header values that look like
+   credentials are redacted in the result and in the report; the header name is
+   shown, because the name is the observation. This is the only adapter that can
+   test an authenticated API at all: everything above runs as an anonymous
+   caller or on an engine-injected session cookie.
 
 ## What to record
 
