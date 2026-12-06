@@ -33,6 +33,10 @@ const (
 	markStart = "TYTOxRCExSTART"
 	markEnd   = "TYTOxRCExEND"
 	maxBody   = 256 << 10
+	// directedMax bounds the operator-directed command's output in res.Output.
+	// Generous enough for a sudo -l table or an env file, small enough that a
+	// stage excerpt and an audit record stay readable.
+	directedMax = 4 << 10
 )
 
 // sepList covers the common shell command separators across sh and cmd.exe so
@@ -80,6 +84,15 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	opCmd := strings.TrimSpace(a.Params["command"])
 
 	hits := 0
+	// directed is the operator-directed command's captured stdout. It is kept
+	// separate from the finding evidence because res.Output is the ONLY thing a
+	// chain stage can read: internal/chain checks a stage's proof pattern and
+	// runs its carry rules against res.Output, never against a finding. Burying
+	// a directed command's output in Evidence alone made cmdexec unusable as a
+	// chain stage — the stage would run, really execute, and then fail its own
+	// proof because the proof had nowhere to match. An operator who asks for a
+	// specific command is entitled to see that command's answer in the result.
+	directed := ""
 	for _, name := range names {
 		if ctx.Err() != nil {
 			res.Err = ctx.Err().Error()
@@ -99,6 +112,9 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 			for _, c := range cmds {
 				if o, ok := t.runCmd(ctx, base, name, sep, c); ok && o != "" {
 					fmt.Fprintf(&b, "$ %s\n%s\n", c, o)
+					if opCmd != "" && c == opCmd && directed == "" {
+						directed = o
+					}
 				}
 			}
 			hits++
@@ -121,6 +137,12 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	// as a finding asserted a proof (Validated) for a condition nobody observed.
 	res.Success = true
 	res.Output = fmt.Sprintf("%s: %d parameter(s) with RCE", base.String(), hits)
+	if directed != "" {
+		// The directed command's own output, verbatim and bounded, under a
+		// marker line so a reader (and a stage's proof pattern) can tell the
+		// target's words from ours.
+		res.Output += "\n$ " + opCmd + "\n" + truncate(directed, directedMax)
+	}
 	res.FinishedAt = time.Now().UTC()
 	return res, nil
 }

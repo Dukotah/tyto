@@ -79,3 +79,48 @@ func TestCmdexecNoFalsePositiveOnReflectiveOnly(t *testing.T) {
 		}
 	}
 }
+
+// TestDirectedCommandOutputReachesResultOutput pins the contract internal/chain
+// depends on. A chain stage's proof pattern and its carry rules are matched
+// against action.Result.Output and nothing else, so a directed command whose
+// answer lands only in a finding's Evidence cannot prove the stage that ran it.
+// Before this, a chain stage that directed `cat /root/.token` really executed,
+// really got the token, and then failed its own proof — the capability ledger
+// recorded nothing, which read as "tyto cannot do this" when in fact tyto had
+// done it and thrown the answer away.
+func TestDirectedCommandOutputReachesResultOutput(t *testing.T) {
+	srv := rceServer()
+	defer srv.Close()
+
+	res, err := New().Execute(context.Background(), action.Action{
+		ID:     "a-directed",
+		Target: srv.URL + "/ping?host=1",
+		Params: map[string]string{"command": "id"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Output, "uid=0(root)") {
+		t.Fatalf("directed command output missing from res.Output; a chain stage could not prove itself.\ngot: %q", res.Output)
+	}
+	if !strings.Contains(res.Output, "$ id") {
+		t.Fatalf("directed output not attributed to the command that produced it; got: %q", res.Output)
+	}
+}
+
+// TestUndirectedRunDoesNotInflateOutput guards the other side: with no directed
+// command there is nothing to attribute, and the summary line stays a summary.
+// The enumeration output still exists — it is the finding's evidence — but it
+// does not silently become the stage excerpt every audit record carries.
+func TestUndirectedRunDoesNotInflateOutput(t *testing.T) {
+	srv := rceServer()
+	defer srv.Close()
+
+	res, err := New().Execute(context.Background(), action.Action{ID: "a-plain", Target: srv.URL + "/ping?host=1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(res.Output, "$ ") {
+		t.Fatalf("undirected run attributed output it was never asked for: %q", res.Output)
+	}
+}
