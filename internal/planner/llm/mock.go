@@ -43,6 +43,13 @@ func NewScriptedMock(targets []string) *Mock {
 			fmt.Sprintf(`{"tool":"httpprobe","category":"recon","target":%q,"risk":"low","params":{},"rationale":"fingerprint http"}`, t),
 			fmt.Sprintf(`{"tool":"webcheck","category":"scan","target":%q,"risk":"low","params":{},"rationale":"safe web checks"}`, t),
 			fmt.Sprintf(`{"tool":"webdiscover","category":"scan","target":%q,"risk":"low","params":{},"rationale":"sensitive-path discovery"}`, t),
+			// Internal-topology disclosure. It walks its own well-known
+			// info/status/health paths, so like the other fixed-path probes it
+			// needs no discovered endpoint and belongs in this cycle. A tool
+			// absent from this sweep cannot move a benchmark number, and the
+			// class it finds is a recon-stage one: whatever it discloses is the
+			// input to every later stage, so it has to run early.
+			fmt.Sprintf(`{"tool":"infoleak","category":"recon","target":%q,"risk":"low","params":{},"rationale":"read the unauthenticated info/status/health endpoints and report any internal infrastructure they disclose"}`, t),
 			fmt.Sprintf(`{"tool":"secretscan","category":"scan","target":%q,"risk":"low","params":{},"rationale":"scan for exposed secrets"}`, t),
 			// Offline attack-path analysis over whatever directory dataset the
 			// host serves. With no dataset it is a no-op that reports nothing,

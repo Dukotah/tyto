@@ -27,6 +27,7 @@ httpmethods	scan	low
 httpprobe	recon	low
 hydra	identity	high
 idorprobe	scan	medium
+infoleak	recon	low
 jsmine	recon	low
 jwtcheck	scan	low
 k8sposture	scan	low

@@ -30,6 +30,7 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/httpprobe"
 	"github.com/dukotah/tyto/internal/tool/builtin/hydra"
 	"github.com/dukotah/tyto/internal/tool/builtin/idorprobe"
+	"github.com/dukotah/tyto/internal/tool/builtin/infoleak"
 	"github.com/dukotah/tyto/internal/tool/builtin/jsmine"
 	"github.com/dukotah/tyto/internal/tool/builtin/jwtcheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/k8sposture"
@@ -82,6 +83,12 @@ func defaultRegistry() *tool.Registry {
 	r.MustRegister(httpprobe.New())
 	r.MustRegister(webcheck.New())
 	r.MustRegister(webdiscover.New())
+	// Internal-topology disclosure. webdiscover next door reports that a status
+	// endpoint ANSWERS; it reads nothing but the status code, so a `/status` that
+	// returns {"status":"ok"} and one that returns the private address, port and
+	// role of every host behind the gateway were the same observation to it. That
+	// gap is why nothing in the arsenal could report the class at all.
+	r.MustRegister(infoleak.New())
 	r.MustRegister(tlscheck.New())
 	r.MustRegister(webcrawl.New())
 	r.MustRegister(jsmine.New())
