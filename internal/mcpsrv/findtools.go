@@ -89,8 +89,16 @@ var toolSynonyms = map[string][]string{
 	// Client-side (item G8). domsink is the only route to a DOM XSS whose source
 	// is the URL fragment, and "xss" alone must not land only on webinject: a
 	// reflected-XSS probe cannot see a sink the server never receives.
-	"domsink":      {"dom", "dom-based", "client-side", "client", "xss", "sink", "sinks", "innerhtml", "eval", "document.write", "fragment", "hash", "postmessage", "sri", "subresource", "integrity", "static", "analysis"},
-	"sourcemap":    {"sourcemap", "source-map", "sourcemappingurl", "map", "sources", "sourcescontent", "disclosure", "disclosed", "original", "unminified", "minified", "bundle", "webpack", "vite"},
+	"domsink":   {"dom", "dom-based", "client-side", "client", "xss", "sink", "sinks", "innerhtml", "eval", "document.write", "fragment", "hash", "postmessage", "sri", "subresource", "integrity", "static", "analysis"},
+	"sourcemap": {"sourcemap", "source-map", "sourcemappingurl", "map", "sources", "sourcescontent", "disclosure", "disclosed", "original", "unminified", "minified", "bundle", "webpack", "vite"},
+	// Internal-topology disclosure. "status endpoint" and "info endpoint" must
+	// NOT land only on webdiscover: webdiscover can tell an operator the path
+	// answers and nothing about what it answered with, so an operator asking
+	// "what is this status page leaking" has to reach the adapter that reads the
+	// body. The infrastructure vocabulary is here too, because the question is
+	// usually typed as the thing being leaked ("internal hosts", "private IPs")
+	// rather than as the endpoint that leaks it.
+	"infoleak":     {"info", "status", "health", "healthz", "readyz", "livez", "actuator", "metrics", "debug", "vars", "endpoint", "disclosure", "disclosed", "leak", "leaks", "leaking", "leaked", "topology", "internal", "infrastructure", "private", "rfc1918", "address", "addresses", "ip", "ips", "hostname", "hostnames", "host", "hosts", "peer", "peers", "inventory", "tier", "tiers", "environment", "cluster", "nodes", "backend", "backends", "upstream", "verbose", "chatty", "unauthenticated", "anonymous"},
 	"spacrawl":     {"spa", "javascript", "headless", "browser", "rendered", "react", "angular", "vue", "crawl", "dynamic"},
 	"jwtcheck":     {"jwt", "json", "web", "token", "alg", "none", "signature", "forge", "forged", "claim"},
 	"oidccheck":    {"oidc", "oauth", "openid", "connect", "discovery", "well-known", "issuer", "jwks", "pkce", "state", "implicit", "authorize", "id_token", "idtoken", "token", "alg", "none", "unsigned", "sso", "federation", "audience"},

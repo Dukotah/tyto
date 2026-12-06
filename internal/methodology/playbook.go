@@ -75,7 +75,7 @@ var playbookMeta = []Playbook{
 		Slug:    "secrets",
 		Title:   "Secrets and exposure",
 		Summary: "The cheap, passive, disproportionately high-impact class: served .git, JS bundles, response sweeps, error-page disclosure, DNS and dependencies.",
-		Tools:   []string{"dotgit", "jsmine", "secretscan", "sourcemap", "webcheck", "apidocs", "webdiscover", "dnsenum", "emailsec", "trivyscan"},
+		Tools:   []string{"dotgit", "jsmine", "secretscan", "sourcemap", "webcheck", "apidocs", "webdiscover", "infoleak", "dnsenum", "emailsec", "trivyscan"},
 	},
 	{
 		Slug:    "cloud-enum",
