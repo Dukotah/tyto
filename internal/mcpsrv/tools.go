@@ -129,6 +129,37 @@ func ToolManifest() []map[string]any {
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 		},
 		{
+			"name": "tyto_chain_run",
+			"description": "Run a multi-stage EXPLOITATION CHAIN: a declared ladder of stages, each with the capabilities it requires, the action it runs, the regexp that proves it worked, the state it carries forward, and the capabilities it grants. " +
+				"Use this instead of a sequence of tyto_execute calls when the stages depend on each other — a chain carries a token, a credential or a host from one stage into the next by ${name} substitution, so the value a later stage uses is the value an earlier stage actually produced rather than one you retyped. " +
+				"Every stage is re-checked by the Scope Guard at the moment it would run, with its substitutions already applied, so a target that only appears after substitution cannot smuggle a stage past a check. A denied stage STOPS the chain; a stage whose preconditions are not held is skipped; a stage that runs but whose proof regexp does not match grants NOTHING. " +
+				"The result is the stage ladder, the capability ledger, and the measured chain depth, all of which reach tyto_report and tyto_capabilities.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{},
+				"properties": map[string]any{
+					"chain": map[string]any{"type": "string", "description": "path to a chain JSON file (see proving-ground/chains/). Omit if you are passing `stages`."},
+					"stages": map[string]any{"type": "string", "description": "the chain composed inline, as a JSON array of stage objects: [{\"id\":\"s1\",\"name\":\"...\",\"action\":{\"tool\":\"httpprobe\",\"target\":\"http://127.0.0.1:8080\",\"params\":{},\"rationale\":\"...\"},\"requires\":[{\"kind\":\"enumerate\"}],\"proof\":\"regexp the output must match\",\"carries\":[{\"name\":\"token\",\"pattern\":\"token=(\\\\S+)\"}],\"gains\":[{\"kind\":\"command_exec\"}]}]. " +
+						"Capability kinds come from tyto_capabilities. A stage's target and params may reference carried state as ${name}."},
+					"id":        map[string]any{"type": "string", "description": "chain id for the ledger and the audit trail (default: auto-assigned)"},
+					"name":      map[string]any{"type": "string", "description": "short human description of what the chain is trying to prove"},
+					"approve":   map[string]any{"type": "boolean", "description": "set true to authorize the stages the guard gates for approval (human sign-off relayed). Without it such a stage is HELD with its blast-radius preview and nothing is granted."},
+					"rationale": map[string]any{"type": "string", "description": "why you are running this chain (audited)"},
+				},
+			},
+		},
+		{
+			"name":        "tyto_chain_show",
+			"description": "Read a chain WITHOUT running it: the stage ladder with each stage's preconditions, guard verdict, outcome and gained capability, the blast-radius preview of anything gated, the state carried between stages, and the measured depth. Pass {chain} to read a chain file before you run it; omit it to see every chain run in this session. Read-only.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{},
+				"properties": map[string]any{
+					"chain": map[string]any{"type": "string", "description": "path to a chain JSON file. Omit for this session's chains."},
+				},
+			},
+		},
+		{
 			"name": "tyto_report",
 			"description": "Render the penetration-test report from everything discovered so far. " +
 				"format=md (default) for the human report; format=json for the same structured " +

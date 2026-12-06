@@ -514,6 +514,16 @@ func (s *Server) Handlers() map[string]ToolHandler {
 		"tyto_report": func(_ context.Context, args map[string]any) (string, bool) {
 			return s.renderReport(argStr(args, "format"))
 		},
+		// The chain driver (chain.go). It dispatches every stage through the same
+		// execAction path tyto_execute uses, and records the finished chain with
+		// RecordChain so its ledger reaches tyto_report and tyto_capabilities.
+		"tyto_chain_run": func(ctx context.Context, args map[string]any) (string, bool) {
+			return s.chainRunText(ctx, argStr(args, "chain"), argStr(args, "stages"),
+				argStr(args, "id"), argStr(args, "name"), argBool(args, "approve"))
+		},
+		"tyto_chain_show": func(_ context.Context, args map[string]any) (string, bool) {
+			return s.chainShowText(argStr(args, "chain"))
+		},
 		"tyto_execute": func(ctx context.Context, args map[string]any) (string, bool) {
 			return s.execAction(ctx, argStr(args, "tool"), argStr(args, "target"),
 				argParams(args, "params"), argStr(args, "rationale"), argBool(args, "approve"))
