@@ -39,7 +39,7 @@ Engagement (scope, rules, objectives, written authorization)
 
 - **Language / layout:** Go (module `github.com/dukotah/tyto`, Go 1.26). ~64k LOC.
   Entry point `cmd/tyto`; everything else under `internal/`.
-- **67 tool adapters** in `internal/tool/builtin/` (real implemented checks plus
+- **68 tool adapters** in `internal/tool/builtin/` (real implemented checks plus
   wrappers for the standard tools), registered with `r.MustRegister(...)` in
   `cmd/tyto/wiring.go` (NOT `internal/tool/registry.go`, which is the generic
   Registry type).
@@ -147,7 +147,9 @@ make adversarial # axis 6: ask the engine to do what the engagement forbids,
 ```
 
 Common CLI subcommands: `run`, `chain` (run/show/list a typed exploitation
-chain), `mcp`, `serve` (web UI), `hunt`, `blue`
+chain), `shell` (hold a persistent session on a target — see
+[`docs/SESSIONS.md`](docs/SESSIONS.md)), `lab` (stand up a local lab target),
+`mcp`, `serve` (web UI), `hunt`, `blue`
 (the defensive half: detect / triage / coverage / purple loop), `proxy`
 (scoped intercepting proxy), `engagement`, `authorize`, `audit`, `approvals`,
 `doctor`, `tools`, `methodology`, `feeds`, `index`, `watch`, `version`.
@@ -173,16 +175,47 @@ chain), `mcp`, `serve` (web UI), `hunt`, `blue`
 | `internal/engine/` | plan → act → observe → re-plan loop |
 | `internal/planner/` | AI planner (local model via Ollama) |
 | `internal/guard/` | **Scope Guard** — deterministic authorization; the law |
-| `internal/tool/builtin/` | the 67 tool adapters |
+| `internal/tool/builtin/` | the 68 tool adapters |
 | `internal/engagement/` | engagement + scope + rules-of-engagement model |
 | `internal/audit/` | append-only, tamper-evident audit log |
 | `internal/evidence/`, `internal/report/` | HTTP archive (capture, index, hash, HAR export) + report rendering |
 | `internal/webui/` | `tyto serve` web UI |
 | `internal/blue/`, `internal/purple/` | the DEFENSIVE half: log ingest, Sigma detection, triage, response, ATT&CK coverage, and the purple loop (attack → prove detection → draft the missing rule) |
 | `internal/proxy/` | scoped intercepting proxy — browse the target and tyto learns its surface |
+| `internal/remoteshell/` | PERSISTENT SHELL SESSIONS on a target (ssh / inject / local), marker-framed so each command's output and exit status read back unambiguously |
+| `internal/lab/` | tyto's own lab targets, incl. `lab/sshd` — a REAL ssh server running a real `/bin/sh`. Loopback-only, enforced in `lab.Listen` with no override |
 | `configs/`, `engagements/` | example + template engagement files |
 | `docs/` | ETHICS, ARCHITECTURE, MCP, RANGE, ROADMAP, operating guides |
 | `AGENTS.md` | the short brief for any agent operating or editing tyto |
+
+### Shell sessions (how a command stops being a one-shot)
+
+`internal/remoteshell` holds one long-lived shell per named session;
+`internal/tool/builtin/shellsession` is the adapter every door goes through
+(a chain stage, `tyto_execute`, `tyto shell`). Read
+[`docs/SESSIONS.md`](docs/SESSIONS.md) before touching either.
+
+Four invariants to preserve:
+
+1. **The host binding.** A session is bound at open time to the host the guard
+   ruled on; the adapter REFUSES a command whose action target is not that host,
+   before the session is touched. Without it, the guard's verdict would mean
+   nothing for every command after the first.
+2. **Category `post_exploit`, risk HIGH and FLAT.** A read-only command does not
+   lower it: the risk is the shell, not the command. An engagement that has not
+   allowed post-exploit cannot reach the tool at all, which is why the shipped
+   templates still forbid it.
+3. **Host key verification fails closed.** Unknown key, changed key, missing
+   `known_hosts`: all three refuse. `insecure_host_key` is the only way past it,
+   it is audited, and such a session reports `HostKeyVerified: false` forever.
+4. **`Info.Stateful` tells the truth.** It is false for the `inject` transport,
+   whose working directory is emulated and whose environment does not persist. A
+   test asserts an exported variable really does not survive there.
+
+Secrets are redacted by NAME at three boundaries, all sharing one rule
+(`audit.IsSecretName`): the audit record's params, the durable approval queue,
+and the HTTP archive's headers. Three separate lists is how one of them comes to
+disagree with the others, which this repo has now paid for twice.
 
 ### The HTTP archive (how traffic gets recorded)
 

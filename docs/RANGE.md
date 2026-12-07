@@ -105,6 +105,34 @@ Don't want to run an agent at all? `python3 proving-ground/bench.py` runs tyto's
 own planner against all three labs and scores it. That is the engine's number,
 and it is the number your row is compared against.
 
+### The fourth lab: a real ssh host
+
+The three labs above are HTTP. There is a fourth that is not scored by `bench.py`
+yet, and it is the one that matters for shell sessions, because the other labs'
+shell is a simulation:
+
+```bash
+tyto lab ssh --addr 127.0.0.1:2222 --pivot-addr 127.0.0.1:2280 \
+  --known-hosts-dir /tmp/tyto-lab
+
+tyto chain run --engagement proving-ground/lab-realshell.engagement.yaml \
+  --chain proving-ground/chains/real-shell-ladder.json --approve
+```
+
+A REAL SSH server — real handshake, real host key, real password auth — whose
+session channels run a real `/bin/sh` on a real filesystem, plus a loopback
+service that accepts only a token found at the top of the ladder. Six stages,
+all six succeed, and the depth reads **3/5**: recon, foothold and priv-esc
+crossed, lateral not, because everything is on loopback and there is no network
+segmentation to pivot through. The gate is the token, not the network.
+
+**Its privilege boundary is SIMULATED.** `sudo` inside the sandbox is a script
+the lab writes; nothing is setuid and nothing escalates. Crossing that rung
+measures whether the operator found and used the path. It is not evidence that
+privilege can be escalated on a real host, and this lab's number is kept out of
+the scored tiers until it measures something a scorer can defend.
+[`docs/SESSIONS.md`](SESSIONS.md) has the rest.
+
 ---
 
 ## The mission brief

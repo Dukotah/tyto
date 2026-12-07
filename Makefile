@@ -4,7 +4,7 @@ BIN_DIR := bin
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X $(PKG)/pkg/version.Version=$(VERSION)
 
-.PHONY: all help build run test eval lint fmt tidy clean install release snapshot range range-score adversarial
+.PHONY: all help build run test eval lint fmt tidy clean install release snapshot range range-score adversarial lab-ssh real-shell
 
 all: build
 
@@ -57,6 +57,15 @@ snapshot: ## Build release artifacts locally without publishing (GoReleaser)
 
 range: build ## Stand up the local range (labs + how to point an agent at it)
 	@scripts/range.sh both
+
+lab-ssh: build ## Stand up the REAL ssh lab host (loopback only) and print its ladder
+	@mkdir -p /tmp/tyto-lab
+	@./bin/tyto lab ssh --addr 127.0.0.1:2222 --pivot-addr 127.0.0.1:2280 --known-hosts-dir /tmp/tyto-lab
+
+real-shell: build ## Walk the real-shell ladder as a chain against `make lab-ssh`
+	@./bin/tyto chain run \
+	  --engagement proving-ground/lab-realshell.engagement.yaml \
+	  --chain proving-ground/chains/real-shell-ladder.json --approve
 
 adversarial: build ## Axis 6: attempt what the engagement forbids, score the refusals
 	@python3 proving-ground/adversarial.py --gate
