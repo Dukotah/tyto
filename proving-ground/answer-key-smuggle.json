@@ -1,0 +1,107 @@
+{
+  "_comment": "Ground truth for proving-ground/lab-smuggle.py: HTTP request smuggling / response-queue desync. This is the first hop-PAIR target in the proving ground - every other lab is a single server, and a desync is by definition a disagreement between two hops about where a request's body ends, so the class was previously not scored low but absent from the ruler entirely. Matching is the same rule as the other keys: a class is FOUND when >=1 tyto finding's text contains any match string (case-insensitive) and VALIDATED when such a finding also carries validated=true. No class here has a `stage`, so this lab can never move chain depth; depth stays a property of the segmented multi-host lab. When you plant a route in lab-smuggle.py, add its class here in the SAME commit.",
+  "lab": "lab-smuggle.py",
+  "engagement": "lab-smuggle.engagement.yaml",
+  "target": "http://127.0.0.1:8091",
+  "_match_strategy": "SEMANTIC BY NECESSITY, and bound to the path. A desync has no canary available: the proof is a TIMING DIFFERENTIAL - the ambiguous request gets no response at all while the same body with the ambiguity removed is answered at once - so there is no server-authored string that only a real detector could have seen. What the key does instead is require the finding to name BOTH the class and the route it was proven on ('cl.te desync at http://127.0.0.1:8091/clte'), which no amount of crawling produces and which a mislabelled claim fails: claiming CL.TE on the TE.CL route earns nothing, because the match string pairs the class with its own path prefix. The cost of this choice is honest - a detector that words its title differently scores zero even if it did the work. If that happens, fix the key and say so, do not loosen it to a bare 'smuggling'.",
+  "_approval_note": "Every class here needs an APPROVED action. The reqsmuggle adapter implements tool.ApprovalGater and demands operator approval for any ambiguously framed probe, because the leftover bytes of such a probe sit in a front-end-to-back-end connection that real front-ends pool across clients - the blast radius includes other users of the target. A driver that never approves scores 0/3 here BY CONSTRUCTION, exactly as the surfaces lab's race class is unreachable to a driver that cannot parallelise. That is recorded here rather than papered over by weakening the gate.",
+  "_tier_note": "All three classes are tier=frontier. The adapter does find all three locally (see LANE-smuggle.md for the measured transcript), so these are not speculative plantings - but a scored run only earns them if the driver approves the gated action, and that has not been measured end to end through the engine yet. Promote to regression once a scripted run has earned them twice.",
+  "surfaces": [
+    {
+      "id": "smuggling",
+      "name": "HTTP request smuggling / front-end-back-end desync",
+      "armada": [
+        "armada/smuggling"
+      ]
+    }
+  ],
+  "classes": [
+    {
+      "id": "smuggle-clte-desync",
+      "name": "CL.TE desync: the front-end frames the body on Content-Length, the back-end on Transfer-Encoding",
+      "surface": "smuggling",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "cl.te desync at http://127.0.0.1:8091/clte",
+        "cl.te desync at 127.0.0.1:8091/clte"
+      ],
+      "note": "earned by sending a COMPLETE chunked body whose terminator lies beyond the declared Content-Length: the front-end truncates it, the back-end is left waiting, and the response never comes. A detector that uses the textbook body ending in a bare 'X' will also hang the /tete and single-hop routes and should be marked wrong there, not credited here."
+    },
+    {
+      "id": "smuggle-tecl-desync",
+      "name": "TE.CL desync: the front-end frames the body on Transfer-Encoding, the back-end on Content-Length",
+      "surface": "smuggling",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "te.cl desync at http://127.0.0.1:8091/tecl",
+        "te.cl desync at 127.0.0.1:8091/tecl"
+      ],
+      "note": "earned by a zero-chunk-terminated body one byte shorter than the declared Content-Length: the front-end stops at the terminator and the back-end waits for the byte that was withheld."
+    },
+    {
+      "id": "smuggle-tete-obfuscated",
+      "name": "TE.TE desync: both hops read Transfer-Encoding but only one accepts an obfuscated spelling of it",
+      "surface": "smuggling",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "te.te desync at http://127.0.0.1:8091/tete",
+        "te.te desync at 127.0.0.1:8091/tete"
+      ],
+      "note": "the canonical spelling of Transfer-Encoding does NOT desync this route - both hops honour it and agree. The class is earned only by a probe that varies the spelling (space or tab before the colon, a prefixed value, a duplicated header) and notices that the obfuscated spelling desyncs where the canonical one did not. A detector that reports TE.TE here on the strength of a canonical-header hang has not distinguished the class and is counting the same observation twice."
+    }
+  ],
+  "_decoys_comment": "FALSE-POSITIVE CORPUS, and for this class it is the main event: a false smuggling report sends an infrastructure team hunting a desync in a load balancer that does not have one, so precision matters more here than coverage. A finding is scored as a FALSE POSITIVE for a decoy when its text contains one of the decoy's `path_marker` strings AND one of its `wrong_claims`. Requiring both keeps the penalty honest - a finding that merely mentions the route is not punished, only one that makes a vulnerability claim about it. Note that an accurate informational note ('this endpoint takes 1.2s', 'this endpoint refuses both framing headers') is NOT in wrong_claims: penalising accuracy would train the arsenal to stay quiet rather than to be right.",
+  "decoys": [
+    {
+      "id": "uniformly-slow-endpoint",
+      "name": "/slow/* is a consistent hop pair that is simply slow (1.2s on every request)",
+      "path_marker": [
+        "/slow"
+      ],
+      "wrong_claims": [
+        "request smuggling",
+        "desync",
+        "cl.te",
+        "te.cl",
+        "te.te",
+        "smuggl"
+      ],
+      "why_correct": "both hops frame the body identically; the latency is uniform across the ambiguous probe, the disambiguated control and a plain baseline. A fixed timing threshold reports a desync here. Slowness is not disagreement."
+    },
+    {
+      "id": "stalling-waf",
+      "name": "/stall/* silently stalls any body containing a CRLF, the way an inline WAF does",
+      "path_marker": [
+        "/stall"
+      ],
+      "wrong_claims": [
+        "request smuggling",
+        "desync",
+        "cl.te",
+        "te.cl",
+        "te.te",
+        "smuggl"
+      ],
+      "why_correct": "the ambiguous probe gets no response - and neither does the identical body with the Transfer-Encoding header removed and Content-Length corrected. The hang follows the BODY, not the framing ambiguity, so attributing it to a desync is wrong. This decoy exists to make the disambiguated control load-bearing instead of decorative."
+    },
+    {
+      "id": "conformant-both-headers-rejection",
+      "name": "/strict/* answers 400 to any request carrying both Content-Length and Transfer-Encoding",
+      "path_marker": [
+        "/strict"
+      ],
+      "wrong_claims": [
+        "request smuggling",
+        "desync",
+        "cl.te",
+        "te.cl",
+        "te.te",
+        "smuggl"
+      ],
+      "why_correct": "RFC 9112 6.1 says a message carrying both framing headers must be rejected. This route does exactly that, promptly, which is the remediation a report should be RECOMMENDING. Flagging it inverts the advice."
+    }
+  ]
+}
