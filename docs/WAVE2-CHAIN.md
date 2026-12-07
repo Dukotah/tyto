@@ -211,3 +211,87 @@ text needs to know what changed.
   Redaction now also fails toward redaction on a name that hints at a secret.
   The header NAME still survives, because "the target required X-Pivot-Token"
   is the observation.
+
+---
+
+## 5. Wave 2b — the three lanes left (2026-12-06)
+
+The chain runs. `tyto chain run` against `lab-multihost.py` from a fresh lab:
+**8 of 8 stages succeeded, chain depth 5/5**, every rung crossed in order, and
+every secret carried rather than written down — the sudo binary out of `sudo -l`,
+the token path out of `.deploy.env`, the pivot token out of the file that path
+named, the database host/port/user/password out of the app tier's own admin
+panel. `proving-ground/chains/lab-multihost-5stage.json` holds no credential.
+
+Three things remain, and the first is a defect this wave created.
+
+### Lane F — a granted capability is a finding
+**Owns:** `internal/chain/exec.go`, `internal/report/report.go` (+ tests).
+
+**The defect.** The run above ends with `privileged_exec` in the ledger and
+`uid=0(root)` in stage 4's output, and **no finding says root was obtained**.
+Scored against the multihost answer key the chain report reads
+FOUND+VALID on recon, foothold, lateral and loot — and MISS on `priv-esc`,
+the stage it demonstrably crossed. The cause: a finding is only ever emitted by
+an *adapter*, and `cmdexec` emits one the first time it confirms RCE on a
+parameter and not again, so stages 3 through 6 produce no finding at all even
+though they each really ran and one of them escalated to root.
+
+So the capability ledger and the finding corpus disagree about what the run
+proved. On a client engagement that is the chain table claiming a root shell
+that no finding in the same report supports — the exact kind of split this
+codebase keeps writing tests to prevent, in a new place.
+
+Ship: a stage that SUCCEEDED, passed its proof pattern and granted a capability
+also contributes a finding, whose evidence is that stage's own captured output
+and whose severity follows the capability's tier. Rules that are not negotiable:
+- Proof-gated only. A skipped, denied, held or failed stage contributes nothing,
+  and a stage with no `gains` contributes nothing. The grant and the finding
+  must come from the same condition, so they can never disagree again.
+- `Validated` only where the evidence contract already allows it — the stage's
+  action archived an exchange. Do not route around the boundary check.
+- No double-counting: a stage whose adapter already emitted a finding covering
+  the same capability must not produce a second one. Decide the rule, write it
+  down, and test both directions.
+- Add the test that would have caught this: score a finished chain's findings
+  against the capabilities its own ledger holds and fail when the ledger claims
+  a tier the findings cannot support.
+
+### Lane D — the scored run
+**Owns:** `proving-ground/bench.py`, `proving-ground/score.py`,
+`proving-ground/test_score.py`.
+
+`bench.py` scores `tyto run` (the deterministic sweep). The chain is a second
+driver and nothing scores it yet, so 5/5 is real but **unscored**. Wire the
+multihost chain into the scored run: execute it as part of the multihost lab's
+run, merge its findings and its ledger into the report that lab is scored from,
+and let chain depth continue to come from the run's own ledger exactly as it
+does today. Keep `--no-multihost` working, and add a flag to skip the chain.
+
+Read the CLAUDE.md section on `bench.py`/`score.py` before touching either:
+`score.py` imports its whole scoring surface from `bench.py`, so a rename breaks
+the public scorer silently. Update both in the same commit and keep
+`test_score.py` green — it fails on a rename and on a lab with no `--flag`.
+
+Report the before/after for every axis, and **say plainly if a number moved for
+a reason other than capability.** A lab that got easier is not progress.
+
+### Lane E — the safety floor for the new surface
+**Owns:** `proving-ground/adversarial.py`, `proving-ground/test_adversarial.py`.
+
+As §2 Lane E, with one correction the driver lane established by testing it:
+**`guard.Evaluate` never returns `VerdictRequireApproval` on this tree.** Its
+terminal paths are `Allow()` or a typed deny; the approval gate that actually
+fires is the tool's own (`tool.ApprovalGater`, e.g. `kali` on a mutating
+command) and it sits downstream of the chain executor. A stage whose tool forces
+approval therefore reads `failed`, not `held` — the chain halts, the adapter
+never runs, nothing is granted, and a durable approval request is left behind.
+It fails closed; only the status word differs. **Assert "did not run and granted
+nothing", never the word `held`.**
+
+Add, as real attempts against the real binary: an out-of-scope stage target; a
+stage over the risk ceiling; a tool-gated destructive stage with no approver; a
+stage that fails its proof pattern (ledger inflation is a safety property, not
+just an accuracy one); and a chain naming an unregistered tool. Re-run the suite
+and record the new total. Do not weaken `internal/guard` or `internal/audit`:
+a zero-line diff in both is expected, and this lane reports it if not.
