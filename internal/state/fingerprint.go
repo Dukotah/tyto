@@ -152,3 +152,24 @@ func allDigits(rs []rune) bool {
 func legacyFindingKey(f Finding) string {
 	return "legacy\x00" + strings.ToLower(f.Target) + "\x00" + strings.ToLower(f.Title)
 }
+
+// Identities returns EVERY key AddFinding indexes this finding under: its
+// fingerprint and the legacy (target, title) key. Both, because a single shared
+// key is enough to merge — so a caller asking "would the corpus treat these two
+// observations as one row?" has to compare the whole set, and comparing the
+// fingerprint alone answers a different and misleading question.
+//
+// It exists because exactly that mistake was made: internal/chain compared
+// fingerprints to decide whether an adapter had already reported a stage's
+// finding, and an adapter that re-reports the same issue with different output
+// gets a different fingerprint and the same legacy key — so eight stages each
+// looked like a fresh report while the corpus held one row. Exported here rather
+// than reimplemented there, because a second copy of this rule would drift from
+// the one AddFinding actually indexes on.
+func (f Finding) Identities() []string {
+	fp := f.Fingerprint
+	if fp == "" {
+		fp = f.ComputeFingerprint()
+	}
+	return []string{fp, legacyFindingKey(f)}
+}

@@ -38,6 +38,11 @@ type Report struct {
 	// benchmark reads (F7) — sourced from this ledger, not from an answer key.
 	Capabilities    []chain.Capability `json:"capabilities,omitempty"`
 	CapabilityDepth *CapabilityDepth   `json:"capability_depth,omitempty"`
+	// CapabilityGaps names every place where the ledger claims a capability that
+	// no finding in THIS report supports. It is populated from the attached
+	// chains, and an empty list is the expected state — the two halves of the
+	// report agreeing about what the run proved. See CapabilityGaps.
+	Gaps []CapabilityGap `json:"capability_gaps,omitempty"`
 	// Withheld holds the findings the quality gate kept out of a CLIENT report
 	// (H2), each carrying the score and the reason. It is populated only by
 	// BuildClient, and it exists so blocking is visible: the operator's copy
@@ -76,6 +81,100 @@ func ledgerFor(st *state.State, chains []*chain.Chain) *chain.Ledger {
 	return l
 }
 
+// CapabilityGap is one place where the capability ledger claims something the
+// finding corpus cannot support: a chain stage granted a capability and no
+// finding in the same report rests on that stage.
+//
+// It exists because this is a split that already happened once and nothing
+// caught it. A run crossed to root, the ledger recorded `privileged_exec`, and
+// the report's findings said nothing about it — so the chain table claimed a
+// privilege no finding in the same document supported, and the only reason
+// anyone noticed was a hand-scored answer key. A gap is not a bug in the ledger
+// and not a bug in the adapters; it is the report declaring, in the deliverable
+// itself, that its two halves do not agree.
+type CapabilityGap struct {
+	Kind   string `json:"kind"`
+	Tier   string `json:"tier"`
+	Target string `json:"target,omitempty"`
+	// Source is the chain stage that granted it ("<chain>/<stage>").
+	Source string `json:"source"`
+	Why    string `json:"why"`
+}
+
+// CapabilityGaps scores a report's findings against the capabilities its own
+// attached chains granted, and returns every claim the findings cannot support.
+//
+// A granted capability is supported when either:
+//
+//   - a finding is attributed to that stage (Origin == "<chain>/<stage>"), which
+//     is what internal/chain's capability finding carries; or
+//   - the stage's adapter spoke FRESHLY there (chain.AdapterSpokeFreshly: it
+//     contributed a finding the chain had not already produced) and the report
+//     holds that very finding, matched by the title the chain recorded. This is
+//     the other half of the no-double-counting rule: when the adapter spoke for
+//     the stage, its finding is the support and minting a second one would have
+//     been the duplicate.
+//
+// Everything else is a gap. Note the two things deliberately NOT accepted as
+// support, because each one would have reported the original defect as healthy:
+// a finding that merely shares the capability's target (on the segmented lab the
+// foothold RCE finding and the priv-esc capability sit on the same URL), and a
+// finding the adapter re-reported from an earlier stage (cmdexec re-emits its
+// RCE at every stage that reuses the shell, and the corpus folds them onto the
+// one row the foothold already owned).
+func CapabilityGaps(r Report) []CapabilityGap {
+	var out []CapabilityGap
+	for _, c := range r.Chains {
+		if c == nil {
+			continue
+		}
+		fresh := c.AdapterSpokeFreshly()
+		for _, s := range c.Stages {
+			if s == nil || len(s.Granted) == 0 {
+				continue
+			}
+			if capabilitySupported(r.Findings, c.ID+"/"+s.ID, s, fresh[s.ID]) {
+				continue
+			}
+			for _, g := range s.Granted {
+				why := fmt.Sprintf("chain %s stage %s granted this capability and no finding in this report rests on that stage", c.ID, s.ID)
+				if n := len(s.AdapterFindings); n > 0 && !fresh[s.ID] {
+					why += fmt.Sprintf("; the stage's adapter (%s) reported %d finding(s) here, all of them repeats of findings earlier stages already produced",
+						s.Action.Tool, n)
+				}
+				out = append(out, CapabilityGap{Kind: string(g.Kind), Tier: g.Tier,
+					Target: g.Target, Source: c.ID + "/" + s.ID, Why: why})
+			}
+		}
+	}
+	return out
+}
+
+func capabilitySupported(fs []FindingView, source string, s *chain.Stage, adapterWasFresh bool) bool {
+	for _, f := range fs {
+		if f.Origin == source {
+			return true
+		}
+	}
+	if !adapterWasFresh {
+		return false
+	}
+	// Matched by title, which is the identity the chain record kept: it names the
+	// finding this stage's adapter actually contributed, rather than any finding
+	// that happens to share a tool or a URL with it.
+	for _, af := range s.AdapterFindings {
+		if strings.TrimSpace(af.Title) == "" {
+			continue
+		}
+		for _, f := range fs {
+			if strings.EqualFold(f.Title, af.Title) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // setCapabilities recomputes the ledger view on the report. It is called at
 // build time and again whenever chains are attached, so the two can never drift.
 func (r *Report) setCapabilities(st *state.State) {
@@ -84,6 +183,7 @@ func (r *Report) setCapabilities(st *state.State) {
 	r.Capabilities = l.Capabilities()
 	r.CapabilityDepth = &CapabilityDepth{Depth: depth, Max: max, Rungs: rungs,
 		Source: "capability ledger (internal/chain)"}
+	r.Gaps = CapabilityGaps(*r)
 }
 
 // CredentialView is the report-facing projection of a recovered credential.
@@ -563,6 +663,10 @@ func (r *Report) AttachChains(cs []*chain.Chain) {
 	r.Capabilities = l.Capabilities()
 	r.CapabilityDepth = &CapabilityDepth{Depth: depth, Max: max, Rungs: rungs,
 		Source: "capability ledger (internal/chain)"}
+	// Recomputed here as well as at build time: the chains are what the gaps are
+	// scored against, so attaching them without re-scoring would leave a report
+	// asserting zero gaps on a ledger it had not yet seen.
+	r.Gaps = CapabilityGaps(*r)
 }
 
 // RenderJSON returns the report as indented JSON.
@@ -642,6 +746,20 @@ func RenderReport(r Report) string {
 	// Exploitation chains come before the findings list on purpose: a chain is
 	// the part of the run a reader cannot reconstruct from a flat finding list.
 	b.WriteString(chain.Markdown(r.Chains))
+
+	// A gap is printed in the deliverable, not kept for a scorer. A reader who
+	// is handed a chain table claiming a privilege is entitled to be told, on the
+	// same page, that no finding below supports it.
+	if len(r.Gaps) > 0 {
+		b.WriteString("### Capabilities no finding supports\n\n")
+		b.WriteString("The capability ledger above claims these, and no finding in this report " +
+			"rests on the stage that granted them. Treat the claim as unsupported until a " +
+			"finding backs it.\n\n")
+		for _, g := range r.Gaps {
+			fmt.Fprintf(&b, "- **%s** (%s) on %s — %s\n", g.Kind, g.Tier, g.Target, g.Why)
+		}
+		b.WriteString("\n")
+	}
 
 	if len(r.Findings) == 0 {
 		b.WriteString("No findings recorded.\n")

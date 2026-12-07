@@ -69,6 +69,36 @@ type Stage struct {
 	Carried   map[string]string `json:"carried,omitempty"` // what this stage contributed
 	Preview   *Preview          `json:"preview,omitempty"`
 	Output    string            `json:"output,omitempty"` // bounded excerpt, for the report
+	// Granted is what the LEDGER ACTUALLY ACCEPTED from this stage's Gains, as
+	// opposed to what the stage declared it would gain. It is written in exactly
+	// one place — the executor's success path, after the proof pattern matched —
+	// and it is the single fact both the ledger and the stage's capability
+	// finding are derived from, so the two can never claim different things
+	// about the same stage (see finding.go). A gain the ledger refused as a
+	// repeat is absent here: re-proving a capability is not a second crossing.
+	Granted []Capability `json:"granted,omitempty"`
+	// AdapterFindings records what this stage's own adapter reported, by the
+	// identities the state store indexes a finding under. Identities and not a
+	// count, because the count answers the wrong question: `cmdexec` re-emits
+	// the same RCE finding on every stage that reuses the shell it already
+	// proved, and the corpus folds all of them onto one row. A count would
+	// therefore say "the adapter spoke for this stage" about eight stages that
+	// between them added one finding — which is exactly how a root shell ended
+	// up with no finding behind it. What decides whether a grant needs a finding
+	// of its own is whether the adapter contributed anything NEW here (see
+	// finding.go). Recorded even for a stage that then failed its proof, because
+	// a reader is entitled to know the tool reported something while the stage
+	// was credited with nothing.
+	AdapterFindings []AdapterFinding `json:"adapter_findings,omitempty"`
+}
+
+// AdapterFinding is one finding a stage's adapter reported, recorded by the
+// identities the state store will index it under (state.Finding.Identities).
+// The title rides along so the chain record is readable by a human; the
+// identities are what the no-double-counting rule compares.
+type AdapterFinding struct {
+	Title      string   `json:"title,omitempty"`
+	Identities []string `json:"identities,omitempty"`
 }
 
 // CarryRule extracts one named value out of a stage's output with a regexp

@@ -24,6 +24,7 @@ import (
 
 	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/chain"
+	"github.com/dukotah/tyto/internal/evidence"
 )
 
 // RunChain executes a chain through this session's guard, approval queue, audit
@@ -117,12 +118,53 @@ func (s *Server) RunChain(ctx context.Context, c *chain.Chain, approve chain.App
 
 	done, err := ex.Execute(ctx, c)
 	if done != nil {
+		// Before the chain is recorded, fold the findings its own grants
+		// contributed into the state, so the report cannot hold a ledger that
+		// claims a rung no finding supports.
+		s.recordChainFindings(done)
 		// Recorded even on an error path. A chain that was denied, held or blew
 		// up mid-way is exactly the thing an operator has to be able to read,
 		// and an unrecorded chain is one the report cannot show.
 		s.RecordChain(done)
 	}
 	return done, err
+}
+
+// recordChainFindings folds the findings a finished chain's own grants
+// contributed (internal/chain.CapabilityFindings) into this session's state.
+//
+// WHY HERE. internal/chain derives the findings as a pure function and mints
+// nothing: it must stay testable with no guard, no adapter and no archive. This
+// file is the driver — the one place that already knows the evidence archive, the
+// event log and the state store — so it is the place that can bind a finding's
+// proof and then hand it to the boundary that enforces the evidence contract.
+// Putting the fold in internal/report instead would have meant writing findings
+// into a deliverable that the state itself does not hold, which is the same split
+// this change exists to close, one layer further out.
+//
+// The transcript is bound BEFORE the finding is added, because state.AddFinding
+// is where "no proof, no Validated" is enforced: a capability finding that
+// reaches that boundary with nothing bound is downgraded to advisory and carries
+// a ProofGap saying so. That is the wanted behaviour, not something to be routed
+// around — which is why nothing here touches Validated itself.
+func (s *Server) recordChainFindings(c *chain.Chain) {
+	for _, f := range c.CapabilityFindings() {
+		if s.evidence != nil {
+			// The stage's own captured output is the proof. BindTranscriptProof
+			// never overwrites better evidence, so a finding that already cites an
+			// exchange keeps it.
+			evidence.BindTranscriptProof(s.evidence, f.Tool, f.Target, f.Prov.Action,
+				f.Evidence, []string{f.ID})
+		}
+		// Through core, exactly as the single-action path does: the event log is
+		// the engagement's source of truth and the in-memory state its projection.
+		// A refused write is recorded rather than swallowed — but it does not abort
+		// the chain, which has already run and whose record must still be written.
+		if _, err := s.core.ObserveFinding(s.state, f); err != nil && s.audit != nil {
+			_ = s.audit.Record("chain_finding_refused", map[string]any{
+				"chain": c.ID, "finding": f.ID, "error": err.Error()})
+		}
+	}
 }
 
 // A NOTE ON THE TWO APPROVAL GATES, because they are not the same gate and the
