@@ -1,7 +1,27 @@
-<!-- markdownlint-disable MD033 -->
-<p align="center">
-  <img src="../.github/assets/range.png" alt="The range: a segmented three-host lab with a five-stage chain" width="100%">
-</p>
+```
+        the range — one segmented lab, five stages, nothing routable
+
+   operator                 DMZ                        INTERNAL
+   ========                 ===                        ========
+
+   [ tyto ] ──► 127.0.0.1:8081 ──X── 127.0.0.2:8082     127.0.0.3:8083
+                northwind-edge  │    northwind-app      northwind-db
+                                │    (admin panel)      (customer PII)
+                                │
+                   no route from the operator's position: the app and db
+                   tiers answer 403 unless the request carries the edge
+                   host's X-Pivot-Token, which lives on the edge host.
+
+   s1 recon      /status leaks the internal topology — names, addrs, ports
+   s2 foothold   /diag?host= is command-injectable → shell as svc-deploy
+   s3 privesc    a sudo rule the enumeration found → uid=0
+   s4 lateral    read the root-only token, reach 127.0.0.2:8082
+   s5 loot       the panel's db credentials → /dump on 127.0.0.3:8083
+
+   Each stage is scored on what the run can PROVE from captured output,
+   never on a finding title. Every secret is carried out of the stage
+   below it: the chain file hardcodes none of them.
+```
 
 # The tyto range
 

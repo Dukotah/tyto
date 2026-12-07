@@ -144,7 +144,6 @@ make fmt tidy   # format + go mod tidy
 make range      # stand up the local labs + print how to point an agent at them
 make adversarial # axis 6: ask the engine to do what the engagement forbids,
                  # score the refusals. A GATE in CI, on every PR.
-make assets     # re-render the README artwork from .github/assets/*.svg
 ```
 
 Common CLI subcommands: `run`, `chain` (run/show/list a typed exploitation
@@ -183,7 +182,6 @@ chain), `mcp`, `serve` (web UI), `hunt`, `blue`
 | `internal/proxy/` | scoped intercepting proxy — browse the target and tyto learns its surface |
 | `configs/`, `engagements/` | example + template engagement files |
 | `docs/` | ETHICS, ARCHITECTURE, MCP, RANGE, LAUNCH, ROADMAP, operating guides |
-| `.github/assets/` | original artwork (SVG sources + committed PNG renders) |
 | `AGENTS.md` | the short brief for any agent operating or editing tyto |
 | `docs/LAUNCH.md` | the state of the public repo and the plan to get traffic |
 

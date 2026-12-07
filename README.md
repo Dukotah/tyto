@@ -1,21 +1,15 @@
 <!-- markdownlint-disable MD033 MD041 -->
 ```
-   ,___,     _____  __   __  _____   _____
-  ( o,o )   |_   _| \ \ / / |_   _| /  _  \
-  /)___(\     | |    \ V /    | |   | | | |
-   " " "      | |     | |     | |   | |_| |
-              |_|     |_|     |_|   \_____/
+               __        __      
+  ,___,      / /___  __/ /_____ 
+ ( o,o )    / __/ / / / __/ __ \
+ /)___(\   / /_/ /_/ / /_/ /_/ /
+  " " "    \__/\__, /\__/\____/ 
+               /____/
 
    an operator for authorized penetration testing. a model in the
    seat, real tools under it, and a log that can prove the report.
 ```
-
-<p align="center">
-  <a href="https://github.com/Dukotah/tyto/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Dukotah/tyto/ci.yml?branch=main&style=flat-square&label=ci&labelColor=11151c&color=5bbf8f"></a>
-  <a href="https://github.com/Dukotah/tyto/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Dukotah/tyto?style=flat-square&labelColor=11151c&color=e7b24c&include_prereleases&sort=semver"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-e7ecf2?style=flat-square&labelColor=11151c"></a>
-  <img alt="Go" src="https://img.shields.io/badge/go-1.26-8b94a3?style=flat-square&labelColor=11151c">
-</p>
 
 <p align="center">
   <a href="#start-here"><b>Start here</b></a> ·
@@ -349,9 +343,9 @@ so out loud. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## License
 
-Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). The artwork in
-`.github/assets/` is original and ships under the same license; the typefaces it
-is set in are OFL, credited in [`docs/CREDITS.md`](docs/CREDITS.md).
+Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). No generated imagery
+ships in this repository: the wordmark is FIGlet's "Slant" font and the bird is
+the traditional ASCII owl, both credited in [`docs/CREDITS.md`](docs/CREDITS.md).
 
 <p align="center"><sub><i>Tyto alba: it hunts in the dark, and it is never heard.<br>
 The AI is the strategist. The guard is the law.</i></sub></p>
