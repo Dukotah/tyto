@@ -2,8 +2,10 @@ package remoteshell
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 )
 
@@ -39,10 +41,17 @@ type localStream struct {
 func (s *localStream) Read(p []byte) (int, error)  { return s.out.Read(p) }
 func (s *localStream) Write(p []byte) (int, error) { return s.in.Write(p) }
 
+// Close hangs the shell up. Closing stdin is what a shell reads as end of
+// input, so a healthy shell exits on its own; the kill is the backstop for one
+// that does not, because a leaked /bin/sh per session is a file-descriptor leak
+// in a long run.
+//
+// It returns nil for the already-exited case ON PURPOSE. Wait closes the pipes
+// it created, so closing them afterwards reports "file already closed" — the
+// shell is gone, which is exactly what Close was asked to do, and surfacing an
+// error there made a successful `op=close` read as a failure.
 func (s *localStream) Close() error {
 	_ = s.in.Close()
-	// Give the shell a moment to exit on its own, then make sure it is gone:
-	// a leaked /bin/sh per session would be a resource leak in a long run.
 	go func() {
 		_ = s.cmd.Wait()
 		close(s.done)
@@ -53,8 +62,12 @@ func (s *localStream) Close() error {
 		if s.cmd.Process != nil {
 			_ = s.cmd.Process.Kill()
 		}
+		<-s.done
 	}
-	return s.out.Close()
+	if err := s.out.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+		return err
+	}
+	return nil
 }
 
 func (t LocalTransport) Dial(ctx context.Context, spec Spec) (Stream, Dialed, error) {

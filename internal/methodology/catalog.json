@@ -6,7 +6,9 @@
       "phase": "scanning",
       "category": "recon",
       "tool": "netsweep",
-      "applies_to": {"asset_type": "cidr"},
+      "applies_to": {
+        "asset_type": "cidr"
+      },
       "why": "expand an in-scope range and find live hosts so per-host enumeration can begin"
     },
     {
@@ -15,7 +17,9 @@
       "phase": "scanning",
       "category": "scan",
       "tool": "portscan",
-      "applies_to": {"asset_type": "host"},
+      "applies_to": {
+        "asset_type": "host"
+      },
       "why": "enumerate exposed TCP services on a discovered host"
     },
     {
@@ -24,7 +28,9 @@
       "phase": "recon",
       "category": "recon",
       "tool": "httpprobe",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "identify the web server, status, and title of an HTTP service"
     },
     {
@@ -33,7 +39,9 @@
       "phase": "recon",
       "category": "recon",
       "tool": "wafdetect",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "fingerprint any WAF/CDN so later active steps account for its blocking"
     },
     {
@@ -42,7 +50,9 @@
       "phase": "recon",
       "category": "recon",
       "tool": "wafdetect",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "fingerprint any WAF/CDN so later active steps account for its blocking"
     },
     {
@@ -51,7 +61,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "subtakeover",
-      "applies_to": {"asset_type": "endpoint"},
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
       "why": "check for dangling-DNS subdomain-takeover fingerprints"
     },
     {
@@ -60,7 +72,9 @@
       "phase": "recon",
       "category": "recon",
       "tool": "httpprobe",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "identify the web server, status, and title of an HTTPS service"
     },
     {
@@ -69,7 +83,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "webcheck",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "check the HTTP service for missing security headers and disclosure"
     },
     {
@@ -78,7 +94,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "webcheck",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "check the HTTPS service for missing security headers and disclosure"
     },
     {
@@ -87,7 +105,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "webdiscover",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "probe for exposed sensitive paths (secrets, VCS metadata, status endpoints)"
     },
     {
@@ -96,7 +116,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "cvematch",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "match the detected server software/version against the local NVD CVE feeds"
     },
     {
@@ -105,7 +127,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "cvematch",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "match the detected server software/version against the local NVD CVE feeds"
     },
     {
@@ -114,7 +138,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "jwtcheck",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "find exposed JWTs and check for alg:none, weak signing secrets, and sensitive claims"
     },
     {
@@ -123,7 +149,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "jwtcheck",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "find exposed JWTs and check for alg:none, weak signing secrets, and sensitive claims"
     },
     {
@@ -132,7 +160,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "secretscan",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "scan response bodies and same-host JS for exposed API keys and secrets"
     },
     {
@@ -141,7 +171,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "templatescan",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "run the embedded Nuclei-style template pack for known exposures and misconfigurations"
     },
     {
@@ -150,7 +182,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "templatescan",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "run the embedded Nuclei-style template pack for known exposures and misconfigurations"
     },
     {
@@ -159,7 +193,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "secretscan",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "scan response bodies and same-host JS for exposed API keys and secrets"
     },
     {
@@ -168,7 +204,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "webdiscover",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "probe for exposed sensitive paths (secrets, VCS metadata, status endpoints)"
     },
     {
@@ -177,7 +215,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "tlscheck",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "check for deprecated TLS versions and certificate problems"
     },
     {
@@ -186,7 +226,9 @@
       "phase": "scanning",
       "category": "recon",
       "tool": "webcrawl",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "follow links and forms to discover parameterized endpoints to test"
     },
     {
@@ -195,7 +237,9 @@
       "phase": "scanning",
       "category": "recon",
       "tool": "webcrawl",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "follow links and forms to discover parameterized endpoints to test"
     },
     {
@@ -204,7 +248,9 @@
       "phase": "scanning",
       "category": "recon",
       "tool": "jsmine",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "mine JavaScript bundles for hidden API routes, parameters, and secrets to expand the testable surface for injection"
     },
     {
@@ -213,7 +259,9 @@
       "phase": "scanning",
       "category": "recon",
       "tool": "jsmine",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "mine JavaScript bundles for hidden API routes, parameters, and secrets to expand the testable surface for injection"
     },
     {
@@ -222,7 +270,9 @@
       "phase": "scanning",
       "category": "recon",
       "tool": "spacrawl",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "render JavaScript single-page apps in headless Chrome to discover links, forms, and XHR/fetch endpoints the static crawlers never see"
     },
     {
@@ -231,7 +281,9 @@
       "phase": "scanning",
       "category": "recon",
       "tool": "spacrawl",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "render JavaScript single-page apps in headless Chrome to discover links, forms, and XHR/fetch endpoints the static crawlers never see"
     },
     {
@@ -240,7 +292,9 @@
       "phase": "exploitation",
       "category": "scan",
       "tool": "accesscontrol",
-      "applies_to": {"asset_type": "endpoint"},
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
       "why": "differential GET-only test of a parameterized endpoint: authenticated-vs-anonymous (missing auth) and object-id mutation (IDOR) to find records readable without proper authorization"
     },
     {
@@ -249,7 +303,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "hostheader",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "test whether the app reflects a spoofed Host / X-Forwarded-Host into absolute links or a Location redirect (cache poisoning, password-reset poisoning)"
     },
     {
@@ -258,7 +314,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "hostheader",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "test whether the app reflects a spoofed Host / X-Forwarded-Host into absolute links or a Location redirect (cache poisoning, password-reset poisoning)"
     },
     {
@@ -267,7 +325,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "oobcheck",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "probe common SSRF parameters and headers for blind out-of-band vulnerabilities that produce no in-band response change"
     },
     {
@@ -276,7 +336,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "oobcheck",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "probe common SSRF parameters and headers for blind out-of-band vulnerabilities that produce no in-band response change"
     },
     {
@@ -285,7 +347,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "apidocs",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "find publicly-served Swagger/OpenAPI specs that map the whole API surface"
     },
     {
@@ -294,7 +358,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "apidocs",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "find publicly-served Swagger/OpenAPI specs that map the whole API surface"
     },
     {
@@ -303,7 +369,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "dotgit",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "check for a web-exposed .git directory that leaks full source history and secrets"
     },
     {
@@ -312,7 +380,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "dotgit",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "check for a web-exposed .git directory that leaks full source history and secrets"
     },
     {
@@ -321,7 +391,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "cookieaudit",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "flag session cookies missing Secure/HttpOnly/SameSite"
     },
     {
@@ -330,7 +402,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "cookieaudit",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "flag session cookies missing Secure/HttpOnly/SameSite"
     },
     {
@@ -339,7 +413,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "graphqlcheck",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "discover GraphQL endpoints and test whether schema introspection is exposed"
     },
     {
@@ -348,7 +424,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "graphqlcheck",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "discover GraphQL endpoints and test whether schema introspection is exposed"
     },
     {
@@ -357,7 +435,9 @@
       "phase": "scanning",
       "category": "scan",
       "tool": "dirfuzz",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "brute a wordlist of common paths to discover hidden endpoints and files"
     },
     {
@@ -366,7 +446,9 @@
       "phase": "scanning",
       "category": "scan",
       "tool": "dirfuzz",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "brute a wordlist of common paths to discover hidden endpoints and files"
     },
     {
@@ -375,7 +457,9 @@
       "phase": "exploitation",
       "category": "scan",
       "tool": "ssti",
-      "applies_to": {"asset_type": "endpoint"},
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
       "why": "test a parameterized endpoint for SSTI via arithmetic-evaluation payloads"
     },
     {
@@ -384,7 +468,9 @@
       "phase": "exploitation",
       "category": "scan",
       "tool": "webinject",
-      "applies_to": {"asset_type": "endpoint"},
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
       "why": "test a parameterized endpoint for XSS, SQL injection, path traversal, and command injection"
     },
     {
@@ -393,7 +479,9 @@
       "phase": "exploitation",
       "category": "scan",
       "tool": "oobcheck",
-      "applies_to": {"asset_type": "endpoint"},
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
       "why": "catch blind vulnerabilities that leave no in-band response change by planting collaborator callbacks in the endpoint's parameters"
     },
     {
@@ -402,7 +490,9 @@
       "phase": "exploitation",
       "category": "exploit",
       "tool": "sqliexploit",
-      "applies_to": {"asset_type": "endpoint"},
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
       "why": "demonstrate SQL-injection impact by extracting DB version/user/data (authorized targets only)"
     },
     {
@@ -411,7 +501,9 @@
       "phase": "exploitation",
       "category": "exploit",
       "tool": "cmdexec",
-      "applies_to": {"asset_type": "endpoint"},
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
       "why": "demonstrate command-injection impact by executing commands and capturing output (authorized targets only)"
     },
     {
@@ -420,7 +512,9 @@
       "phase": "exploitation",
       "category": "identity",
       "tool": "defaultcreds",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "test HTTP auth for accepted default credentials (authorized targets only)"
     },
     {
@@ -429,7 +523,9 @@
       "phase": "exploitation",
       "category": "identity",
       "tool": "defaultcreds",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "test HTTP auth for accepted default credentials (authorized targets only)"
     },
     {
@@ -438,7 +534,9 @@
       "phase": "exploitation",
       "category": "scan",
       "tool": "redircheck",
-      "applies_to": {"asset_type": "endpoint"},
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
       "why": "test a parameterized endpoint for open-redirect via redirect-style parameters"
     },
     {
@@ -447,7 +545,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "corscheck",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "check for permissive CORS (reflected or wildcard origin, with credentials)"
     },
     {
@@ -456,7 +556,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "corscheck",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "check for permissive CORS (reflected or wildcard origin, with credentials)"
     },
     {
@@ -465,7 +567,9 @@
       "phase": "scanning",
       "category": "identity",
       "tool": "smbenum",
-      "applies_to": {"service": "smb"},
+      "applies_to": {
+        "service": "smb"
+      },
       "why": "enumerate SMB shares/sessions via NetExec/crackmapexec if installed (optional shell-out adapter)"
     },
     {
@@ -474,7 +578,9 @@
       "phase": "scanning",
       "category": "identity",
       "tool": "ldapenum",
-      "applies_to": {"service": "ldap"},
+      "applies_to": {
+        "service": "ldap"
+      },
       "why": "enumerate AD users/groups and password policy over LDAP via NetExec (uses provisioned domain creds if supplied; anonymous otherwise)"
     },
     {
@@ -483,7 +589,9 @@
       "phase": "scanning",
       "category": "identity",
       "tool": "ldapenum",
-      "applies_to": {"service": "ldaps"},
+      "applies_to": {
+        "service": "ldaps"
+      },
       "why": "enumerate AD users/groups and password policy over LDAPS via NetExec"
     },
     {
@@ -492,7 +600,9 @@
       "phase": "exploitation",
       "category": "identity",
       "tool": "kerberoast",
-      "applies_to": {"service": "ldap"},
+      "applies_to": {
+        "service": "ldap"
+      },
       "why": "request AS-REP/TGS tickets for pre-auth-disabled and SPN accounts; recovered hashes are crackable offline (hashcat 18200/13100)"
     },
     {
@@ -501,7 +611,9 @@
       "phase": "exploitation",
       "category": "identity",
       "tool": "login",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "log in with provisioned credentials to enable authenticated testing of the discovered web service"
     },
     {
@@ -510,7 +622,9 @@
       "phase": "exploitation",
       "category": "identity",
       "tool": "login",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "log in with provisioned credentials to enable authenticated testing of the discovered web service"
     },
     {
@@ -519,7 +633,9 @@
       "phase": "vuln-analysis",
       "category": "recon",
       "tool": "exploitdb",
-      "applies_to": {"asset_type": "endpoint"},
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
       "why": "look up known public exploits for the target (reference only; via searchsploit if installed)"
     },
     {
@@ -528,7 +644,9 @@
       "phase": "scanning",
       "category": "scan",
       "tool": "nmapscan",
-      "applies_to": {"asset_type": "host"},
+      "applies_to": {
+        "asset_type": "host"
+      },
       "why": "drive nmap -sV for deep service/version enumeration (if installed)"
     },
     {
@@ -537,7 +655,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "nucleiscan",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "drive the full nuclei engine (10k+ templates) if installed"
     },
     {
@@ -546,7 +666,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "nucleiscan",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "drive the full nuclei engine (10k+ templates) if installed"
     },
     {
@@ -555,7 +677,9 @@
       "phase": "recon",
       "category": "recon",
       "tool": "whatweb",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "fingerprint the web stack with whatweb if installed"
     },
     {
@@ -564,7 +688,9 @@
       "phase": "recon",
       "category": "recon",
       "tool": "whatweb",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "fingerprint the web stack with whatweb if installed"
     },
     {
@@ -573,7 +699,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "nikto",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "run nikto for web-server misconfigurations/known issues if installed"
     },
     {
@@ -582,7 +710,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "nikto",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "run nikto for web-server misconfigurations/known issues if installed"
     },
     {
@@ -591,7 +721,9 @@
       "phase": "scanning",
       "category": "scan",
       "tool": "ffuf",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "drive ffuf for fast wordlist content/parameter discovery if installed"
     },
     {
@@ -600,7 +732,9 @@
       "phase": "scanning",
       "category": "scan",
       "tool": "ffuf",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "drive ffuf for fast wordlist content/parameter discovery if installed"
     },
     {
@@ -609,7 +743,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "wpscan",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "scan WordPress for vulnerable core/plugins/users with wpscan if installed"
     },
     {
@@ -618,7 +754,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "wpscan",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "scan WordPress for vulnerable core/plugins/users with wpscan if installed"
     },
     {
@@ -627,7 +765,9 @@
       "phase": "exploitation",
       "category": "exploit",
       "tool": "sqlmap",
-      "applies_to": {"asset_type": "endpoint"},
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
       "why": "drive sqlmap for deep SQL-injection confirmation and data extraction (authorized; if installed)"
     },
     {
@@ -636,7 +776,9 @@
       "phase": "recon",
       "category": "recon",
       "tool": "subfinder",
-      "applies_to": {"asset_type": "domain"},
+      "applies_to": {
+        "asset_type": "domain"
+      },
       "why": "passively enumerate subdomains with subfinder if installed"
     },
     {
@@ -645,7 +787,9 @@
       "phase": "scanning",
       "category": "scan",
       "tool": "portscan",
-      "applies_to": {"asset_type": "domain"},
+      "applies_to": {
+        "asset_type": "domain"
+      },
       "why": "port-scan a discovered subdomain to find its exposed services so web/service testing can chain onto it"
     },
     {
@@ -654,7 +798,9 @@
       "phase": "recon",
       "category": "recon",
       "tool": "httpprobe",
-      "applies_to": {"asset_type": "domain"},
+      "applies_to": {
+        "asset_type": "domain"
+      },
       "why": "fingerprint HTTP(S) on a discovered subdomain to surface a web service for deeper testing"
     },
     {
@@ -663,7 +809,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "testssl",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "run testssl.sh for deep TLS/crypto issues if installed"
     },
     {
@@ -672,7 +820,9 @@
       "phase": "scanning",
       "category": "scan",
       "tool": "gobuster",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "drive gobuster for dir/dns/vhost discovery if installed"
     },
     {
@@ -681,7 +831,9 @@
       "phase": "scanning",
       "category": "scan",
       "tool": "gobuster",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "drive gobuster for dir/dns/vhost discovery if installed"
     },
     {
@@ -690,7 +842,9 @@
       "phase": "exploitation",
       "category": "identity",
       "tool": "hydra",
-      "applies_to": {"service": "ssh"},
+      "applies_to": {
+        "service": "ssh"
+      },
       "why": "drive hydra for SSH credential attacks (authorized; lockout-conscious; if installed)"
     },
     {
@@ -699,7 +853,9 @@
       "phase": "exploitation",
       "category": "identity",
       "tool": "hydra",
-      "applies_to": {"service": "ftp"},
+      "applies_to": {
+        "service": "ftp"
+      },
       "why": "drive hydra for FTP credential attacks (authorized; lockout-conscious; if installed)"
     },
     {
@@ -708,7 +864,9 @@
       "phase": "exploitation",
       "category": "exploit",
       "tool": "metasploit",
-      "applies_to": {"asset_type": "endpoint"},
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
       "why": "run an operator-directed Metasploit module for exploit delivery (authorized; if installed)"
     },
     {
@@ -717,7 +875,9 @@
       "phase": "scanning",
       "category": "scan",
       "tool": "sshcheck",
-      "applies_to": {"service": "ssh"},
+      "applies_to": {
+        "service": "ssh"
+      },
       "why": "grab the SSH banner and flag obsolete protocol / outdated OpenSSH"
     },
     {
@@ -726,7 +886,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "httpmethods",
-      "applies_to": {"service": "http"},
+      "applies_to": {
+        "service": "http"
+      },
       "why": "enumerate dangerous HTTP methods (PUT/DELETE/TRACE) and Cross-Site Tracing"
     },
     {
@@ -735,7 +897,9 @@
       "phase": "vuln-analysis",
       "category": "scan",
       "tool": "httpmethods",
-      "applies_to": {"service": "https"},
+      "applies_to": {
+        "service": "https"
+      },
       "why": "enumerate dangerous HTTP methods (PUT/DELETE/TRACE) and Cross-Site Tracing"
     },
     {
@@ -744,7 +908,9 @@
       "phase": "scanning",
       "category": "scan",
       "tool": "",
-      "applies_to": {"service": "smb"},
+      "applies_to": {
+        "service": "smb"
+      },
       "why": "enumerate SMB shares/sessions (Phase 5 internal/identity tier)"
     },
     {
@@ -753,7 +919,9 @@
       "phase": "scanning",
       "category": "scan",
       "tool": "ftpcheck",
-      "applies_to": {"service": "ftp"},
+      "applies_to": {
+        "service": "ftp"
+      },
       "why": "grab the FTP banner and test for anonymous login"
     },
     {
@@ -762,8 +930,32 @@
       "phase": "scanning",
       "category": "scan",
       "tool": "",
-      "applies_to": {"service": "mysql"},
+      "applies_to": {
+        "service": "mysql"
+      },
       "why": "enumerate the exposed database service (no built-in tool yet)"
+    },
+    {
+      "id": "ssh-session",
+      "name": "Hold an interactive session (credentialed)",
+      "phase": "post-exploitation",
+      "category": "post_exploit",
+      "tool": "shellsession",
+      "applies_to": {
+        "service": "ssh"
+      },
+      "why": "with credentials the client provisioned, open a real shell on the host and keep it: a session carries working directory and environment between commands, which one-shot command injection cannot, and it is how priv-esc enumeration and lateral movement are actually performed"
+    },
+    {
+      "id": "endpoint-session",
+      "name": "Turn proven command execution into a session",
+      "phase": "post-exploitation",
+      "category": "post_exploit",
+      "tool": "shellsession",
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
+      "why": "cmdexec proves RCE one command at a time; the inject transport reuses the same hole as a working session (emulated working directory, nothing else persists) so the finding can be followed to its consequence"
     }
   ]
 }

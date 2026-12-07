@@ -48,6 +48,7 @@ racecheck	exploit	high
 redircheck	scan	low
 registryscan	scan	low
 secretscan	scan	low
+shellsession	post-exploit	high
 smbenum	identity	medium
 sourcemap	recon	low
 spacrawl	recon	low
