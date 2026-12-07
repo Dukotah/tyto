@@ -138,10 +138,7 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 		}
 	}
 
-	if len(tokens) == 0 {
-		add(state.SeverityInfo, "No JWT found", "no JSON Web Token was observed in the response", url)
-	}
-
+	// No token in the response = nothing to check; res.Output says so below.
 	res.Findings = findings
 	res.Success = true
 	if len(tokens) == 0 {

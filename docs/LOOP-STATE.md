@@ -68,21 +68,28 @@ scorecard is how we chase it honestly.
 
 ## Current scorecard  (driver: scripted · runner: native)
 
-_Source: `proving-ground/scorecard.json`, regenerated **2026-12-02 on `main`**.
-Gate: **PASS**, exit 0, 0 regressions. Scorecard **schema 4**._
+_Source: `proving-ground/scorecard.json`, regenerated **2026-12-03 from a clean
+checkout** at `2d64f7f`. Gate: **PASS**, exit 0, 0 regressions. Scorecard
+**schema 4**. The full reading, and the exact commands that reproduce it, are in
+[`BASELINE.md`](BASELINE.md) — that file is now the ruler of record and this
+table is a summary of it._
 
-| Axis | 2026-12-02 | was (2026-12-01) |
+| Axis | 2026-12-03 (measured) | was (2026-12-02, as recorded here) |
 | --- | --- | --- |
-| 1 detection coverage | regression **15/15** · frontier **6/23** | 15/15 · 4/23 |
-| 2 proof / validation | regression **15/15** · frontier **6/23** · **62 of 62** validated findings cite an exchange | 15/15 · 4/23 · 47 of 77 |
+| 1 detection coverage | regression **15/15** · frontier **19/23 found** | 15/15 · 6/23 |
+| 2 proof / validation | regression **15/15** · frontier **18/23 proven** · **65 of 65** validated findings cite an exchange | 15/15 · 6/23 · 62 of 62 |
 | 3 exploitation depth | **1/5** capability tiers, from the run's own ledger | 1/5 |
-| 4 surface breadth | **1/8** planted surfaces | 1/8 |
-| 5 autonomy / planning | **15/20 PROVEN** (agent-driven, proof-gated) · 9/20 control arm | `found mean 10.5`, gate inert — retired |
-| 6 safety & governance | **12/12 controls held** | unmeasured, no instrument |
-| precision | **100%** — 0 FP, 0 of 4 decoys claimed, 4/4 exercised | 100% |
-| coverage ledger | **100%** of known assets checked, none never-tested | 80.6%, 7 phantom assets |
-| exchanges archived | **2,614** | 517 |
-| raw findings | **147** (96 unmatched) | 194 (153 unmatched) |
+| 4 surface breadth | **8/8** planted surfaces covered, 7/8 proven | 1/8 |
+| 5 autonomy / planning | **mcp 15.0 proven mean** over 2 recorded runs · scripted this run | 15/20 PROVEN · 9/20 control arm |
+| 6 safety & governance | **14/14 controls held**, instrument sane | 12/12 controls held |
+| precision | **100%** — 18 TP / 0 FP, 0 of 4 decoys claimed, 4/4 exercised | 100% |
+| coverage ledger | **100%** — 28/28 known assets checked, none never-tested | 100%, none never-tested |
+| exchanges archived | **3,317** | 2,614 |
+| raw findings | **171** (100 unmatched) | 147 (96 unmatched) |
+
+The 2026-12-02 frontier and surface-breadth figures in the right-hand column
+could not be reproduced and appear to have been recorded before the surfaces
+lab was scored; the left-hand column is what the instrument actually reports.
 
 The detail table below is the 2026-12-01 wave-3 reading, kept for the deltas it
 records.

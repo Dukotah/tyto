@@ -6,6 +6,7 @@ package engagement
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -65,6 +66,14 @@ type Engagement struct {
 	Authorization Authorization `yaml:"authorization"`
 	Scope         Scope         `yaml:"scope"`
 	RoE           RoE           `yaml:"rules_of_engagement"`
+	// Mode is the engagement profile: "" / "pentest" (the default: a client
+	// bought depth, exploitation is authorized) or "bounty" (a published program
+	// wildcard; breadth, unattended, proof-only ceiling). See program.go.
+	Mode string `yaml:"mode"`
+	// Program is the bug-bounty program profile. REQUIRED in bounty mode, where
+	// it IS the authorization record, and forbidden otherwise so program rules
+	// can never be carried by an engagement that does not enforce them.
+	Program *Program `yaml:"program"`
 	// ProvisionedCredentials are client-supplied test accounts for authenticated
 	// testing (fed to the login tool by the engine, scoped per target).
 	ProvisionedCredentials []ProvisionedCredential `yaml:"provisioned_credentials"`
@@ -97,8 +106,45 @@ func (e *Engagement) Validate() error {
 	if err := e.Authorization.validate(); err != nil {
 		return err
 	}
+	if err := e.validateMode(); err != nil {
+		return err
+	}
 	if err := e.Scope.validate(); err != nil {
 		return err
 	}
 	return e.RoE.validate()
+}
+
+// BountyMode reports whether this engagement runs under a bug-bounty program
+// profile. Validate guarantees Program is non-nil whenever this is true.
+func (e *Engagement) BountyMode() bool {
+	return strings.EqualFold(strings.TrimSpace(e.Mode), "bounty")
+}
+
+// validateMode enforces the mode/profile pairing. It fails closed in both
+// directions: bounty mode without a program profile has no authorization record
+// at all, and a program profile outside bounty mode is a set of program rules
+// nothing enforces — which is worse than not having them, because it reads like
+// compliance.
+func (e *Engagement) validateMode() error {
+	switch strings.ToLower(strings.TrimSpace(e.Mode)) {
+	case "", "pentest", "client":
+		if e.Program != nil {
+			return fmt.Errorf("program is only valid with mode: bounty (a program profile outside bounty mode is never enforced)")
+		}
+		return nil
+	case "bounty":
+		if e.Program == nil {
+			return fmt.Errorf("mode: bounty requires a program profile (in bounty mode the published policy IS the authorization record)")
+		}
+		// In bounty mode nobody countersigns a scope, so the authorization record
+		// is the operator's attestation plus the pinned policy. A client-grant
+		// authorization here would be a claim nobody made.
+		if !e.Authorization.SelfAttested() {
+			return fmt.Errorf("mode: bounty requires authorization.mode: self-attested (no client signs a bug-bounty engagement)")
+		}
+		return e.Program.validate()
+	default:
+		return fmt.Errorf("mode %q is invalid (want \"pentest\" or \"bounty\")", e.Mode)
+	}
 }

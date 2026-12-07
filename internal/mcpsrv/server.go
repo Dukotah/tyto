@@ -40,6 +40,7 @@ import (
 	"github.com/dukotah/tyto/internal/approval"
 	"github.com/dukotah/tyto/internal/audit"
 	"github.com/dukotah/tyto/internal/chain"
+	"github.com/dukotah/tyto/internal/core"
 	"github.com/dukotah/tyto/internal/engagement"
 	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
@@ -251,6 +252,21 @@ type Server struct {
 	// proof gate downstream (internal/report, and the range scorer) would credit
 	// the claim. SetEvidence wires it; cmd/tyto/mcp.go installs the recorder.
 	evidence evidence.Store
+
+	// core is the typed event-log append path (internal/core). Every world-model
+	// mutation this session makes goes through it, into the SAME log and the same
+	// hash chain as s.audit, so an engagement driven over MCP can be rebuilt from
+	// its log with `tyto replay` instead of dying with the process.
+	core *core.Core
+}
+
+// engagementID is a nil-safe read of the engagement's ID, so constructing a
+// server without one (some tests do) cannot panic.
+func engagementID(eng *engagement.Engagement) string {
+	if eng == nil {
+		return ""
+	}
+	return eng.ID
 }
 
 // SetEvidence attaches the HTTP archive this session records into. Pass the same
@@ -258,7 +274,19 @@ type Server struct {
 // transport captures are the ones the report can cite. Nil disables the evidence
 // plane, which is honest but weaker: the report then says 0 exchanges and every
 // finding is flagged unproven rather than silently counted as proven.
-func (s *Server) SetEvidence(st evidence.Store) { s.evidence = st }
+// It also installs the evidence contract on the shared state: with an archive
+// attached, a finding claiming direct observation must have proof bound to it or
+// it enters as advisory (see internal/state/proofcontract.go). Without an
+// archive there is nothing to ask, so the contract stays inert and the session
+// behaves as before.
+func (s *Server) SetEvidence(st evidence.Store) {
+	s.evidence = st
+	if st == nil {
+		s.state.SetProofOracle(nil)
+		return
+	}
+	s.state.SetProofOracle(func(f state.Finding) bool { return evidence.HasProof(st, f.ID) })
+}
 
 // mirrorReport writes the rendered JSON report to reportPath, atomically, and
 // returns "" on success or a note to append to the driver's reply on failure.
@@ -289,11 +317,16 @@ func New(eng *engagement.Engagement, reg *tool.Registry, g *guard.Guard, alog *a
 // resolve from TYTO_MCP_RESULT_BYTES, else DefaultResultByteCeiling).
 func NewWithCeiling(eng *engagement.Engagement, reg *tool.Registry, g *guard.Guard, alog *audit.Log, ceiling int) *Server {
 	return &Server{
-		eng:          eng,
-		reg:          reg,
-		guard:        g,
-		state:        state.New(),
-		audit:        alog,
+		eng:   eng,
+		reg:   reg,
+		guard: g,
+		state: state.New(),
+		audit: alog,
+		// The MCP session's audit log doubles as its typed event log
+		// (internal/core), so an agent-driven engagement is replayable from its
+		// log alone. core.New(nil) is nil and a nil *core.Core writes straight to
+		// state, so a test server built without a log behaves as it always did.
+		core:         core.New(alog, core.Options{Actor: "mcp", Engagement: engagementID(eng)}),
 		sessions:     make(map[string]string),
 		results:      newResultStore(resultStoreCap),
 		ceilingBytes: resolveCeiling(ceiling),

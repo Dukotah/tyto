@@ -222,25 +222,52 @@ func (s *Server) execAction(ctx context.Context, toolName, target string, params
 	if s.evidence != nil && cap != nil {
 		exchangeIDs = cap.IDs()
 	}
+	// Same rule as the engine's commit phase: a tool with no HTTP traffic to
+	// bind gets its command transcript recorded as proof, so a non-HTTP finding
+	// is evidence-backed rather than an assertion the evidence contract has to
+	// downgrade.
+	if s.evidence != nil && len(exchangeIDs) == 0 && len(res.Findings) > 0 {
+		ids := make([]string, 0, len(res.Findings))
+		for _, f := range res.Findings {
+			ids = append(ids, f.ID)
+		}
+		evidence.BindTranscriptProof(s.evidence, toolName, a.Target, id, res.Output, ids)
+	}
 	var newFindings, newAssets, newCreds int
 	for _, f := range res.Findings {
 		if len(exchangeIDs) > 0 {
 			s.evidence.Associate(f.ID, exchangeIDs...)
 		}
-		if s.state.AddFinding(f) {
+		// Through core: the event log is this engagement's source of truth, and
+		// the in-memory state is its projection. A write that the log refuses is
+		// a write the world model must not accept either, so it is reported to
+		// the driver rather than swallowed.
+		isNew, err := s.core.ObserveFinding(s.state, f)
+		if err != nil {
+			return fmt.Sprintf("audit write failed, refusing to record the result: %v", err), true
+		}
+		if isNew {
 			newFindings++
 		}
 	}
 	for i := range res.Assets {
-		asset := res.Assets[i]
-		if s.state.AddAsset(&asset) {
+		isNew, err := s.core.ObserveAsset(s.state, res.Assets[i])
+		if err != nil {
+			return fmt.Sprintf("audit write failed, refusing to record the result: %v", err), true
+		}
+		if isNew {
 			newAssets++
 		}
 	}
 	for _, c := range res.Credentials {
-		if s.state.AddCredential(c) {
+		// core appends the recovery REDACTED and keeps the plaintext only in the
+		// in-process state the report reads. See core.CredentialEvent.
+		isNew, err := s.core.ObserveCredential(s.state, c)
+		if err != nil {
+			return fmt.Sprintf("audit write failed, refusing to record the result: %v", err), true
+		}
+		if isNew {
 			newCreds++
-			_ = s.audit.Record("credential", c.Redacted())
 		}
 	}
 	if res.Session != nil && res.Session.Cookie != "" {

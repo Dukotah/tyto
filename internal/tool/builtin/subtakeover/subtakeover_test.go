@@ -3,6 +3,7 @@ package subtakeover
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/dukotah/tyto/internal/action"
@@ -149,8 +150,13 @@ func TestNoTakeover_BodyMatchWithoutProviderCNAME(t *testing.T) {
 	if hasHigh(res.Findings) {
 		t.Fatalf("FALSE POSITIVE: body-only fingerprint flagged HIGH without a provider CNAME: %+v", res.Findings)
 	}
-	if _, ok := findingByTitle(res.Findings, "No subdomain-takeover detected"); !ok {
-		t.Fatalf("want the negative info finding; got %+v", res.Findings)
+	// "Not vulnerable" is the expected state and is reported as a status, with
+	// the reason, rather than as a finding in the client's table.
+	if len(res.Findings) != 0 {
+		t.Fatalf("a negative result is not a finding; got %+v", res.Findings)
+	}
+	if !strings.Contains(res.Output, "no takeover") {
+		t.Fatalf("the status must state the negative result: %q", res.Output)
 	}
 }
 

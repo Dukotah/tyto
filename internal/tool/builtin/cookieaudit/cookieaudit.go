@@ -66,14 +66,8 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 
 	cookies := resp.Cookies()
 	if len(cookies) == 0 {
-		res.Findings = append(res.Findings, state.Finding{
-			ID: "COOKIE-" + a.ID, Title: "No cookies set", Severity: state.SeverityInfo,
-			Target: url, Description: "the response set no cookies to audit", Tool: t.Name(), Validated: true, FoundAt: time.Now().UTC(),
-		})
-		res.Success = true
-		res.Output = url + ": no cookies"
-		res.FinishedAt = time.Now().UTC()
-		return res, nil
+		// Nothing to audit: a status, not a finding.
+		return res.NothingToTest("%s: the response set no cookies, nothing to audit", url), nil
 	}
 
 	n := 0

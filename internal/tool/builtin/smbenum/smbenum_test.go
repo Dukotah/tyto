@@ -32,15 +32,13 @@ func TestExecute_GracefulDegrade(t *testing.T) {
 	if !res.Success {
 		t.Fatalf("expected Success=true on graceful degrade, got false")
 	}
-	if len(res.Findings) != 1 {
-		t.Fatalf("expected exactly 1 finding, got %d", len(res.Findings))
+	// A missing local binary is a fact about this machine, not the target, so
+	// the degrade path reports a status and emits no finding.
+	if len(res.Findings) != 0 {
+		t.Fatalf("expected no findings on the degrade path, got %d", len(res.Findings))
 	}
-	f := res.Findings[0]
-	if f.Severity != state.SeverityInfo {
-		t.Errorf("expected SeverityInfo, got %v", f.Severity)
-	}
-	if !strings.Contains(f.Title, "No SMB enumeration tool installed") {
-		t.Errorf("unexpected finding title: %q", f.Title)
+	if !strings.Contains(res.Output, "no SMB enumeration tool installed") {
+		t.Errorf("unexpected degrade status: %q", res.Output)
 	}
 }
 

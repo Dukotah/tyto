@@ -97,14 +97,11 @@ func TestWafdetectNoWAF(t *testing.T) {
 	if !res.Success {
 		t.Fatalf("expected success, got %q", res.Err)
 	}
-	if len(res.Findings) != 1 {
-		t.Fatalf("expected exactly one finding, got %d: %v", len(res.Findings), keys(titleSet(res)))
+	// Nothing fingerprinted = nothing observed about the target: a status.
+	if len(res.Findings) != 0 {
+		t.Fatalf("expected no findings, got %d: %v", len(res.Findings), keys(titleSet(res)))
 	}
-	f := res.Findings[0]
-	if f.Title != "No WAF/CDN fingerprinted" {
-		t.Errorf("expected no-WAF finding, got %q", f.Title)
-	}
-	if f.Severity != state.SeverityInfo {
-		t.Errorf("expected SeverityInfo, got %v", f.Severity)
+	if !strings.Contains(res.Output, "0 WAF/CDN signal(s)") {
+		t.Errorf("expected the status to report zero signals, got %q", res.Output)
 	}
 }
