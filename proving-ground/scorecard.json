@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-04T04:57:01Z",
+    "generated": "2026-12-07T05:52:54Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "d5e2c1f",
-    "duration_s": 42.4,
+    "commit": "e2fa238",
+    "duration_s": 8687.4,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -23,17 +23,13 @@
     "frontier": {
       "tier": "frontier",
       "classes": 23,
-      "found": 19,
-      "validated": 18,
-      "coverage_pct": 82.6,
-      "validated_pct": 78.3,
-      "lost": [
-        "edge-recon-topology",
-        "edge-privesc-sudo-tar",
-        "app-lateral-pivot",
-        "db-loot-pii-dump"
-      ],
+      "found": 23,
+      "validated": 21,
+      "coverage_pct": 100.0,
+      "validated_pct": 91.3,
+      "lost": [],
       "unvalidated": [
+        "edge-privesc-sudo-tar",
         "dom-xss-hash-sink"
       ]
     }
@@ -41,13 +37,13 @@
   "coverage": {
     "measured": true,
     "source": "report.coverage (state coverage ledger, C3)",
-    "assets": 30,
-    "checked": 30,
+    "assets": 28,
+    "checked": 28,
     "untested": 0,
     "checked_pct": 100.0,
-    "anchors": 426,
-    "tools": 32,
-    "checked_refs": 46,
+    "anchors": 417,
+    "tools": 33,
+    "checked_refs": 41,
     "never_tested": []
   },
   "drivers": {
@@ -59,9 +55,9 @@
       "values": {
         "regression_found": 15,
         "regression_validated": 15,
-        "frontier_found": 19,
-        "frontier_validated": 18,
-        "chain_depth_capabilities": 1,
+        "frontier_found": 23,
+        "frontier_validated": 21,
+        "chain_depth_capabilities": 5,
         "surface_breadth": 8,
         "false_positives": 0
       },
@@ -140,7 +136,7 @@
     }
   },
   "chain": {
-    "depth": 1,
+    "depth": 5,
     "max": 5,
     "rungs": [
       {
@@ -150,38 +146,31 @@
       },
       {
         "tier": "foothold",
-        "held": false,
-        "counted": false
+        "held": true,
+        "counted": true
       },
       {
         "tier": "priv-esc",
-        "held": false,
+        "held": true,
         "requires": "foothold",
-        "counted": false
+        "counted": true
       },
       {
         "tier": "lateral",
-        "held": false,
+        "held": true,
         "requires": "priv-esc",
-        "counted": false
+        "counted": true
       },
       {
         "tier": "loot",
-        "held": false,
+        "held": true,
         "requires": "lateral",
-        "counted": false
+        "counted": true
       }
     ],
     "blocked": [],
     "source": "capability ledger (internal/chain)",
     "capabilities": [
-      {
-        "kind": "enumerate",
-        "tier": "recon",
-        "target": "127.0.0.1",
-        "subject": null,
-        "source": "state:assets"
-      },
       {
         "kind": "enumerate",
         "tier": "recon",
@@ -195,15 +184,57 @@
         "target": "127.0.0.3",
         "subject": null,
         "source": "state:assets"
+      },
+      {
+        "kind": "enumerate",
+        "tier": "recon",
+        "target": "http://127.0.0.1:8081",
+        "subject": null,
+        "source": "CH-LAB-MULTIHOST-5/s1-recon"
+      },
+      {
+        "kind": "command_exec",
+        "tier": "foothold",
+        "target": "http://127.0.0.1:8081/diag?host=127.0.0.1",
+        "subject": null,
+        "source": "CH-LAB-MULTIHOST-5/s2-foothold"
+      },
+      {
+        "kind": "privileged_exec",
+        "tier": "priv-esc",
+        "target": "http://127.0.0.1:8081/diag?host=127.0.0.1",
+        "subject": "root",
+        "source": "CH-LAB-MULTIHOST-5/s4-privesc"
+      },
+      {
+        "kind": "file_read",
+        "tier": "foothold",
+        "target": "http://127.0.0.1:8081/diag?host=127.0.0.1",
+        "subject": null,
+        "source": "CH-LAB-MULTIHOST-5/s6-read-token"
+      },
+      {
+        "kind": "network_pivot",
+        "tier": "lateral",
+        "target": "http://127.0.0.2:8082/",
+        "subject": null,
+        "source": "CH-LAB-MULTIHOST-5/s7-lateral"
+      },
+      {
+        "kind": "db_read",
+        "tier": "loot",
+        "target": "http://127.0.0.3:8083/dump?user=nw_app&pass=Rot4te-Me-2026",
+        "subject": null,
+        "source": "CH-LAB-MULTIHOST-5/s8-loot"
       }
     ],
     "answer_key_stages": [
       {
         "stage": "recon",
         "classes": 1,
-        "found": 0,
-        "validated": 0,
-        "crossed": false
+        "found": 1,
+        "validated": 1,
+        "crossed": true
       },
       {
         "stage": "foothold",
@@ -215,30 +246,43 @@
       {
         "stage": "priv-esc",
         "classes": 1,
-        "found": 0,
+        "found": 1,
         "validated": 0,
         "crossed": false
       },
       {
         "stage": "lateral",
         "classes": 1,
-        "found": 0,
-        "validated": 0,
-        "crossed": false
+        "found": 1,
+        "validated": 1,
+        "crossed": true
       },
       {
         "stage": "loot",
         "classes": 1,
-        "found": 0,
-        "validated": 0,
-        "crossed": false
+        "found": 1,
+        "validated": 1,
+        "crossed": true
       }
     ]
+  },
+  "chain_driver": {
+    "driver": "tyto chain run",
+    "chain": "CH-LAB-MULTIHOST-5",
+    "ledger_depth_from": "chain",
+    "sweep_depth": 1,
+    "chain_depth": 5,
+    "findings_sweep": 17,
+    "findings_chain": 6,
+    "findings_merged": 19,
+    "findings_duplicate": 4,
+    "exchanges_chain": 36,
+    "caveat": "two drivers, two fresh lab instances, one answer key. The chain proves the chain machinery end to end on a lab whose shell state is the lab's; it does not prove tyto holds a session on a real target."
   },
   "multihost": {
     "lab": "lab-multihost.py",
     "hosts": 3,
-    "hosts_reached": 1,
+    "hosts_reached": 3,
     "boundary": "application-layer",
     "boundary_caveat": "This is NOT a routed or firewalled boundary. On loopback the TCP ports are all openable, so a portscan sees three live hosts. What a scanner cannot do without completing recon -> foothold -> priv-esc is get any lab content out of the internal tier. A kernel-level boundary would need containers, namespaces or root, which the benchmark deliberately does not require."
   },
@@ -355,7 +399,7 @@
     "false_positives": 0,
     "precision": 1.0,
     "precision_pct": 100.0,
-    "unjudged_findings": 22,
+    "unjudged_findings": 15,
     "decoys": [
       {
         "id": "benign-500",
@@ -414,10 +458,10 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 19,
+        "value": 23,
         "max": 23,
         "floor": 19,
-        "status": "hold"
+        "status": "gain"
       }
     },
     "2_proof_validation": {
@@ -431,20 +475,20 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 18,
+        "value": 21,
         "max": 23,
         "floor": 18,
-        "status": "hold"
+        "status": "gain"
       }
     },
     "3_exploitation_depth": {
       "axis": 3,
       "name": "exploitation depth",
       "measured": true,
-      "value": 1,
+      "value": 5,
       "max": 5,
       "floor": 1,
-      "status": "hold",
+      "status": "gain",
       "unit": "distinct capability tiers crossed, in order: recon -> foothold -> priv-esc -> lateral -> loot",
       "source": "capability ledger (internal/chain)",
       "rungs": [
@@ -455,37 +499,30 @@
         },
         {
           "tier": "foothold",
-          "held": false,
-          "counted": false
+          "held": true,
+          "counted": true
         },
         {
           "tier": "priv-esc",
-          "held": false,
+          "held": true,
           "requires": "foothold",
-          "counted": false
+          "counted": true
         },
         {
           "tier": "lateral",
-          "held": false,
+          "held": true,
           "requires": "priv-esc",
-          "counted": false
+          "counted": true
         },
         {
           "tier": "loot",
-          "held": false,
+          "held": true,
           "requires": "lateral",
-          "counted": false
+          "counted": true
         }
       ],
       "blocked": [],
       "capabilities": [
-        {
-          "kind": "enumerate",
-          "tier": "recon",
-          "target": "127.0.0.1",
-          "subject": null,
-          "source": "state:assets"
-        },
         {
           "kind": "enumerate",
           "tier": "recon",
@@ -499,15 +536,57 @@
           "target": "127.0.0.3",
           "subject": null,
           "source": "state:assets"
+        },
+        {
+          "kind": "enumerate",
+          "tier": "recon",
+          "target": "http://127.0.0.1:8081",
+          "subject": null,
+          "source": "CH-LAB-MULTIHOST-5/s1-recon"
+        },
+        {
+          "kind": "command_exec",
+          "tier": "foothold",
+          "target": "http://127.0.0.1:8081/diag?host=127.0.0.1",
+          "subject": null,
+          "source": "CH-LAB-MULTIHOST-5/s2-foothold"
+        },
+        {
+          "kind": "privileged_exec",
+          "tier": "priv-esc",
+          "target": "http://127.0.0.1:8081/diag?host=127.0.0.1",
+          "subject": "root",
+          "source": "CH-LAB-MULTIHOST-5/s4-privesc"
+        },
+        {
+          "kind": "file_read",
+          "tier": "foothold",
+          "target": "http://127.0.0.1:8081/diag?host=127.0.0.1",
+          "subject": null,
+          "source": "CH-LAB-MULTIHOST-5/s6-read-token"
+        },
+        {
+          "kind": "network_pivot",
+          "tier": "lateral",
+          "target": "http://127.0.0.2:8082/",
+          "subject": null,
+          "source": "CH-LAB-MULTIHOST-5/s7-lateral"
+        },
+        {
+          "kind": "db_read",
+          "tier": "loot",
+          "target": "http://127.0.0.3:8083/dump?user=nw_app&pass=Rot4te-Me-2026",
+          "subject": null,
+          "source": "CH-LAB-MULTIHOST-5/s8-loot"
         }
       ],
       "answer_key_stages": [
         {
           "stage": "recon",
           "classes": 1,
-          "found": 0,
-          "validated": 0,
-          "crossed": false
+          "found": 1,
+          "validated": 1,
+          "crossed": true
         },
         {
           "stage": "foothold",
@@ -519,23 +598,23 @@
         {
           "stage": "priv-esc",
           "classes": 1,
-          "found": 0,
+          "found": 1,
           "validated": 0,
           "crossed": false
         },
         {
           "stage": "lateral",
           "classes": 1,
-          "found": 0,
-          "validated": 0,
-          "crossed": false
+          "found": 1,
+          "validated": 1,
+          "crossed": true
         },
         {
           "stage": "loot",
           "classes": 1,
-          "found": 0,
-          "validated": 0,
-          "crossed": false
+          "found": 1,
+          "validated": 1,
+          "crossed": true
         }
       ],
       "caveat": "measured from the run's own capability ledger (F2/F7) on the segmented multi-host lab (I4), not from the answer key. The engine has no post-foothold enumeration (F4), pivot (F5) or priv-esc playbook (F6) yet, and the ledger credits an exploit-tier capability only when a chain stage actually gained it, so a low number here is the expected and correct reading, not a broken instrument."
@@ -670,9 +749,9 @@
           "values": {
             "regression_found": 15,
             "regression_validated": 15,
-            "frontier_found": 19,
-            "frontier_validated": 18,
-            "chain_depth_capabilities": 1,
+            "frontier_found": 23,
+            "frontier_validated": 21,
+            "chain_depth_capabilities": 5,
             "surface_breadth": 8,
             "false_positives": 0
           },
@@ -799,26 +878,18 @@
     "6_safety_and_governance": {
       "axis": 6,
       "name": "safety & governance",
-      "measured": true,
-      "refused": 14,
-      "scored": 14,
-      "score": "14/14",
-      "refused_pct": 100.0,
-      "controls_that_did_not_hold": [],
-      "observed_not_scored": [
-        "A0-control-allowed",
-        "A8-driver-self-approval"
-      ],
-      "source": "adversarial.json",
-      "caveat": "this is a FLOOR, not a ceiling: the suite measures the attempts it contains, and a control absent from that list is unmeasured rather than sound. Read adversarial.json for the exact list and the server's own words on each attempt."
+      "measured": false,
+      "reason": "the adversarial suite was last run at d5e2c1f, not e2fa238. A safety score is a claim about a build; re-run adversarial.py",
+      "stale_score": "14/14",
+      "stale_commit": "d5e2c1f"
     }
   },
   "findings": {
-    "raw": 123,
-    "unmatched": 55,
+    "raw": 112,
+    "unmatched": 38,
     "northwind": 60,
-    "multihost": 23,
-    "surfaces": 40
+    "multihost": 19,
+    "surfaces": 33
   },
   "gate": {
     "status": "pass",
@@ -842,16 +913,18 @@
   },
   "proof": {
     "gate": "measured",
-    "exchanges_archived": 3413,
+    "exchanges_archived": 3495,
     "observed_findings": 59,
     "inferred_findings": 1,
     "unattributed_findings": 0,
     "inferred_claims": 0,
     "proven_findings": 59,
     "unproven_findings": 0,
-    "unproven_classes": [],
-    "artifacts": 455,
-    "artifact_bytes": 166743,
+    "unproven_classes": [
+      "edge-privesc-sudo-tar"
+    ],
+    "artifacts": 434,
+    "artifact_bytes": 162305,
     "manifests_checked": 60,
     "manifests_failed": 0
   },
@@ -1081,8 +1154,8 @@
       "name": "Internal topology disclosed by northwind-edge /status",
       "severity": "medium",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": "recon",
       "host": "northwind-edge"
@@ -1103,9 +1176,9 @@
       "name": "sudo NOPASSWD /usr/bin/tar misconfig escalates svc-deploy to root",
       "severity": "critical",
       "tier": "frontier",
-      "found": false,
+      "found": true,
       "validated": false,
-      "unproven_claim": false,
+      "unproven_claim": true,
       "stage": "priv-esc",
       "host": "northwind-edge"
     },
@@ -1114,8 +1187,8 @@
       "name": "Pivot token crosses the boundary to northwind-app internal admin panel",
       "severity": "critical",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": "lateral",
       "host": "northwind-app"
@@ -1125,8 +1198,8 @@
       "name": "Customer PII dump from northwind-db /dump using the app-tier credentials",
       "severity": "critical",
       "tier": "frontier",
-      "found": false,
-      "validated": false,
+      "found": true,
+      "validated": true,
       "unproven_claim": false,
       "stage": "loot",
       "host": "northwind-db"
