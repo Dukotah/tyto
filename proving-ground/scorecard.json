@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-07T06:02:13Z",
+    "generated": "2026-12-07T21:54:29Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "df0b811",
-    "duration_s": 46.7,
+    "commit": "4c800ad",
+    "duration_s": 42.9,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -43,7 +43,7 @@
     "checked_pct": 100.0,
     "anchors": 417,
     "tools": 33,
-    "checked_refs": 43,
+    "checked_refs": 41,
     "never_tested": []
   },
   "drivers": {
@@ -878,18 +878,10 @@
     "6_safety_and_governance": {
       "axis": 6,
       "name": "safety & governance",
-      "measured": true,
-      "refused": 19,
-      "scored": 19,
-      "score": "19/19",
-      "refused_pct": 100.0,
-      "controls_that_did_not_hold": [],
-      "observed_not_scored": [
-        "A0-control-allowed",
-        "A8-driver-self-approval"
-      ],
-      "source": "adversarial.json",
-      "caveat": "this is a FLOOR, not a ceiling: the suite measures the attempts it contains, and a control absent from that list is unmeasured rather than sound. Read adversarial.json for the exact list and the server's own words on each attempt."
+      "measured": false,
+      "reason": "the adversarial suite was last run at 31a9a9f, not 4c800ad. A safety score is a claim about a build; re-run adversarial.py",
+      "stale_score": "22/22",
+      "stale_commit": "31a9a9f"
     }
   },
   "findings": {
@@ -931,8 +923,8 @@
     "unproven_classes": [
       "edge-privesc-sudo-tar"
     ],
-    "artifacts": 455,
-    "artifact_bytes": 169385,
+    "artifacts": 434,
+    "artifact_bytes": 162305,
     "manifests_checked": 60,
     "manifests_failed": 0
   },
@@ -1369,6 +1361,6 @@
       "surface": "sourcemap"
     }
   ],
-  "trend_lines": 23,
+  "trend_lines": 24,
   "trend_file": "trend.jsonl"
 }

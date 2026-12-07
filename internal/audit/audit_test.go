@@ -139,11 +139,26 @@ func TestRedactSecret(t *testing.T) {
 			t.Fatalf("RedactSecret leaked the plaintext in field %q", k)
 		}
 	}
-	if r["last4"] != "ter2" {
-		t.Errorf("last4 = %v, want ter2", r["last4"])
+	// A SHORT secret gets no last4: "hunter2" reduced to "ter2" is most of the
+	// password with a redaction label on it. The hash still correlates two
+	// records about the same credential, which is all last4 was for.
+	if _, present := r["last4"]; present {
+		t.Errorf("last4 = %v for a 7-character secret; it must be withheld", r["last4"])
 	}
 	if s, _ := r["sha256"].(string); len(s) != 64 {
 		t.Errorf("sha256 hex length = %d, want 64", len(s))
+	}
+
+	// A long secret keeps the last 4, where they are a negligible fraction and
+	// genuinely useful for correlation.
+	long := RedactSecret("correct-horse-battery-staple")
+	if long["last4"] != "aple" {
+		t.Errorf("last4 = %v, want aple for a long secret", long["last4"])
+	}
+	for k, v := range long {
+		if v == "correct-horse-battery-staple" {
+			t.Fatalf("RedactSecret leaked the plaintext in field %q", k)
+		}
 	}
 }
 

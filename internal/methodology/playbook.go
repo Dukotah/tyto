@@ -216,6 +216,8 @@ func phaseIntent(name string) string {
 		return "Test the enumerated surface for weakness, and refute as deliberately as you confirm. A recorded refutation is a result; silence is not."
 	case "exploitation":
 		return "Prove impact with the minimum action that establishes it. Highest risk tier, strictest gating: a verified authorization grant for the target, and a human in the loop for anything mutating."
+	case "post-exploitation":
+		return "Work from the access you proved: hold a session, enumerate what that identity can reach, and follow it to the next host only as far as the engagement authorized. Every technique here presupposes a foothold, and each one is gated twice — the engagement has to allow post-exploitation at all, and the operator approves anything that is not provably read-only."
 	}
 	return "Techniques in the catalog that do not declare a phase."
 }

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dukotah/tyto/internal/audit"
 )
 
 // maxBodyBytes caps how much of each request/response body is captured, matching
@@ -49,10 +51,14 @@ var sensitiveHeaders = map[string]bool{
 // A header whose NAME contains any of these carries a secret until proven
 // otherwise. The name itself is always kept — "the target required
 // X-Pivot-Token" is an observation worth recording; its value is not.
-var credentialNameParts = []string{
-	"auth", "token", "secret", "key", "password", "passwd", "credential",
-	"session", "cookie", "signature", "bearer", "jwt", "hmac",
-}
+// The list itself now lives in internal/audit, which is where "what must never
+// reach the log" belongs, and both the HTTP archive and the audit record's
+// parameter redaction read it. They used to hold separate lists, which is
+// exactly how one of them came to disagree with the other about what a secret
+// was. "session" stays in the header rule below rather than in the shared list:
+// a header named Session carries one, while a PARAMETER named session is a
+// session's NAME and redacting it would cost the audit log real meaning.
+var credentialNameParts = append([]string{"session"}, audit.SecretNameParts...)
 
 // isSensitiveHeader reports whether a header's value must be redacted at
 // capture. It fails toward redaction: a header nobody listed and whose name

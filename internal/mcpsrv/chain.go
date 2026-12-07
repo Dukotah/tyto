@@ -25,6 +25,7 @@ import (
 	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/chain"
 	"github.com/dukotah/tyto/internal/evidence"
+	"github.com/dukotah/tyto/internal/tool"
 )
 
 // RunChain executes a chain through this session's guard, approval queue, audit
@@ -105,6 +106,19 @@ func (s *Server) RunChain(ctx context.Context, c *chain.Chain, approve chain.App
 			}
 			return res, nil
 		},
+	}
+	// The tool's own approval gate, surfaced to the executor so a gated stage is
+	// ASKED rather than failing as an opaque dispatch error. The registry is
+	// here and not there, so this is where the question can be answered.
+	if s.reg != nil {
+		ex.ToolGated = func(a chain.StageAction) bool {
+			t, ok := s.reg.Get(strings.TrimSpace(a.Tool))
+			if !ok {
+				return false
+			}
+			g, ok := t.(tool.ApprovalGater)
+			return ok && g.NeedsApproval(a.Params)
+		}
 	}
 	if approve != nil {
 		ex.Approve = func(ctx context.Context, st *chain.Stage, p chain.Preview) (bool, error) {

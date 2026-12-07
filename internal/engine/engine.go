@@ -761,8 +761,12 @@ func (e *Engine) admit(ctx context.Context, a action.Action, stats *cycleStats) 
 		fmt.Fprintf(e.out, "  OK    %-12s %-22s — operator approved\n", a.Tool, a.Target)
 	}
 
+	// Params are redacted by NAME before they are recorded: an action carrying
+	// a password, a private key or a recovered token must be auditable without
+	// the log becoming the place the credential leaks (see audit/secrets.go).
 	if err := e.rec("action", map[string]any{
-		"action": a.ID, "tool": a.Tool, "target": a.Target, "params": a.Params,
+		"action": a.ID, "tool": a.Tool, "target": a.Target,
+		"params": audit.RedactParams(a.Params),
 	}); err != nil {
 		return nil, err
 	}

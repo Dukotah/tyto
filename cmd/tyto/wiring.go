@@ -52,6 +52,7 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/registryscan"
 	"github.com/dukotah/tyto/internal/tool/builtin/secretscan"
 	"github.com/dukotah/tyto/internal/tool/builtin/shell"
+	"github.com/dukotah/tyto/internal/tool/builtin/shellsession"
 	"github.com/dukotah/tyto/internal/tool/builtin/smbenum"
 	"github.com/dukotah/tyto/internal/tool/builtin/sourcemap"
 	"github.com/dukotah/tyto/internal/tool/builtin/spacrawl"
@@ -238,6 +239,16 @@ func defaultRegistry() *tool.Registry {
 	// classified RiskHigh by defaultClassifier. This is the supervised way to give
 	// the agent free-form arsenal access without the host-RCE risk of `shell`.
 	r.MustRegister(kali.New())
+	// Persistent shell SESSIONS on a target (internal/remoteshell). Registered
+	// unlike `shell` below, because it is the opposite confused-deputy shape:
+	// `shell` runs commands on tyto's OWN host while the guard validated a
+	// target, whereas shellsession can only ever act on the host the guard
+	// approved — the adapter refuses a command whose action target is not the
+	// session's bound host. Category post_exploit and a flat RiskHigh, so an
+	// engagement that has not authorized post-exploitation cannot reach it at
+	// all, and opening a session or running any non-read-only command is forced
+	// through operator approval (ApprovalGater).
+	r.MustRegister(shellsession.New())
 	// NOTE: the `shell` tool is deliberately NOT registered here. It runs an
 	// arbitrary command (`bash -lc <cmd>`) on tyto's OWN host, not against the
 	// engagement target — so exposing it to the autonomous planner is a

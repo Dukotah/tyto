@@ -8,6 +8,7 @@ import (
 
 	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/approval"
+	"github.com/dukotah/tyto/internal/audit"
 	"github.com/dukotah/tyto/internal/evidence"
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/tool"
@@ -201,7 +202,11 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 	}
 
 	// 3. Execute. Replay any established session cookie for this host.
-	arec := map[string]any{"action": id, "tool": toolName, "target": target, "params": params, "source": "mcp"}
+	// Params are redacted by NAME: the MCP door is the one a frontier model
+	// drives, so it is the likeliest place for a recovered credential to be
+	// passed straight into the next action (see audit/secrets.go).
+	arec := map[string]any{"action": id, "tool": toolName, "target": target,
+		"params": audit.RedactParams(params), "source": "mcp"}
 	if approvalID != "" {
 		// request -> decision -> execution, linked by one id across all three
 		// audit records (D1).

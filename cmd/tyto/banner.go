@@ -1,6 +1,10 @@
 package main
 
-import "github.com/dukotah/tyto/pkg/version"
+import (
+	"fmt"
+
+	"github.com/dukotah/tyto/pkg/version"
+)
 
 // bannerArt is the wordmark printed by the root command's help.
 //
@@ -22,7 +26,13 @@ const bannerArt = `
 `
 
 // banner returns the art plus a one-line identity strip.
+//
+// The tool count is DERIVED from the registry, not typed. It said "55 tools"
+// while 68 were armed, which is the hand-maintained-number failure this repo
+// already catches for the arsenal golden file and the adapter inventory — it
+// just had one more place to live.
 func banner() string {
 	return bannerArt + "\n   v" + version.Version +
-		"  ·  55 tools  ·  a model in the seat, the log on the record\n"
+		fmt.Sprintf("  ·  %d tools  ·  a model in the seat, the log on the record\n",
+			len(defaultRegistry().All()))
 }

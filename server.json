@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-07-09/server.schema.json",
   "name": "io.github.dukotah/tyto",
-  "description": "AI-orchestrated penetration testing over MCP: a frontier model drives a 55-tool arsenal while a deterministic Scope Guard gates every action and a tamper-evident audit log records it. Authorized testing only.",
+  "description": "AI-orchestrated penetration testing over MCP: a frontier model drives a 68-tool arsenal while a deterministic Scope Guard gates every action and a tamper-evident audit log records it. Authorized testing only.",
   "version": "0.2.0",
   "repository": {
     "url": "https://github.com/Dukotah/tyto",

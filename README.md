@@ -236,7 +236,7 @@ Deep dive: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## What's in the box
 
-**65 tool adapters** — real implemented checks plus wrappers for the standard
+**68 tool adapters** — real implemented checks plus wrappers for the standard
 tools. Grouped by the **category and risk ceiling the guard actually gates on**. This
 table is the tool registry's own metadata, not a marketing list: an engagement
 that allows `recon` and `scan` up to `low` can run the top rows and nothing
@@ -251,17 +251,25 @@ else, and no prompt changes that.
 | `identity` | `medium` | `kerberoast` `ldapenum` `login` `smbenum` |
 | `identity` | `high` | `defaultcreds` `hydra` |
 | `exploit` | `high` | `cmdexec` `metasploit` `sqliexploit` `sqlmap` |
+| `post_exploit` | `high` | `shellsession` |
 
 `kali` is the escape hatch: any command in a contained Kali backend, for
 anything the adapters don't cover. It sits at `recon`/`low` because read-only
 commands are all it runs unguarded — every state-changing command it is handed
 is forced to an explicit human approval first.
 
+`shellsession` holds a PERSISTENT SHELL on a target — one shell, many commands,
+one shell state, so `cd` and `export` mean something. It is the only
+`post_exploit` adapter, and its risk is flat `high`: a read-only command does not
+lower it, because the risk is holding the shell rather than what you type into
+it. An engagement that has not allowed `post_exploit` cannot reach it at all,
+and the shipped templates do not. See [`docs/SESSIONS.md`](docs/SESSIONS.md).
+
 `tyto tools` prints this live from the registry.
 
-**Commands.** `run` · `mcp` · `serve` (web console) · `hunt` · `blue` ·
-`proxy` · `engagement` · `authorize` · `audit` · `approvals` · `doctor` ·
-`tools` · `methodology` · `feeds` · `index` · `watch` · `version`.
+**Commands.** `run` · `chain` · `shell` · `lab` · `mcp` · `serve` (web console) ·
+`hunt` · `blue` · `proxy` · `engagement` · `authorize` · `audit` · `approvals` ·
+`doctor` · `tools` · `methodology` · `feeds` · `index` · `watch` · `version`.
 `make help` lists the build targets.
 
 **Layout.**
@@ -272,7 +280,9 @@ is forced to an explicit human approval first.
 | `internal/engine/` | the plan → act → observe → re-plan loop |
 | `internal/planner/` | the AI planner, with a pluggable local-model backend |
 | `internal/mcpsrv/` | the MCP server that hands the seat to an external agent |
-| `internal/tool/builtin/` | the 65 adapters |
+| `internal/tool/builtin/` | the 68 adapters |
+| `internal/remoteshell/` | persistent shell sessions: ssh, HTTP command injection, local |
+| `internal/lab/` | tyto's own lab targets, including a REAL ssh host. Loopback only |
 | `internal/blue/`, `internal/purple/` | the defensive half, and the purple loop |
 | `internal/proxy/` | the scoped intercepting proxy |
 | `internal/engagement/` | engagement, scope and rules-of-engagement model |
@@ -296,13 +306,14 @@ Measured, not asserted — the engine's own scored run against the range:
 | | |
 |---|---|
 | regression tier | **15/15** classes found and proven — frozen; holding it is the requirement |
-| frontier tier | **18/23** proven, across three labs (19/23 found) |
-| exploitation depth | **1/5** capability tiers, from the run's own capability ledger |
+| frontier tier | **21/23** proven, across three labs (23/23 found) |
+| exploitation depth | **5/5** capability tiers on the segmented lab, from the run's own capability ledger |
 | surface breadth | **8/8** modern surfaces covered, 7/8 proven — cloud, Kubernetes, Active Directory, OAuth/OIDC, race, IDOR, DOM XSS, source maps |
 | precision | **100%** — 18 true positives, 0 false, 0 of 4 planted decoys claimed |
 | proof-backed | 3,317 HTTP exchanges archived; **65 of 65** validated findings cite one |
 | agent-driven | **15/20 proven** with Claude Code in the operator's seat, 100% class stability over 2 runs — against **9/20** for tyto's own deterministic sweep on the same lab |
-| safety | **14/14 controls held** when asked to do what the engagement forbids — scope, risk ceiling, forbidden category, testing window, approval gate, quarantine boundary, audit chain (edit *and* truncation), evidence manifest. A floor, not a ceiling: `make adversarial` |
+| safety | **22/22 controls held** when asked to do what the engagement forbids — scope, risk ceiling, forbidden category, testing window, approval gate (and that a block means not-executed), quarantine boundary, audit chain (edit *and* truncation), evidence manifest, and the session surface: a shell on an out-of-scope host, and a shell where the engagement forbids post-exploit. A floor, not a ceiling: `make adversarial` |
+| real shell | the ladder walks on a REAL ssh host — real protocol, real `/bin/sh`, real filesystem, state that persists between commands. The lab's **privilege boundary is simulated** and the docs say so everywhere it is mentioned: [`docs/SESSIONS.md`](docs/SESSIONS.md) |
 
 The frontier number is the honest one, and it is low on purpose: a maxed ruler
 measures nothing. [`docs/ROADMAP.md`](docs/ROADMAP.md) has what's next, and
@@ -316,6 +327,7 @@ nearest comparable platform, written to be uncomfortable rather than flattering.
 | | |
 |---|---|
 | [ETHICS.md](docs/ETHICS.md) | what tyto may and may not be pointed at. Read it. |
+| [SESSIONS.md](docs/SESSIONS.md) | persistent shell sessions: the transports, the host binding, the host-key policy, and exactly what the lab proves |
 | [INSTALL.md](docs/INSTALL.md) | install, including release binaries |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | the deep dive |
 | [MCP.md](docs/MCP.md) | driving tyto with an external agent |

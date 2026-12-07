@@ -145,6 +145,14 @@ func phaseRank(phase string) int {
 	switch phase {
 	case "exploitation":
 		return 4
+	case "post-exploitation":
+		// The same weight as exploitation, not more: post-exploitation
+		// techniques produce the highest-impact findings there are, but every
+		// one of them presupposes a foothold, so front-loading them above the
+		// phase that earns the foothold would starve the thing they need. Equal
+		// rank with a name tiebreak puts them immediately after exploitation,
+		// deterministically.
+		return 4
 	case "vuln-analysis":
 		return 3
 	case "scanning":

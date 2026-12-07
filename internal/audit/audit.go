@@ -192,13 +192,16 @@ func hashEntry(e Entry) string {
 // must be referenced in the audit trail.
 func RedactSecret(v string) map[string]any {
 	sum := sha256.Sum256([]byte(v))
-	last4 := v
-	if len(v) > 4 {
-		last4 = v[len(v)-4:]
-	}
-	return map[string]any{
+	out := map[string]any{
 		"handle": "redacted",
 		"sha256": hex.EncodeToString(sum[:]),
-		"last4":  last4,
 	}
+	// The last 4 characters exist so an operator can correlate two records
+	// about the same credential. For a SHORT secret they are most of it: a
+	// 6-character password reduced to its last 4 is a leak with a redaction
+	// label on it. Below 12 characters the hash alone does the correlating.
+	if len(v) >= 12 {
+		out["last4"] = v[len(v)-4:]
+	}
+	return out
 }
