@@ -42,6 +42,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dukotah/tyto/internal/audit"
 )
 
 // Status is where a request stands. The zero value is StatusPending so a
@@ -216,6 +218,15 @@ func Fingerprint(engagement, tool, target string, params map[string]string) stri
 func (q *Queue) Ask(req Request) (Request, bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	// Secrets never enter the queue. A request is PERSISTED to disk, printed to
+	// the operator and handed back to the driver in the BLOCKED reply, and the
+	// params it carries are where credentials live — a session's password, a
+	// recovered token. Redacting here rather than at each call site makes it one
+	// choke point nobody can forget, and it costs the operator nothing: they
+	// still see WHICH credential-shaped parameter the action carries, which is
+	// all the sign-off turns on. The dispatch executes from the caller's own
+	// params, never from this record, so nothing downstream needs the value.
+	req.Params = RedactParams(req.Params)
 	req.ID = Fingerprint(req.Engagement, req.Tool, req.Target, req.Params)
 	if cur := q.find(req.ID); cur != nil && cur.Status != StatusExecuted {
 		cur.Asks++
@@ -487,4 +498,22 @@ func (q *Queue) save() error {
 		return fmt.Errorf("approval queue: rename: %w", err)
 	}
 	return nil
+}
+
+// RedactParams withholds the value of every param whose NAME hints at a secret,
+// using the same rule the audit log applies (internal/audit.IsSecretName), so
+// the queue and the log cannot disagree about what a secret is.
+func RedactParams(params map[string]string) map[string]string {
+	if params == nil {
+		return nil
+	}
+	out := make(map[string]string, len(params))
+	for k, v := range params {
+		if v != "" && audit.IsSecretName(k) {
+			out[k] = "[redacted]"
+			continue
+		}
+		out[k] = v
+	}
+	return out
 }

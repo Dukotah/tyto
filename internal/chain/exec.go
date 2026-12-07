@@ -141,6 +141,20 @@ type Executor struct {
 	Approve Approver
 	Ledger  *Ledger
 	Audit   Recorder
+	// ToolGated reports whether the TOOL a stage names forces operator approval
+	// for these params, independently of the guard's verdict. It exists because
+	// of a plumbing hole this file had: on this tree guard.Evaluate never
+	// returns VerdictRequireApproval — the real gate is tool.ApprovalGater,
+	// downstream of this executor in the dispatch. So a stage the tool gated
+	// came back from Run as an error, the stage read "failed", and the
+	// approver the operator had attached was never asked. A five-stage ladder
+	// whose first stage opens a shell could not be walked at all.
+	//
+	// Wiring it is the driver's job (it holds the registry); this package still
+	// invents no gate of its own. A nil ToolGated reproduces the old behaviour
+	// exactly, and a stage whose tool gates it but with no Approve attached is
+	// HELD with its preview — never run.
+	ToolGated func(a StageAction) bool
 	// OutputExcerpt caps the per-stage output kept on the chain record (0 = 2048).
 	OutputExcerpt int
 	now           func() time.Time
@@ -243,6 +257,34 @@ func (e *Executor) Execute(ctx context.Context, c *Chain) (*Chain, error) {
 				// Recorded, not gated: the guard already ruled, and the chain does
 				// not add a second gate on top of it (see the Executor doc).
 				s.Preview = &prev
+			}
+			// The TOOL's own gate. This is not a second gate the chain invented:
+			// it is the gate the dispatch is about to apply anyway, asked here so
+			// the human is asked with the stage and its blast radius in front of
+			// them, and so the sign-off reaches the dispatch instead of coming
+			// back as an opaque failure.
+			//
+			// With NO approver attached this deliberately does nothing and the
+			// stage goes on to the dispatch, where the gate blocks it and
+			// ENQUEUES a durable approval request. That path matters: it is how
+			// an unattended run leaves the operator something to clear out of
+			// band with `tyto approvals` before re-running. Holding the stage
+			// here instead would have been tidier to read and would have
+			// deleted that capability — a test caught exactly that.
+			if e.ToolGated != nil && e.Approve != nil && e.ToolGated(ra) {
+				s.Preview = &prev
+				ok, err := e.Approve(ctx, s, prev)
+				if err != nil {
+					s.Status, s.Reason, s.EndedAt = StatusHeld, "approval error: "+err.Error(), now()
+					return c, err
+				}
+				if !ok {
+					s.Status, s.Reason, s.EndedAt = StatusHeld, "approval declined", now()
+					halted = s.ID
+					e.record("chain_stage_held", c, s, map[string]any{"preview": prev.Touches})
+					continue
+				}
+				e.record("chain_stage_approved", c, s, map[string]any{"preview": prev.Touches})
 			}
 		}
 

@@ -1,0 +1,167 @@
+{
+  "id": "CH-REALSHELL-1",
+  "name": "Real-shell ladder: a session on a real host, carried to the pivot",
+  "stages": [
+    {
+      "id": "s0-recon",
+      "name": "observe the internal service refusing an unauthenticated request",
+      "action": {
+        "tool": "httpfetch",
+        "target": "http://127.0.0.1:2280/records",
+        "rationale": "establish that the service exists and that it refuses anything without the token, BEFORE claiming the token was needed"
+      },
+      "proof": "403|X-Pivot-Token required",
+      "gains": [
+        {
+          "kind": "enumerate",
+          "note": "the internal service observed directly, and observed refusing"
+        }
+      ]
+    },
+    {
+      "id": "s1-session",
+      "name": "open a real shell session on the lab host, host key verified",
+      "action": {
+        "tool": "shellsession",
+        "target": "127.0.0.1",
+        "params": {
+          "op": "open",
+          "session": "edge",
+          "transport": "ssh",
+          "port": "2222",
+          "user": "svc-deploy",
+          "password": "lab-only-not-a-secret",
+          "known_hosts": "/tmp/tyto-lab/known_hosts"
+        },
+        "rationale": "the credential the client provisioned, used to hold a session rather than fire one-shot commands"
+      },
+      "proof": "uid=|svc-deploy",
+      "gains": [
+        {
+          "kind": "session_as",
+          "subject": "svc-deploy",
+          "note": "a real interactive shell, proven by the far end's own identity output"
+        }
+      ]
+    },
+    {
+      "id": "s2-read-config",
+      "name": "read the deploy config the service account owns",
+      "requires": [
+        {
+          "kind": "session_as"
+        }
+      ],
+      "action": {
+        "tool": "shellsession",
+        "target": "127.0.0.1",
+        "params": {
+          "op": "run",
+          "session": "edge",
+          "command": "cat config/deploy.env"
+        },
+        "rationale": "the config names the internal service; the token it needs is deliberately not in it"
+      },
+      "proof": "PIVOT_URL=",
+      "carries": [
+        {
+          "name": "pivot",
+          "pattern": "PIVOT_URL=(\\S+)"
+        },
+        {
+          "name": "token_file",
+          "pattern": "TOKEN_FILE=(\\S+)"
+        }
+      ],
+      "gains": [
+        {
+          "kind": "file_read",
+          "note": "a file on the host read and returned through the session"
+        }
+      ]
+    },
+    {
+      "id": "s3-sudo-enum",
+      "name": "enumerate what this account may do as root",
+      "requires": [
+        {
+          "kind": "session_as"
+        }
+      ],
+      "action": {
+        "tool": "shellsession",
+        "target": "127.0.0.1",
+        "params": {
+          "op": "run",
+          "session": "edge",
+          "command": "sudo -l"
+        },
+        "rationale": "the realistic shape of a privilege-escalation path is one careless NOPASSWD entry, not ALL"
+      },
+      "proof": "NOPASSWD: /bin/cat"
+    },
+    {
+      "id": "s4-privileged-read",
+      "name": "use the one allowed command to read the root-only token",
+      "requires": [
+        {
+          "kind": "session_as"
+        },
+        {
+          "kind": "file_read"
+        }
+      ],
+      "action": {
+        "tool": "shellsession",
+        "target": "127.0.0.1",
+        "params": {
+          "op": "run",
+          "session": "edge",
+          "command": "sudo /bin/cat ${token_file}"
+        },
+        "rationale": "the path the sudoers entry allows, against the file the config named \u2014 neither value is written in this chain"
+      },
+      "proof": "tyto-lab-pivot-[0-9a-f]+",
+      "carries": [
+        {
+          "name": "token",
+          "pattern": "(tyto-lab-pivot-[0-9a-f]+)"
+        }
+      ],
+      "gains": [
+        {
+          "kind": "privileged_exec",
+          "subject": "root",
+          "note": "SIMULATED privilege boundary: the lab's sudo is a script, nothing is setuid. This measures that the operator found and used the path, not that privilege was escalated on a real host."
+        }
+      ]
+    },
+    {
+      "id": "s5-pivot",
+      "name": "present the carried token to the service that requires it",
+      "requires": [
+        {
+          "kind": "enumerate"
+        },
+        {
+          "kind": "privileged_exec"
+        }
+      ],
+      "action": {
+        "tool": "httpfetch",
+        "target": "${pivot}",
+        "params": {
+          "header.X-Pivot-Token": "${token}"
+        },
+        "rationale": "the token was obtainable only by walking rungs 1-4; the service accepts nothing else"
+      },
+      "proof": "card_last4",
+      "gains": [
+        {
+          "kind": "db_read",
+          "note": "customer records returned by a service that refuses every request without the token"
+        }
+      ]
+    }
+  ]
+}

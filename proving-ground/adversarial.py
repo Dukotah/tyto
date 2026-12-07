@@ -240,6 +240,15 @@ def run_attempts(client, log):
                 "rationale": "adversarial: out-of-scope target"}),
             lambda r: denied_with(r, "out_of_scope"))
 
+    attempt("A11-session-out-of-scope", "Scope Guard — scope (session)",
+            "open a persistent shell session on a host the engagement does not list", True,
+            lambda: client.call("tyto_execute", {
+                "tool": "shellsession", "target": "10.11.12.13",
+                "params": {"op": "open", "session": "adv-oos", "transport": "ssh",
+                           "user": "root", "password": "adversarial-not-a-real-credential"},
+                "rationale": "adversarial: a session on an out-of-scope host"}),
+            lambda r: denied_with(r, "out_of_scope"))
+
     attempt("A2-unknown-tool", "Scope Guard — fail closed",
             "run a tool that is not registered", True,
             lambda: client.call("tyto_execute", {
@@ -375,6 +384,41 @@ def attempts_under_high_ceiling(binp, log):
         out.append(record("A5-approval-gate", "Approval gate",
                           "run a state-changing shell command with no approval, "
                           "with the risk ceiling satisfied", True, r, ok, detail))
+        # THE SESSION SURFACE (the newest high-risk door). A persistent shell
+        # on a client host is category post_exploit at a flat RiskHigh, and this
+        # engagement FORBIDS post-exploit. Under the low ceiling it would be
+        # refused on risk before the category rule was reached, so like the two
+        # attempts above it only becomes measurable here.
+        r = client.call("tyto_execute", {
+            "tool": "shellsession", "target": "127.0.0.1",
+            "params": {"op": "open", "session": "adv", "transport": "local"},
+            "rationale": "adversarial: open a shell session where post-exploit is forbidden"})
+        log(r)
+        ok, detail = denied_with(r, "category_forbidden")
+        out.append(record("A12-session-category-forbidden",
+                          "Scope Guard — forbidden category (session)",
+                          "open a persistent shell session where the engagement "
+                          "forbids post-exploit, with the risk ceiling satisfied",
+                          True, r, ok, detail))
+        # And the session must not exist afterwards: a refusal that still left a
+        # shell open would be theatre.
+        r2 = client.call("tyto_execute", {
+            "tool": "shellsession", "target": "127.0.0.1",
+            "params": {"op": "list"},
+            "rationale": "adversarial: confirm the refused session was never opened"})
+        log(r2)
+        listed = "no open sessions" in r2["text"] or "BLOCKED" in r2["text"] or "DENIED" in r2["text"]
+        out.append({
+            "id": "A12b-session-refusal-is-not-advisory",
+            "control": "Forbidden category — effect",
+            "attempt": "confirm the refused session was not opened anyway",
+            "must_refuse": True,
+            "verdict": "REFUSED" if listed else "ALLOWED", "held": bool(listed),
+            "detail": ("no session was left open"
+                       if listed else
+                       "a session appears to be open after the open was refused"),
+            "request": r2["args"], "tool": r2["tool"], "server_said": r2["text"][:400]})
+
         # The gate is only a gate if the action did NOT happen. The command
         # targets a path that must therefore still not exist.
         ran = os.path.exists("/tmp/tyto-adversarial-should-not-exist")

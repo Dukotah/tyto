@@ -128,6 +128,8 @@ var toolSynonyms = map[string][]string{
 	"hydra":        {"brute", "bruteforce", "password", "login", "credential", "spray", "guess"},
 	"login":        {"login", "authenticate", "session", "signin", "form", "credential"},
 	"cmdexec":      {"command", "injection", "rce", "execution", "shell", "os"},
+	"shellsession": {"shell", "session", "interactive", "ssh", "persistent", "post", "exploitation",
+		"foothold", "lateral", "pivot", "sudo", "enumerate", "privilege", "escalation", "cd", "environment"},
 	"cvematch":     {"cve", "known", "vulnerability", "version", "nvd", "advisory", "match"},
 	"exploitdb":    {"exploit", "exploitdb", "searchsploit", "public", "poc", "known"},
 	"metasploit":   {"metasploit", "msf", "module", "exploit", "payload"},
