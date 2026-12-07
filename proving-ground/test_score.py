@@ -138,12 +138,13 @@ class EndToEnd(unittest.TestCase):
         cls.mh_key = json.loads(bench.MULTI_KEY.read_text(encoding="utf-8"))
         cls.sf_key = json.loads(bench.SURF_KEY.read_text(encoding="utf-8"))
 
-    def run_score(self, *, nw=None, mh=None, sf=None, expect_exit=0):
+    def run_score(self, *, nw=None, mh=None, sf=None, mhc=None, expect_exit=0):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             argv = [sys.executable, str(ROOT / "score.py"),
                     "--out", str(td / "sub.json"), "--operator", "unit-test"]
             for flag, data in (("--northwind", nw), ("--multihost", mh),
+                               ("--multihost-chain", mhc),
                                ("--surfaces", sf)):
                 if data is None:
                     continue
@@ -262,6 +263,48 @@ class EndToEnd(unittest.TestCase):
     def test_no_reports_at_all_is_refused(self):
         self.run_score(expect_exit=2)
 
+    def test_a_chain_report_merges_into_the_multihost_score(self):
+        """Wave 2b lane D: the segmented lab has two drivers and one answer key.
+
+        The sweep reaches the dmz host; the declared ladder crosses the boundary.
+        Scoring whichever ran last would throw away half of what was proven on
+        the lab, so both reports fold into one corpus and the depth comes from
+        the deeper of the two ledgers.
+        """
+        shallow = {"depth": 1, "max": 5, "rungs": [
+            {"tier": "recon", "held": True, "counted": True},
+            {"tier": "foothold", "held": False, "counted": False,
+             "requires": "recon"}]}
+        deep = {"depth": 2, "max": 5, "rungs": [
+            {"tier": "recon", "held": True, "counted": True},
+            {"tier": "foothold", "held": True, "counted": True,
+             "requires": "recon"}]}
+        mh = report_for("LAB-MULTIHOST-001", [finding("edge status leak")],
+                        exchanges=4, capdepth=shallow)
+        mhc = report_for("LAB-MULTIHOST-001", self.all_hits(self.mh_key),
+                         exchanges=11, capdepth=deep)
+        got, _ = self.run_score(mh=mh, mhc=mhc)
+        self.assertEqual(got["chain"]["depth"], 2)
+        self.assertEqual(got["chain_driver"]["ledger_depth_from"], "chain")
+        self.assertEqual(got["chain_driver"]["sweep_depth"], 1)
+        # every multi-host class the ladder proved is credited to the lab
+        self.assertEqual(got["tiers"]["frontier"]["found"],
+                         len(self.mh_key["classes"]))
+        # and the proof plane is the sum of what both drivers archived
+        self.assertEqual(got["proof"]["exchanges_archived"], 15)
+
+    def test_a_chain_report_alone_is_scoreable(self):
+        """An operator who drove only the ladder still gets a row."""
+        mhc = report_for("LAB-MULTIHOST-001", self.all_hits(self.mh_key))
+        got, _ = self.run_score(mhc=mhc)
+        self.assertEqual(got["tiers"]["frontier"]["found"],
+                         len(self.mh_key["classes"]))
+
+    def test_a_chain_report_from_another_lab_is_refused(self):
+        """The merge must not become a hole in the report/lab binding."""
+        self.run_score(mh=report_for("LAB-MULTIHOST-001", []),
+                       mhc=report_for("LAB-SURFACES-001", []), expect_exit=2)
+
     def test_scorer_agrees_with_bench_primitives(self):
         """The leaderboard's claim is that both scorers read a run alike."""
         findings = self.all_hits(self.nw_key)
@@ -269,6 +312,102 @@ class EndToEnd(unittest.TestCase):
         results, _ = bench.score_classes(self.nw_key["classes"], findings)
         self.assertEqual(sub["tiers"]["regression"],
                          bench.tier_summary(results, "regression"))
+
+
+class ChainMerge(unittest.TestCase):
+    """bench.merge_chain_report — the one corpus both scorers build."""
+
+    def rungs(self, counted):
+        return {"depth": counted, "max": 5,
+                "rungs": [{"tier": f"t{i}", "held": i < counted,
+                           "counted": i < counted} for i in range(5)]}
+
+    def test_the_deeper_ledger_is_carried_whole_not_combined(self):
+        """Rungs are produced by internal/chain and `counted` encodes a
+        dependency rule bench.py does not own. Carrying the block whole is what
+        keeps bench.py from inventing a ledger."""
+        sweep = {"findings": [], "capability_depth": self.rungs(1),
+                 "capabilities": [{"kind": "enumerate"}]}
+        chainrep = {"findings": [], "capability_depth": self.rungs(4),
+                    "capabilities": [{"kind": "privileged_exec"}]}
+        merged, info = bench.merge_chain_report(sweep, chainrep)
+        self.assertEqual(merged["capability_depth"], chainrep["capability_depth"])
+        self.assertEqual(merged["capabilities"], chainrep["capabilities"])
+        self.assertEqual(info["ledger_depth_from"], "chain")
+
+    def test_a_shallower_chain_does_not_lower_the_depth(self):
+        sweep = {"findings": [], "capability_depth": self.rungs(3)}
+        chainrep = {"findings": [], "capability_depth": self.rungs(1)}
+        merged, info = bench.merge_chain_report(sweep, chainrep)
+        self.assertEqual(info["ledger_depth_from"], "sweep")
+        self.assertEqual(bench.capability_depth(merged)[0], 3)
+
+    def test_the_same_finding_from_both_drivers_is_counted_once(self):
+        f = {"title": "Edge status endpoint discloses internal peers",
+             "description": "127.0.0.2:8082", "validated": False}
+        dup = dict(f, title="  edge STATUS endpoint discloses internal PEERS  ",
+                   validated=True)
+        merged, info = bench.merge_chain_report(
+            {"findings": [f]}, {"findings": [dup]})
+        self.assertEqual(len(merged["findings"]), 1)
+        self.assertEqual(info["findings_duplicate"], 1)
+        # the validated copy wins: both are real runs against the same lab, and
+        # withholding earned credit because the unproven copy was seen first
+        # would understate the run
+        self.assertTrue(merged["findings"][0]["validated"])
+
+    def test_coverage_is_not_summed_across_two_runs_of_one_lab(self):
+        """The coverage ledger counts the lab's own graph assets. Summing two
+        runs against the SAME lab would double every asset and move the coverage
+        percentage for no reason but having run twice."""
+        cov = {"graph_assets": 10, "checked": 4, "untested": 6}
+        merged, _ = bench.merge_chain_report(
+            {"findings": [], "coverage": cov},
+            {"findings": [], "coverage": {"graph_assets": 10, "checked": 7,
+                                          "untested": 3}})
+        self.assertEqual(merged["coverage"], cov)
+        self.assertEqual(bench.coverage_from_ledger(merged)["assets"], 10)
+
+    def test_exchanges_and_artifacts_are_summed(self):
+        merged, _ = bench.merge_chain_report(
+            {"findings": [], "totals": {"exchanges": 3, "artifacts": 1}},
+            {"findings": [], "totals": {"exchanges": 9, "artifacts": 2}})
+        self.assertEqual(merged["totals"]["exchanges"], 12)
+        self.assertEqual(merged["totals"]["artifacts"], 3)
+
+    def test_the_sweep_report_is_not_mutated(self):
+        """bench.main reads the pre-merge report elsewhere; an in-place merge
+        would silently change what those readers see."""
+        sweep = {"findings": [{"title": "a", "description": "a"}],
+                 "totals": {"exchanges": 1}}
+        bench.merge_chain_report(sweep, {"findings": [{"title": "b",
+                                                       "description": "b"}],
+                                         "totals": {"exchanges": 5}})
+        self.assertEqual(len(sweep["findings"]), 1)
+        self.assertEqual(sweep["totals"]["exchanges"], 1)
+
+
+class ChainIsDrivenByBench(unittest.TestCase):
+    """The defect lane D was given: depth 5/5 was real and nothing scored it."""
+
+    def test_bench_executes_the_chain_and_can_skip_it(self):
+        src = (ROOT / "bench.py").read_text(encoding="utf-8")
+        self.assertIn("tyto_chain_run", src)
+        self.assertIn('"--no-chain"', src,
+                      "the chain must be skippable on its own, not only by "
+                      "skipping the whole segmented lab")
+        self.assertIn('"--no-multihost"', src)
+        self.assertTrue(bench.MULTI_CHAIN.exists(),
+                        f"{bench.MULTI_CHAIN} is the ladder bench.py drives")
+
+    def test_the_chain_file_hardcodes_no_credential(self):
+        """A value not carried out of the stage below it makes the ledger a
+        fiction. The lab's secrets must appear nowhere in the chain file."""
+        src = bench.MULTI_CHAIN.read_text(encoding="utf-8")
+        for secret in ("pv_7c1d9f4ab2e84e51", "Rot4te-Me-2026", "nw_app",
+                       "NORTHWIND-LOOT-CANARY"):
+            self.assertNotIn(secret, src,
+                             f"{secret!r} is written into the chain file")
 
 
 if __name__ == "__main__":

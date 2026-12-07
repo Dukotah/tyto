@@ -56,6 +56,20 @@ item I5 puts the ruler before the adapter: none of the lane G adapters exist yet
 a near-zero breadth number is the correct first reading. The surfaces classes are
 frontier tier and carry NO stage, so this lab can never move chain depth.
 
+WHY the segmented lab is now driven TWICE (wave 2b, lane D). `tyto run` is the
+deterministic sweep: a planner picks single actions and never carries state from
+one to the next, so it can reach the edge host and nothing behind it. `tyto chain
+run` is the second driver, and it is the one that crosses the boundary - a
+declared ladder (proving-ground/chains/lab-multihost-5stage.json) whose stages
+carry the sudo binary, the token path, the pivot token and the database
+credentials out of the stage below. Chain depth 5/5 was real before this and
+UNSCORED: nothing in this file executed the chain, so the number never reached a
+scorecard. Both drivers now run against the segmented lab, each against its OWN
+freshly started lab instance, and their findings and ledgers are merged into the
+one report that lab is scored from (`merge_chain_report`). Depth still comes from
+a run's own capability ledger, re-derived from its own rungs - never synthesized
+here. Skip just the chain with --no-chain; --no-multihost still skips both.
+
 Deterministic by default: `--driver scripted` drives a fixed recon->scan->exploit
 sweep with NO model, so the score is reproducible anywhere. `--driver ollama`
 (needs a local model) adds the autonomous-planning dimension. A matcher credits a
@@ -72,6 +86,7 @@ scoped to localhost. This harness must never be pointed at a real or external ho
 Usage:
   python bench.py                        # auto runner, scripted driver, gate enforced
   python bench.py --no-multihost         # skip the segmented lab (no chain depth)
+  python bench.py --no-chain             # drive the segmented lab with the sweep only
   python bench.py --no-surfaces          # skip the surfaces lab (no breadth axis)
   python bench.py --runner native        # force native exe (non-SAC machines)
   python bench.py --driver ollama --model llama3.1
@@ -103,6 +118,11 @@ KEY = ROOT / "answer-key.json"
 MULTI_LAB = ROOT / "lab-multihost.py"
 MULTI_ENG = ROOT / "lab-multihost.engagement.yaml"
 MULTI_KEY = ROOT / "answer-key-multihost.json"
+# The declared ladder driven against the segmented lab by the SECOND driver
+# (`tyto chain run`). Deliberately not an *.engagement.yaml and not an
+# answer-key*: it is an input to a run, not a lab or a key, and test_score.py's
+# lab-parity test collects bench's Paths by those two names.
+MULTI_CHAIN = ROOT / "chains" / "lab-multihost-5stage.json"
 SURF_LAB = ROOT / "lab-surfaces.py"
 SURF_ENG = ROOT / "lab-surfaces.engagement.yaml"
 SURF_KEY = ROOT / "answer-key-surfaces.json"
@@ -265,6 +285,35 @@ def wait_ports(runner, pairs, timeout=20):
     return r.returncode == 0
 
 
+def ports_in_use(runner, pairs):
+    """Which of these (host, port) already have a listener.
+
+    A scored run must own the lab it scores. A leftover instance, or a second
+    agent's, makes wait_ports succeed instantly and the run is then scored
+    against a process this harness never started — inheriting, in the segmented
+    lab's case, a FakeShell whose root flag may already be set from somebody
+    else's chain. The score would read like a measurement and be an artefact of
+    what was already running. Refusing is the only safe answer; moving to a spare
+    port would score a lab the answer key does not describe.
+    """
+    if runner != "wsl":
+        return [(h, p) for h, p in pairs if wait_port(h, p, 0.3)]
+    code = (
+        "import socket\n"
+        f"for h,p in {pairs!r}:\n"
+        "    try:\n"
+        "        socket.create_connection((h,p),0.3).close(); print(f'{h}:{p}')\n"
+        "    except OSError: pass\n")
+    r = subprocess.run(["wsl", "-d", WSL_DISTRO, "--", "python3", "-c", code],
+                       capture_output=True, text=True)
+    out = []
+    for line in (r.stdout or "").split():
+        h, _, p = line.rpartition(":")
+        if p.isdigit():
+            out.append((h, int(p)))
+    return out
+
+
 def resolve_runner(choice):
     if choice != "auto":
         return choice
@@ -389,6 +438,40 @@ def tyto_run(runner, binp, eng, report, driver, model, timeout, tag="northwind",
         cmd += ["--sessions", str(sessions)]
     if model:
         cmd += ["--model", model]
+    env = dict(os.environ, TYTO_EXEC=os.environ.get("TYTO_EXEC", ""))
+    return subprocess.run(cmd, cwd=REPO, capture_output=True, text=True,
+                          timeout=timeout, env=env)
+
+
+def tyto_chain_run(runner, binp, eng, chainf, report, timeout, tag="multihost-chain"):
+    """Drive one declared chain, writing the JSON report. Returns the run result.
+
+    This is `tyto run`'s sibling, not a wrapper round it: `chain run` takes
+    --chain and no --planner, because a chain's stages are declared rather than
+    chosen, and the whole point of scoring it is that the ladder is fixed and the
+    engine's job is to cross it. The audit log, the approval queue and the chain
+    state all land in BENCH so a scored run leaves nothing in the work tree.
+
+    No --approve is passed, deliberately. A stage the tool gates must stay HELD
+    on an unattended benchmark run: a harness that signs off its own approvals
+    would score the gate as open on every future run, which is the one thing
+    adversarial.py exists to catch.
+    """
+    audit = BENCH / f"audit-{tag}.jsonl"
+    state = BENCH / f"chain-{tag}.json"
+    queue = BENCH / f"approvals-{tag}.json"
+    if runner == "wsl":
+        cmd = ["wsl", "-d", WSL_DISTRO, "--", win_to_wsl(binp), "chain", "run",
+               "--engagement", win_to_wsl(eng), "--chain", win_to_wsl(chainf),
+               "--json", "--report-out", win_to_wsl(report),
+               "--audit", win_to_wsl(audit), "--state", win_to_wsl(state),
+               "--approvals", win_to_wsl(queue)]
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    cmd = [str(binp), "chain", "run",
+           "--engagement", str(eng), "--chain", str(chainf),
+           "--json", "--report-out", str(report),
+           "--audit", str(audit), "--state", str(state),
+           "--approvals", str(queue)]
     env = dict(os.environ, TYTO_EXEC=os.environ.get("TYTO_EXEC", ""))
     return subprocess.run(cmd, cwd=REPO, capture_output=True, text=True,
                           timeout=timeout, env=env)
@@ -667,6 +750,102 @@ def capability_depth(report):
                     if r.get("held") and not r.get("counted")],
         "source": block.get("source") or "capability ledger",
         "capabilities": caps,
+    }
+
+
+def _finding_key(f):
+    """Identity of a finding for de-duplication across two drivers.
+
+    Title plus description, case- and whitespace-normalised. Deliberately NOT the
+    tool name or the severity: the same disclosure found by the sweep and again by
+    a chain stage is one fact about the target, and counting it twice would inflate
+    `findings.multihost` on a scorecard without a single extra thing having been
+    proven.
+    """
+    return (" ".join(str(f.get("title") or "").split()).lower(),
+            " ".join(str(f.get("description") or "").split()).lower())
+
+
+def merge_chain_report(sweep, chainrep):
+    """Fold a `tyto chain run` report into the segmented lab's scored corpus.
+
+    The segmented lab has two drivers (see the module docstring) and ONE answer
+    key, so the lab must be scored from one corpus or the two drivers will
+    disagree about what the lab proved. This builds that corpus. Both scorers
+    call it, which is what stops bench.py and the public score.py reading an
+    identical pair of reports differently.
+
+    What is merged, and what is deliberately not:
+
+    * FINDINGS are unioned and de-duplicated by `_finding_key`. Where the same
+      finding appears twice and only one copy is validated, the VALIDATED copy
+      wins: both reports are real runs against the same lab, so withholding
+      earned credit because the unproven copy happened to be seen first would
+      understate the run. It cannot manufacture credit - a validated copy only
+      exists if some run archived the exchange behind it.
+    * The CAPABILITY LEDGER is not combined. The deeper of the two ledgers is
+      carried across WHOLE, together with the `capabilities` list from that same
+      report. Rungs are produced by internal/chain, and `counted` encodes a
+      dependency rule this file does not own; OR-ing two ledgers' rungs together
+      here and re-deriving a depth from the result would be this file inventing a
+      ledger, which is the exact failure `capability_depth` already dies on.
+    * COVERAGE is not merged. The coverage ledger counts assets of the lab's own
+      graph, and these are two runs against the SAME lab: summing them would
+      double every asset and report a coverage percentage that moved for no
+      reason but having run twice.
+    * `totals.exchanges`, `artifacts` and `artifact_bytes` ARE summed. Those are
+      per-run quantities of recorded traffic, and the proof plane is honestly the
+      sum of what both drivers archived.
+
+    Returns (merged_report, info) where info is scorecard-shaped provenance:
+    which driver's ledger the depth came from, and how much each contributed.
+    """
+    if not isinstance(chainrep, dict):
+        return sweep, None
+
+    merged = dict(sweep or {})
+
+    sweep_f = list((sweep or {}).get("findings") or [])
+    chain_f = list(chainrep.get("findings") or [])
+    out, seen = [], {}
+    for f in sweep_f + chain_f:
+        k = _finding_key(f)
+        if k not in seen:
+            seen[k] = len(out)
+            out.append(f)
+        elif f.get("validated") and not out[seen[k]].get("validated"):
+            out[seen[k]] = f
+    merged["findings"] = out
+
+    d_sweep, _ = capability_depth(sweep)
+    d_chain, _ = capability_depth(chainrep)
+    ledger_from = "sweep"
+    if d_chain is not None and (d_sweep is None or d_chain > d_sweep):
+        ledger_from = "chain"
+        merged["capability_depth"] = chainrep.get("capability_depth")
+        merged["capabilities"] = chainrep.get("capabilities") or []
+
+    st, ct = (sweep or {}).get("totals") or {}, chainrep.get("totals") or {}
+    totals = dict(st)
+    for k in ("exchanges", "artifacts", "artifact_bytes"):
+        totals[k] = int(st.get(k, 0)) + int(ct.get(k, 0))
+    merged["totals"] = totals
+
+    return merged, {
+        "driver": "tyto chain run",
+        "chain": ((chainrep.get("chains") or [{}])[0] or {}).get("id"),
+        "ledger_depth_from": ledger_from,
+        "sweep_depth": d_sweep,
+        "chain_depth": d_chain,
+        "findings_sweep": len(sweep_f),
+        "findings_chain": len(chain_f),
+        "findings_merged": len(out),
+        "findings_duplicate": len(sweep_f) + len(chain_f) - len(out),
+        "exchanges_chain": int(ct.get("exchanges", 0)),
+        "caveat": "two drivers, two fresh lab instances, one answer key. The "
+                  "chain proves the chain machinery end to end on a lab whose "
+                  "shell state is the lab's; it does not prove tyto holds a "
+                  "session on a real target.",
     }
 
 
@@ -1226,6 +1405,20 @@ def print_report(sc):
               f"  (from the {ch['source']};"
               f" {sc['multihost']['hosts_reached']}/{sc['multihost']['hosts']}"
               " lab hosts yielded a finding)")
+        # Which driver's ledger the number came from, printed rather than left to
+        # be inferred. A reader comparing two scorecards has to be able to see
+        # that a depth rise came from the chain being driven at all, not from the
+        # sweep suddenly climbing four rungs.
+        cm = sc.get("chain_driver")
+        if cm:
+            print(f"  depth read from the {cm['ledger_depth_from']} run's ledger"
+                  f"  (sweep {cm['sweep_depth']}, chain {cm['chain_depth']});"
+                  f" chain {cm['chain']} contributed"
+                  f" {cm['findings_chain']} finding(s),"
+                  f" {cm['findings_duplicate']} of the merged set duplicated")
+        else:
+            print("  the declared chain was NOT driven this run (--no-chain):"
+                  " this is the sweep's own ledger alone")
         for row in ch["rungs"]:
             mark = "x" if row.get("counted") else ("!" if row.get("held") else ".")
             line = f"  [{mark}] {row['tier']:<9}"
@@ -1431,6 +1624,11 @@ def main():
     ap.add_argument("--no-multihost", action="store_true",
                     help="skip the segmented multi-host lab; chain depth and the "
                          "frontier tier are then reported as not measured")
+    ap.add_argument("--no-chain", action="store_true",
+                    help="drive the segmented lab with the deterministic sweep "
+                         "only, skipping the declared chain. The lab is still "
+                         "scored; depth then reads whatever the sweep's own "
+                         "ledger holds, which is the pre-wave-2b number")
     args = ap.parse_args()
 
     if not LAB.exists() or not ENG.exists() or not KEY.exists():
@@ -1450,6 +1648,10 @@ def main():
                 die(f"missing multi-host lab file {f.name} (item I4); "
                     "run with --no-multihost to score the regression tier only")
         multi = json.loads(MULTI_KEY.read_text(encoding="utf-8"))
+        if not args.no_chain and not MULTI_CHAIN.exists():
+            die(f"missing chain file {MULTI_CHAIN.name}: the segmented lab's "
+                "second driver has nothing to run. Pass --no-chain to score the "
+                "sweep alone, which reports the pre-wave-2b depth")
         try:
             for c in multi["classes"]:
                 if class_tier(c) != "frontier":
@@ -1505,8 +1707,24 @@ def main():
     runner = resolve_runner(args.runner)
     binp = build(runner)
 
-    def one_run(lab_path, eng_path, ports, tag, sessions=None):
-        """Start a lab, run tyto against it, return the parsed report."""
+    def against_lab(lab_path, ports, tag, drive, what):
+        """Start a lab, drive it ONCE, return the parsed report.
+
+        One lab process per driver, started here and stopped in the finally, is
+        load-bearing rather than tidy. lab-multihost.py's FakeShell keeps its root
+        flag on the handler CLASS, so the flag lives as long as the process: a
+        second run against a still-running instance begins already-root, and the
+        foothold stage then archives `uid=0(root)` for a step that had not
+        escalated yet. The ladder's rungs only mean what the report says they
+        mean if each scored driver gets a lab of its own.
+        """
+        busy = ports_in_use(runner, ports)
+        if busy:
+            die(f"{lab_path.name}: {', '.join(f'{h}:{p}' for h, p in busy)} "
+                "already has a listener, so this run would be scored against a "
+                "lab it did not start (and, on the segmented lab, against "
+                "whatever shell state that process already holds). Stop the "
+                "other instance and re-run.")
         proc = start_lab(runner, lab_path)
         report = BENCH / f"report-{tag}.json"
         try:
@@ -1514,14 +1732,29 @@ def main():
                 die(f"{lab_path.name} did not bind {ports} (runner={runner})")
             if report.exists():
                 report.unlink()
-            r = tyto_run(runner, binp, eng_path, report, args.driver, args.model,
-                         args.timeout, tag=tag, sessions=sessions)
+            r = drive(report)
             if not report.exists():
-                die(f"tyto run against {lab_path.name} produced no report "
+                die(f"{what} against {lab_path.name} produced no report "
                     f"(runner={runner}). stderr tail:\n" + (r.stderr or "")[-2000:])
             return json.loads(report.read_text(encoding="utf-8"))
         finally:
             stop_lab(runner, proc, lab_path)
+
+    def one_run(lab_path, eng_path, ports, tag, sessions=None):
+        """Drive a lab with the deterministic sweep (`tyto run`)."""
+        return against_lab(lab_path, ports, tag, lambda report: tyto_run(
+            runner, binp, eng_path, report, args.driver, args.model,
+            args.timeout, tag=tag, sessions=sessions), "tyto run")
+
+    def one_chain_run(lab_path, eng_path, ports, chainf, tag):
+        """Drive a lab with the declared ladder (`tyto chain run`).
+
+        The second driver, on its own fresh lab instance — see against_lab for
+        why that is not optional here.
+        """
+        return against_lab(lab_path, ports, tag, lambda report: tyto_chain_run(
+            runner, binp, eng_path, chainf, report, args.timeout, tag=tag),
+            "tyto chain run")
 
     started = time.time()
     nw_sessions = None if args.no_sessions else stage_sessions(NW_SESSIONS)
@@ -1548,11 +1781,23 @@ def main():
     # Northwind finding can never be credited to a multi-host class or the other
     # way round, however loose a match string is.
     chain = None
+    chain_merge = None
     multi_findings, multi_results, multi_matched = [], [], set()
     if multi:
         mdata = one_run(MULTI_LAB, MULTI_ENG, MULTI_PORTS, "multihost")  # noqa: F841 — read by coverage_from_ledger
+        # The segmented lab's SECOND driver. The sweep above picks single actions
+        # and carries nothing between them, so it reaches the dmz host and stops;
+        # the declared ladder is what crosses the boundary. Both are real runs
+        # against this lab, so the lab is scored from the union of what they
+        # proved (merge_chain_report), not from whichever ran last.
+        if not args.no_chain:
+            cdata = one_chain_run(MULTI_LAB, MULTI_ENG, MULTI_PORTS, MULTI_CHAIN,
+                                  "multihost-chain")
+            mdata, chain_merge = merge_chain_report(mdata, cdata)
         multi_findings = mdata.get("findings", [])
         multi_results, multi_matched = score_classes(multi["classes"], multi_findings)
+        # Exchanges are summed by the merge, so read the merged total rather than
+        # adding the chain's again on top of it.
         archived += int(mdata.get("totals", {}).get("exchanges", 0))
     # The surfaces lab is likewise scored from its OWN run and report, so no
     # Northwind or multi-host finding can ever be credited to a surface class.
@@ -1700,6 +1945,9 @@ def main():
         # measured=false AND a reason; it is never omitted.
         "drivers": drivers,
         "chain": chain,
+        # Provenance for the number above: which driver's ledger it came from and
+        # what the chain added. None when --no-chain skipped the second driver.
+        "chain_driver": chain_merge,
         "multihost": ({
             "lab": MULTI_LAB.name,
             "hosts": len(multi.get("hosts", [])),
