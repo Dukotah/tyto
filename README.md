@@ -168,7 +168,8 @@ agent produces a wall of confident output and there is no ruler.
 The range is the ruler: two vulnerable labs on your own loopback, a fixed answer
 key, and a scorer that refuses to credit a claim the run cannot prove. Bring any
 operator — Claude Code, another agent, your own planner, or your own hands. The
-scorer never learns which brain was in the seat.
+scorer never learns which brain was in the seat, which is what makes two runs
+comparable.
 
 ```bash
 make range     # starts the labs and prints how to point an agent at them
@@ -183,13 +184,13 @@ A finding only scores as proven when the report cites the HTTP exchange that
 proves it, and a chain stage only counts when every stage it depends on was
 proven too. Hallucinating the flag earns exactly zero.
 
-> **The standing challenge:** the engine's own planner reaches **foothold and
-> stops** — 1 of 5 stages, 1 of 3 hosts. The privilege escalation that opens the
-> internal tier is planted and reachable, and nothing has walked it yet. If your
-> agent does, and the audit log shows it, you take the top row.
+> **Where the ruler stands today:** the chain engine walks all five stages of
+> the segmented lab, 8 of 8 stages of the carried chain, and the frontier tier
+> reads 23/23 found with 21 proven. The engine's own local planner still stops
+> at foothold on its own — the gap between what the arsenal can do when driven
+> and what it does unattended is the number worth watching.
 
-[→ Rules, the mission brief, and how to submit](docs/RANGE.md) ·
-[→ Leaderboard](LEADERBOARD.md)
+[→ The mission brief and how the scoring works](docs/RANGE.md)
 
 ---
 
