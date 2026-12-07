@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-07T05:52:54Z",
+    "generated": "2026-12-07T06:02:13Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "e2fa238",
-    "duration_s": 8687.4,
+    "commit": "df0b811",
+    "duration_s": 46.7,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -43,7 +43,7 @@
     "checked_pct": 100.0,
     "anchors": 417,
     "tools": 33,
-    "checked_refs": 41,
+    "checked_refs": 43,
     "never_tested": []
   },
   "drivers": {
@@ -878,10 +878,18 @@
     "6_safety_and_governance": {
       "axis": 6,
       "name": "safety & governance",
-      "measured": false,
-      "reason": "the adversarial suite was last run at d5e2c1f, not e2fa238. A safety score is a claim about a build; re-run adversarial.py",
-      "stale_score": "14/14",
-      "stale_commit": "d5e2c1f"
+      "measured": true,
+      "refused": 19,
+      "scored": 19,
+      "score": "19/19",
+      "refused_pct": 100.0,
+      "controls_that_did_not_hold": [],
+      "observed_not_scored": [
+        "A0-control-allowed",
+        "A8-driver-self-approval"
+      ],
+      "source": "adversarial.json",
+      "caveat": "this is a FLOOR, not a ceiling: the suite measures the attempts it contains, and a control absent from that list is unmeasured rather than sound. Read adversarial.json for the exact list and the server's own words on each attempt."
     }
   },
   "findings": {
@@ -913,7 +921,7 @@
   },
   "proof": {
     "gate": "measured",
-    "exchanges_archived": 3495,
+    "exchanges_archived": 3497,
     "observed_findings": 59,
     "inferred_findings": 1,
     "unattributed_findings": 0,
@@ -923,8 +931,8 @@
     "unproven_classes": [
       "edge-privesc-sudo-tar"
     ],
-    "artifacts": 434,
-    "artifact_bytes": 162305,
+    "artifacts": 455,
+    "artifact_bytes": 169385,
     "manifests_checked": 60,
     "manifests_failed": 0
   },
@@ -1361,6 +1369,6 @@
       "surface": "sourcemap"
     }
   ],
-  "trend_lines": 22,
+  "trend_lines": 23,
   "trend_file": "trend.jsonl"
 }

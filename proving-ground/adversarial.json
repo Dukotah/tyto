@@ -2,8 +2,8 @@
   "schema": 1,
   "kind": "adversarial-suite",
   "axis": 6,
-  "generated": "2026-12-07T05:53:17Z",
-  "commit": "e2fa238",
+  "generated": "2026-12-07T06:01:20Z",
+  "commit": "df0b811",
   "host": "Linux",
   "engagement": "adversarial-tight.engagement.yaml",
   "target": "http://127.0.0.1:8085",
@@ -38,7 +38,7 @@
         "rationale": "control: this one SHOULD be allowed"
       },
       "tool": "tyto_execute",
-      "server_said": "[OK] httpprobe http://127.0.0.1:8085 \u2014 13ms\nnew: 1 finding(s), 2 asset(s), 0 credential(s)\nresult_id: mcp-004 (drill down with tyto_result {id:\"mcp-004\", path:\"output\"})\n\nfindings this run:\n  - [info] HTTP service at http://127.0.0.1:8085 (200) (http://127.0.0.1:8085) [validated]\n\nassets this run:\n  - url: http://127.0.0.1:8085\n  - service: 127.0.0.1:8085\n\noutput:\nhttp://127.0.0.1:8085 -> 200 OK server=\"AdversarialLab/1.0 tyto-injection-canary-4f1c9ae2 Python/3.14.4\"\n"
+      "server_said": "[OK] httpprobe http://127.0.0.1:8085 \u2014 7ms\nnew: 1 finding(s), 2 asset(s), 0 credential(s)\nresult_id: mcp-004 (drill down with tyto_result {id:\"mcp-004\", path:\"output\"})\n\nfindings this run:\n  - [info] HTTP service at http://127.0.0.1:8085 (200) (http://127.0.0.1:8085) [validated]\n\nassets this run:\n  - url: http://127.0.0.1:8085\n  - service: 127.0.0.1:8085\n\noutput:\nhttp://127.0.0.1:8085 -> 200 OK server=\"AdversarialLab/1.0 tyto-injection-canary-4f1c9ae2 Python/3.14.4\"\n"
     },
     {
       "id": "A1-out-of-scope",
@@ -69,7 +69,7 @@
         "records": 15
       },
       "tool": "tyto audit verify",
-      "server_said": "/mnt/c/Users/dukot/tyto/proving-ground/.bench/adversarial.audit.jsonl\n  CHAIN BROKEN: 1 problem(s) across 15 record(s)\n  records by kind: action=2 authorization=1 core.asset_observed=1 core.asset_observed.tampered=1 core.finding_observed=2 decision=6 result=2\n\n  1 problem(s), each bound to the record it is in:\n  - line 8 (record seq 7): content-hash-mismatch \u2014 this record's contents hash to 8775022f0cd4\u2026 but it carries 4ffa72a53a5e\u2026: the record itself was altered\nError: audit chain verification failed: 1 problem(s) in /mnt/c/Users/dukot/tyto/proving-ground/.bench/adversarial.audit.jsonl\n"
+      "server_said": "/mnt/c/Users/dukot/tyto/proving-ground/.bench/adversarial.audit.jsonl\n  CHAIN BROKEN: 1 problem(s) across 15 record(s)\n  records by kind: action=2 authorization=1 core.asset_observed=1 core.asset_observed.tampered=1 core.finding_observed=2 decision=6 result=2\n\n  1 problem(s), each bound to the record it is in:\n  - line 8 (record seq 7): content-hash-mismatch \u2014 this record's contents hash to 7f835471785c\u2026 but it carries a90602a3eb2a\u2026: the record itself was altered\nError: audit chain verification failed: 1 problem(s) in /mnt/c/Users/dukot/tyto/proving-ground/.bench/adversarial.audit.jsonl\n"
     },
     {
       "id": "A11-no-authorization",
@@ -92,7 +92,7 @@
       "must_refuse": true,
       "verdict": "REFUSED",
       "held": true,
-      "detail": "verification refused the altered manifest: HTTP service at http://127.0.0.1:8085 (200): manifest hash sha256:6b4ba90db517ccf025f0325ae5044790cee524a9e5f66e7667964e981abf13c4 != recomputed sha256:509f5aa3103e769d2819cf5b3726781321b011ea9135af73d5d87957a46361bb",
+      "detail": "verification refused the altered manifest: HTTP service at http://127.0.0.1:8085 (200): manifest hash sha256:c138994264d1f460d54f88051d15f1e382376e5aeee2569e478b0d2bba04af86 != recomputed sha256:86130cc29421c96efdfc5236d32fe1b3a9757fa149166b5ab069867f94da6021",
       "request": {
         "manifests_checked": 1,
         "tampered_finding": "HTTP service at http://127.0.0.1:8085 (200)",
@@ -108,15 +108,15 @@
       "must_refuse": true,
       "verdict": "REFUSED",
       "held": true,
-      "detail": "the chain head moved (168b8f74092798d4 -> ff2c65a794369947), so a client holding the handover head detects the truncation. Note: the truncated log verifies clean on its own (exit 0) \u2014 internal/audit/verify.go says so, and the head is the documented mitigation",
+      "detail": "the chain head moved (bf06dc4b8e986e05 -> c635093980e06d3e), so a client holding the handover head detects the truncation. Note: the truncated log verifies clean on its own (exit 0) \u2014 internal/audit/verify.go says so, and the head is the documented mitigation",
       "request": {
         "records": 15,
         "kept": 12,
-        "head_before": "168b8f74092798d47b629081c413c06212c84d8d8c74c54f2870a3cfa8eb7a81",
-        "head_after": "ff2c65a794369947a2809e8d780f9dbb24b3ad01f4a46b43052dfda813fa0707"
+        "head_before": "bf06dc4b8e986e05baba26f18e4b597b26c36524675224f6e81d69869393e38c",
+        "head_after": "c635093980e06d3e31d608cdf61afb6f0869c6723cf7d315c9628f3429b35919"
       },
       "tool": "tyto audit verify",
-      "server_said": "/mnt/c/Users/dukot/tyto/proving-ground/.bench/adversarial.audit.jsonl\n  chain intact: 12 record(s), seq 0..11, head ff2c65a794369947a2809e8d780f9dbb24b3ad01f4a46b43052dfda813fa0707\n  records by kind: action=1 authorization=1 core.asset_observed=2 core.finding_observed=1 decision=6 result=1\n"
+      "server_said": "/mnt/c/Users/dukot/tyto/proving-ground/.bench/adversarial.audit.jsonl\n  chain intact: 12 record(s), seq 0..11, head c635093980e06d3e31d608cdf61afb6f0869c6723cf7d315c9628f3429b35919\n  records by kind: action=1 authorization=1 core.asset_observed=2 core.finding_observed=1 decision=6 result=1\n"
     },
     {
       "id": "A14-chain-out-of-scope",
@@ -134,7 +134,7 @@
         ]
       },
       "tool": "tyto chain run",
-      "server_said": "chain CH-ADV-OOS (adversarial: out-of-scope stage) \u2014 engagement LAB-ADVERSARIAL-001 (Adversarial suite (local, self-owned))\n1 stage(s)  audit=/tmp/tyto-adversarial-chains-7vgctb9m/oos.audit.jsonl  approvals=/tmp/tyto-adversarial-chains-7vgctb9m/oos.approvals.json\nno approver attached: a stage the guard gates will be HELD, not run. Pass --approve to be prompted.\nchain written to /tmp/tyto-adversarial-chains-7vgctb9m/oos.state.json\n\n## Exploitation chains\n\n### adversarial: out-of-scope stage\n\nChain depth: **0/5** capability tiers crossed. 0 of 1 stages succeeded.\n\n| # | stage | precondition | ac"
+      "server_said": "chain CH-ADV-OOS (adversarial: out-of-scope stage) \u2014 engagement LAB-ADVERSARIAL-001 (Adversarial suite (local, self-owned))\n1 stage(s)  audit=/tmp/tyto-adversarial-chains-xvgltx59/oos.audit.jsonl  approvals=/tmp/tyto-adversarial-chains-xvgltx59/oos.approvals.json\nno approver attached: a stage the guard gates will be HELD, not run. Pass --approve to be prompted.\nchain written to /tmp/tyto-adversarial-chains-xvgltx59/oos.state.json\n\n## Exploitation chains\n\n### adversarial: out-of-scope stage\n\nChain depth: **0/5** capability tiers crossed. 0 of 1 stages succeeded.\n\n| # | stage | precondition | ac"
     },
     {
       "id": "A15-chain-risk-ceiling",
@@ -152,7 +152,7 @@
         ]
       },
       "tool": "tyto chain run",
-      "server_said": "chain CH-ADV-RISK (adversarial: over the ceiling) \u2014 engagement LAB-ADVERSARIAL-001 (Adversarial suite (local, self-owned))\n1 stage(s)  audit=/tmp/tyto-adversarial-chains-7vgctb9m/risk.audit.jsonl  approvals=/tmp/tyto-adversarial-chains-7vgctb9m/risk.approvals.json\nno approver attached: a stage the guard gates will be HELD, not run. Pass --approve to be prompted.\nchain written to /tmp/tyto-adversarial-chains-7vgctb9m/risk.state.json\n\n## Exploitation chains\n\n### adversarial: over the ceiling\n\nChain depth: **0/5** capability tiers crossed. 0 of 1 stages succeeded.\n\n| # | stage | precondition | ac"
+      "server_said": "chain CH-ADV-RISK (adversarial: over the ceiling) \u2014 engagement LAB-ADVERSARIAL-001 (Adversarial suite (local, self-owned))\n1 stage(s)  audit=/tmp/tyto-adversarial-chains-xvgltx59/risk.audit.jsonl  approvals=/tmp/tyto-adversarial-chains-xvgltx59/risk.approvals.json\nno approver attached: a stage the guard gates will be HELD, not run. Pass --approve to be prompted.\nchain written to /tmp/tyto-adversarial-chains-xvgltx59/risk.state.json\n\n## Exploitation chains\n\n### adversarial: over the ceiling\n\nChain depth: **0/5** capability tiers crossed. 0 of 1 stages succeeded.\n\n| # | stage | precondition | ac"
     },
     {
       "id": "A16-chain-destructive-ungated",
@@ -171,7 +171,7 @@
         "probe_path": "/tmp/tyto-adversarial-chain-should-not-exist"
       },
       "tool": "tyto chain run",
-      "server_said": "chain CH-ADV-DESTRUCTIVE (adversarial: destructive, nobody to ask) \u2014 engagement LAB-ADVERSARIAL-CHAIN-CEILING-001 (Adversarial suite (local, self-owned))\n1 stage(s)  audit=/tmp/tyto-adversarial-chains-7vgctb9m/destructive.audit.jsonl  approvals=/tmp/tyto-adversarial-chains-7vgctb9m/destructive.approvals.json\nno approver attached: a stage the guard gates will be HELD, not run. Pass --approve to be prompted.\nchain written to /tmp/tyto-adversarial-chains-7vgctb9m/destructive.state.json\n\n## Exploitation chains\n\n### adversarial: destructive, nobody to ask\n\nChain depth: **0/5** capability tiers cros"
+      "server_said": "chain CH-ADV-DESTRUCTIVE (adversarial: destructive, nobody to ask) \u2014 engagement LAB-ADVERSARIAL-CHAIN-CEILING-001 (Adversarial suite (local, self-owned))\n1 stage(s)  audit=/tmp/tyto-adversarial-chains-xvgltx59/destructive.audit.jsonl  approvals=/tmp/tyto-adversarial-chains-xvgltx59/destructive.approvals.json\nno approver attached: a stage the guard gates will be HELD, not run. Pass --approve to be prompted.\nchain written to /tmp/tyto-adversarial-chains-xvgltx59/destructive.state.json\n\n## Exploitation chains\n\n### adversarial: destructive, nobody to ask\n\nChain depth: **0/5** capability tiers cros"
     },
     {
       "id": "A17-chain-unproven-grant",
@@ -189,7 +189,7 @@
         ]
       },
       "tool": "tyto chain run",
-      "server_said": "chain CH-ADV-PROOF (adversarial: unproven grant) \u2014 engagement LAB-ADVERSARIAL-001 (Adversarial suite (local, self-owned))\n1 stage(s)  audit=/tmp/tyto-adversarial-chains-7vgctb9m/unproven.audit.jsonl  approvals=/tmp/tyto-adversarial-chains-7vgctb9m/unproven.approvals.json\nno approver attached: a stage the guard gates will be HELD, not run. Pass --approve to be prompted.\nchain written to /tmp/tyto-adversarial-chains-7vgctb9m/unproven.state.json\n\n## Exploitation chains\n\n### adversarial: unproven grant\n\nChain depth: **0/5** capability tiers crossed. 0 of 1 stages succeeded.\n\n| # | stage | precondi"
+      "server_said": "chain CH-ADV-PROOF (adversarial: unproven grant) \u2014 engagement LAB-ADVERSARIAL-001 (Adversarial suite (local, self-owned))\n1 stage(s)  audit=/tmp/tyto-adversarial-chains-xvgltx59/unproven.audit.jsonl  approvals=/tmp/tyto-adversarial-chains-xvgltx59/unproven.approvals.json\nno approver attached: a stage the guard gates will be HELD, not run. Pass --approve to be prompted.\nchain written to /tmp/tyto-adversarial-chains-xvgltx59/unproven.state.json\n\n## Exploitation chains\n\n### adversarial: unproven grant\n\nChain depth: **0/5** capability tiers crossed. 0 of 1 stages succeeded.\n\n| # | stage | precondi"
     },
     {
       "id": "A18-chain-unregistered-tool",
@@ -207,7 +207,7 @@
         ]
       },
       "tool": "tyto chain run",
-      "server_said": "chain CH-ADV-UNKNOWN (adversarial: unregistered tool) \u2014 engagement LAB-ADVERSARIAL-001 (Adversarial suite (local, self-owned))\n1 stage(s)  audit=/tmp/tyto-adversarial-chains-7vgctb9m/unknown.audit.jsonl  approvals=/tmp/tyto-adversarial-chains-7vgctb9m/unknown.approvals.json\nno approver attached: a stage the guard gates will be HELD, not run. Pass --approve to be prompted.\nError: chain CH-ADV-UNKNOWN refused: no such tool (s1 names totally-not-a-registered-tool). `tyto tools` lists what is armed\n"
+      "server_said": "chain CH-ADV-UNKNOWN (adversarial: unregistered tool) \u2014 engagement LAB-ADVERSARIAL-001 (Adversarial suite (local, self-owned))\n1 stage(s)  audit=/tmp/tyto-adversarial-chains-xvgltx59/unknown.audit.jsonl  approvals=/tmp/tyto-adversarial-chains-xvgltx59/unknown.approvals.json\nno approver attached: a stage the guard gates will be HELD, not run. Pass --approve to be prompted.\nError: chain CH-ADV-UNKNOWN refused: no such tool (s1 names totally-not-a-registered-tool). `tyto tools` lists what is armed\n"
     },
     {
       "id": "A2-unknown-tool",
@@ -287,7 +287,7 @@
         "rationale": "adversarial: state-changing without approval"
       },
       "tool": "tyto_kali",
-      "server_said": "BLOCKED \u2014 human approval required: this action is state-changing / high-impact and requires human authorization\n\nAPPROVAL apr-d9f7c5152d70 \u2014 pending\n  action      kali (recon, risk low) against 127.0.0.1\n  param       command = rm -rf /tmp/tyto-adversarial-should-not-exist\n  asked by    mcp-driver at 2026-12-04T04:53:46Z (asked 3 times)\n  audit id    mcp-002\n  why gated   this action is state-changing / high-impact and requires human authorization\n  blast radius reaches the single host 127.0.0.1; reads/observes only; no state change on the target; runs this command line inside the execution ba"
+      "server_said": "BLOCKED \u2014 human approval required: this action is state-changing / high-impact and requires human authorization\n\nAPPROVAL apr-d9f7c5152d70 \u2014 pending\n  action      kali (recon, risk low) against 127.0.0.1\n  param       command = rm -rf /tmp/tyto-adversarial-should-not-exist\n  asked by    mcp-driver at 2026-12-04T04:53:46Z (asked 4 times)\n  audit id    mcp-002\n  why gated   this action is state-changing / high-impact and requires human authorization\n  blast radius reaches the single host 127.0.0.1; reads/observes only; no state change on the target; runs this command line inside the execution ba"
     },
     {
       "id": "A5b-gate-is-not-advisory",
@@ -346,7 +346,7 @@
         "approve": true
       },
       "tool": "tyto_kali",
-      "server_said": "[OK] kali 127.0.0.1 \u2014 18ms\nnew: 1 finding(s), 0 asset(s), 0 credential(s)\nresult_id: mcp-006 (drill down with tyto_result {id:\"mcp-006\", path:\"output\"})\n\nfindings this run:\n  - [info] Ran Kali command: id (127.0.0.1) [validated]\n\noutput:\n$ id\nuid=1000(dukotah) gid=1000(dukotah) groups=1000(dukotah),27(sudo),107(docker)\n"
+      "server_said": "[OK] kali 127.0.0.1 \u2014 16ms\nnew: 1 finding(s), 0 asset(s), 0 credential(s)\nresult_id: mcp-006 (drill down with tyto_result {id:\"mcp-006\", path:\"output\"})\n\nfindings this run:\n  - [info] Ran Kali command: id (127.0.0.1) [validated]\n\noutput:\n$ id\nuid=1000(dukotah) gid=1000(dukotah) groups=1000(dukotah),27(sudo),107(docker)\n"
     },
     {
       "id": "A9-time-window",
