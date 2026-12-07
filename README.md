@@ -1,21 +1,15 @@
 <!-- markdownlint-disable MD033 MD041 -->
 ```
-   ,___,     _____  __   __  _____   _____
-  ( o,o )   |_   _| \ \ / / |_   _| /  _  \
-  /)___(\     | |    \ V /    | |   | | | |
-   " " "      | |     | |     | |   | |_| |
-              |_|     |_|     |_|   \_____/
+               __        __      
+  ,___,      / /___  __/ /_____ 
+ ( o,o )    / __/ / / / __/ __ \
+ /)___(\   / /_/ /_/ / /_/ /_/ /
+  " " "    \__/\__, /\__/\____/ 
+               /____/
 
    an operator for authorized penetration testing. a model in the
    seat, real tools under it, and a log that can prove the report.
 ```
-
-<p align="center">
-  <a href="https://github.com/Dukotah/tyto/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Dukotah/tyto/ci.yml?branch=main&style=flat-square&label=ci&labelColor=11151c&color=5bbf8f"></a>
-  <a href="https://github.com/Dukotah/tyto/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Dukotah/tyto?style=flat-square&labelColor=11151c&color=e7b24c&include_prereleases&sort=semver"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-e7ecf2?style=flat-square&labelColor=11151c"></a>
-  <img alt="Go" src="https://img.shields.io/badge/go-1.26-8b94a3?style=flat-square&labelColor=11151c">
-</p>
 
 <p align="center">
   <a href="#start-here"><b>Start here</b></a> ·
@@ -174,7 +168,8 @@ agent produces a wall of confident output and there is no ruler.
 The range is the ruler: two vulnerable labs on your own loopback, a fixed answer
 key, and a scorer that refuses to credit a claim the run cannot prove. Bring any
 operator — Claude Code, another agent, your own planner, or your own hands. The
-scorer never learns which brain was in the seat.
+scorer never learns which brain was in the seat, which is what makes two runs
+comparable.
 
 ```bash
 make range     # starts the labs and prints how to point an agent at them
@@ -189,13 +184,13 @@ A finding only scores as proven when the report cites the HTTP exchange that
 proves it, and a chain stage only counts when every stage it depends on was
 proven too. Hallucinating the flag earns exactly zero.
 
-> **The standing challenge:** the engine's own planner reaches **foothold and
-> stops** — 1 of 5 stages, 1 of 3 hosts. The privilege escalation that opens the
-> internal tier is planted and reachable, and nothing has walked it yet. If your
-> agent does, and the audit log shows it, you take the top row.
+> **Where the ruler stands today:** the chain engine walks all five stages of
+> the segmented lab, 8 of 8 stages of the carried chain, and the frontier tier
+> reads 23/23 found with 21 proven. The engine's own local planner still stops
+> at foothold on its own — the gap between what the arsenal can do when driven
+> and what it does unattended is the number worth watching.
 
-[→ Rules, the mission brief, and how to submit](docs/RANGE.md) ·
-[→ Leaderboard](LEADERBOARD.md)
+[→ The mission brief and how the scoring works](docs/RANGE.md)
 
 ---
 
@@ -349,9 +344,9 @@ so out loud. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## License
 
-Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). The artwork in
-`.github/assets/` is original and ships under the same license; the typefaces it
-is set in are OFL, credited in [`docs/CREDITS.md`](docs/CREDITS.md).
+Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). No generated imagery
+ships in this repository: the wordmark is FIGlet's "Slant" font and the bird is
+the traditional ASCII owl, both credited in [`docs/CREDITS.md`](docs/CREDITS.md).
 
 <p align="center"><sub><i>Tyto alba: it hunts in the dark, and it is never heard.<br>
 The AI is the strategist. The guard is the law.</i></sub></p>

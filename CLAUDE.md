@@ -94,13 +94,13 @@ Kali backend; state-changing commands forced through approval), `tyto_findings`,
 `tyto run --report-format json` writes, which is what the range scorer reads).
 See [`docs/MCP.md`](docs/MCP.md).
 
-## The range (public benchmark)
+## The range (the ruler)
 
-`proving-ground/` is both the engine's own regression gate and a **public
-challenge**: an operator of any kind drives the labs, `proving-ground/score.py`
-scores the resulting JSON report against the same answer keys, and submissions
-land in `LEADERBOARD.md`. `make range` stands the labs up and prints the MCP
-wiring line. Rules and the fixed mission brief: [`docs/RANGE.md`](docs/RANGE.md).
+`proving-ground/` is the engine's regression gate and its measuring stick: an
+operator of any kind drives the labs and `proving-ground/score.py` scores the
+resulting JSON report against the answer keys. `make range` stands the labs up
+and prints the MCP wiring line. The mission brief and the scoring rules:
+[`docs/RANGE.md`](docs/RANGE.md).
 The scorer must never learn which brain drove the run — that symmetry is the
 whole point, so keep `score.py` reading nothing but the report.
 
@@ -144,7 +144,6 @@ make fmt tidy   # format + go mod tidy
 make range      # stand up the local labs + print how to point an agent at them
 make adversarial # axis 6: ask the engine to do what the engagement forbids,
                  # score the refusals. A GATE in CI, on every PR.
-make assets     # re-render the README artwork from .github/assets/*.svg
 ```
 
 Common CLI subcommands: `run`, `chain` (run/show/list a typed exploitation
@@ -182,10 +181,8 @@ chain), `mcp`, `serve` (web UI), `hunt`, `blue`
 | `internal/blue/`, `internal/purple/` | the DEFENSIVE half: log ingest, Sigma detection, triage, response, ATT&CK coverage, and the purple loop (attack → prove detection → draft the missing rule) |
 | `internal/proxy/` | scoped intercepting proxy — browse the target and tyto learns its surface |
 | `configs/`, `engagements/` | example + template engagement files |
-| `docs/` | ETHICS, ARCHITECTURE, MCP, RANGE, LAUNCH, ROADMAP, operating guides |
-| `.github/assets/` | original artwork (SVG sources + committed PNG renders) |
+| `docs/` | ETHICS, ARCHITECTURE, MCP, RANGE, ROADMAP, operating guides |
 | `AGENTS.md` | the short brief for any agent operating or editing tyto |
-| `docs/LAUNCH.md` | the state of the public repo and the plan to get traffic |
 
 ### The HTTP archive (how traffic gets recorded)
 
