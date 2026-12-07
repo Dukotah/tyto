@@ -264,6 +264,20 @@ func (e *Executor) Execute(ctx context.Context, c *Chain) (*Chain, error) {
 		out := ""
 		if res != nil {
 			out = res.Output
+			// Recorded before the proof check, and kept even when the stage then
+			// fails: what the adapter contributed here is what decides whether the
+			// grant needs a finding of its own, and a stage whose tool reported
+			// something while the stage was credited with nothing is exactly the
+			// discrepancy an operator has to be able to see.
+			//
+			// The identities come from the STATE's own Identities(), not from a
+			// local notion of sameness: this record only means anything if it
+			// agrees with the keys AddFinding indexes on, and a second copy of
+			// that rule here would drift from the corpus the report builds.
+			for _, f := range res.Findings {
+				s.AdapterFindings = append(s.AdapterFindings,
+					AdapterFinding{Title: f.Title, Identities: f.Identities()})
+			}
 		}
 		if len(out) > excerpt {
 			out = out[:excerpt]
@@ -302,7 +316,16 @@ func (e *Executor) Execute(ctx context.Context, c *Chain) (*Chain, error) {
 				gc.Target = t
 			}
 			gc.GainedAt = s.EndedAt
-			e.Ledger.Grant(gc)
+			t, _ := TierOf(gc.Kind)
+			gc.Tier = t.String()
+			if e.Ledger.Grant(gc) {
+				// Recorded ONLY for a capability the ledger accepted, and recorded
+				// HERE so that the grant and the stage's capability finding read one
+				// fact rather than two conditions that could drift (see finding.go).
+				// A gain the ledger refused as a repeat is not a second crossing and
+				// must not mint a second finding.
+				s.Granted = append(s.Granted, gc)
+			}
 		}
 		e.record("chain_stage", c, s, nil)
 	}

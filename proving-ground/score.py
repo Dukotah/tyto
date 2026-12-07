@@ -21,9 +21,17 @@ Usage
 -----
     python3 score.py --northwind report-northwind.json \\
                      --multihost  report-multihost.json \\
+                     --multihost-chain report-multihost-chain.json \\
                      --surfaces   report-surfaces.json \\
                      --operator "claude-code / opus 5" \\
                      --out my-submission.json
+
+An operator who drove the segmented lab twice — once action by action, once as a
+declared ladder — submits both reports and they are merged into one corpus for
+that lab, because the lab has one answer key and scoring whichever ran last
+would throw away half of what was proven. Restart the lab between the two runs:
+its shell state is per-process, and a second run against a live instance starts
+where the first one finished.
 
 Any report may be omitted; whatever is missing is reported as *not measured*
 rather than as zero. Omitting --surfaces also leaves surface breadth and
@@ -64,6 +72,7 @@ from bench import (  # noqa: E402  (path shim above is deliberate)
     SURF_KEY,
     capability_depth,
     class_tier,
+    merge_chain_report,
     precision,
     score_classes,
     score_decoys,
@@ -135,6 +144,11 @@ def main() -> None:
                     help="tyto JSON report from the single-host regression lab")
     ap.add_argument("--multihost", type=Path, default=None,
                     help="tyto JSON report from the segmented frontier lab")
+    ap.add_argument("--multihost-chain", type=Path, default=None,
+                    help="tyto JSON report from a `tyto chain run` (or any "
+                         "operator-driven ladder) against the SAME segmented "
+                         "lab; merged into --multihost so the lab is scored "
+                         "from everything that was proven on it")
     ap.add_argument("--surfaces", type=Path, default=None,
                     help="tyto JSON report from the modern-surfaces frontier lab")
     ap.add_argument("--operator", default="",
@@ -144,8 +158,9 @@ def main() -> None:
                     help="write the submission JSON here (default: stdout only)")
     args = ap.parse_args()
 
-    if args.northwind is None and args.multihost is None and args.surfaces is None:
-        die("give --northwind, --multihost and/or --surfaces "
+    if (args.northwind is None and args.multihost is None
+            and args.multihost_chain is None and args.surfaces is None):
+        die("give --northwind, --multihost, --multihost-chain and/or --surfaces "
             "(at least one report to score)")
 
     key = json.loads(KEY.read_text(encoding="utf-8"))
@@ -184,6 +199,26 @@ def main() -> None:
     nw_findings, nw_totals, _nw_report = load_report(args.northwind, "northwind")
     mh_findings, mh_totals, mh_report = load_report(args.multihost, "multihost")
     sf_findings, sf_totals, sf_report = load_report(args.surfaces, "surfaces")
+
+    # A second driver against the segmented lab (bench.py drives the
+    # deterministic sweep and the declared chain, and merges them). The merge is
+    # bench.py's function, not a copy of it: the leaderboard's whole claim is
+    # that both scorers read an identical pair of reports identically, and a
+    # re-implementation here is how that claim quietly stops being true.
+    chain_merge = None
+    if args.multihost_chain is not None:
+        # Bound to the multihost engagement like any other report, so a chain
+        # run against a different lab cannot be folded into this one's score.
+        ch_findings, _ch_totals, ch_report = load_report(
+            args.multihost_chain, "multihost")
+        if mh_report is None:
+            # Nothing to merge into. Scoring the chain report alone is correct
+            # and well-defined, so do that rather than refuse.
+            mh_report, mh_findings, mh_totals = ch_report, ch_findings, _ch_totals
+        else:
+            mh_report, chain_merge = merge_chain_report(mh_report, ch_report)
+            mh_findings = mh_report.get("findings") or []
+            mh_totals = mh_report.get("totals") or {}
 
     results, matched = ([], set())
     if nw_findings is not None:
@@ -260,6 +295,10 @@ def main() -> None:
         },
         "tiers": {"regression": reg, "frontier": fro},
         "chain": chain,
+        # Which driver's ledger the depth came from, and what a second driver
+        # added. None when the operator submitted one multihost report, which is
+        # the ordinary case.
+        "chain_driver": chain_merge,
         "surface_breadth": breadth,
         "precision": prec,
         "findings": {

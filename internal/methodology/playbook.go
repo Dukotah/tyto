@@ -57,7 +57,7 @@ var playbookMeta = []Playbook{
 		Slug:    "api-recon",
 		Title:   "API recon",
 		Summary: "Turn an HTTP service into a parameter inventory: fingerprint, find the spec, crawl, then fuzz — recon that does not end in parameters is wasted.",
-		Tools:   []string{"httpprobe", "apidocs", "graphqlcheck", "webcrawl", "jsmine", "spacrawl", "webdiscover", "dirfuzz", "ffuf", "gobuster", "httpmethods"},
+		Tools:   []string{"httpprobe", "apidocs", "graphqlcheck", "webcrawl", "jsmine", "spacrawl", "webdiscover", "dirfuzz", "ffuf", "gobuster", "httpmethods", "httpfetch"},
 	},
 	{
 		Slug:    "authz",
@@ -75,7 +75,7 @@ var playbookMeta = []Playbook{
 		Slug:    "secrets",
 		Title:   "Secrets and exposure",
 		Summary: "The cheap, passive, disproportionately high-impact class: served .git, JS bundles, response sweeps, error-page disclosure, DNS and dependencies.",
-		Tools:   []string{"dotgit", "jsmine", "secretscan", "sourcemap", "webcheck", "apidocs", "webdiscover", "dnsenum", "emailsec", "trivyscan"},
+		Tools:   []string{"dotgit", "jsmine", "secretscan", "sourcemap", "webcheck", "apidocs", "webdiscover", "infoleak", "dnsenum", "emailsec", "trivyscan"},
 	},
 	{
 		Slug:    "cloud-enum",

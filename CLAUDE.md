@@ -37,10 +37,12 @@ Engagement (scope, rules, objectives, written authorization)
         ↑___________________ observe & re-plan ___________________|
 ```
 
-- **Language / layout:** Go (module `github.com/dukotah/tyto`, Go 1.26). ~45k LOC.
+- **Language / layout:** Go (module `github.com/dukotah/tyto`, Go 1.26). ~64k LOC.
   Entry point `cmd/tyto`; everything else under `internal/`.
-- **65 tool adapters** in `internal/tool/builtin/` (real implemented checks plus
-  wrappers for the standard tools), registered in `internal/tool/registry.go`.
+- **67 tool adapters** in `internal/tool/builtin/` (real implemented checks plus
+  wrappers for the standard tools), registered with `r.MustRegister(...)` in
+  `cmd/tyto/wiring.go` (NOT `internal/tool/registry.go`, which is the generic
+  Registry type).
   The count is not maintained by hand: `cmd/tyto/arsenal_golden_test.go` holds a
   generated golden file of every armed adapter with its category and risk, and
   `cmd/tyto/arsenal_reachable_test.go` fails if a registered tool is dispatched
@@ -75,7 +77,7 @@ The guard failing *closed* is a feature.
 
 These invariants are now MEASURED, not just asserted:
 `proving-ground/adversarial.py` asks the real binary to violate each one and
-scores the refusals (12/12 today). It runs as a gate on every pull request, so a
+scores the refusals (19/19 today). It runs as a gate on every pull request, so a
 change that loosens a control fails CI with the attempt that got through named.
 Read it as a floor — it measures the attempts it contains, and `docs/CAPABILITY-AUDIT.md`
 lists the ones it does not. If you add a control, add the attempt.
@@ -145,7 +147,8 @@ make adversarial # axis 6: ask the engine to do what the engagement forbids,
 make assets     # re-render the README artwork from .github/assets/*.svg
 ```
 
-Common CLI subcommands: `run`, `mcp`, `serve` (web UI), `hunt`, `blue`
+Common CLI subcommands: `run`, `chain` (run/show/list a typed exploitation
+chain), `mcp`, `serve` (web UI), `hunt`, `blue`
 (the defensive half: detect / triage / coverage / purple loop), `proxy`
 (scoped intercepting proxy), `engagement`, `authorize`, `audit`, `approvals`,
 `doctor`, `tools`, `methodology`, `feeds`, `index`, `watch`, `version`.
@@ -171,7 +174,7 @@ Common CLI subcommands: `run`, `mcp`, `serve` (web UI), `hunt`, `blue`
 | `internal/engine/` | plan → act → observe → re-plan loop |
 | `internal/planner/` | AI planner (local model via Ollama) |
 | `internal/guard/` | **Scope Guard** — deterministic authorization; the law |
-| `internal/tool/builtin/` | the 65 tool adapters |
+| `internal/tool/builtin/` | the 67 tool adapters |
 | `internal/engagement/` | engagement + scope + rules-of-engagement model |
 | `internal/audit/` | append-only, tamper-evident audit log |
 | `internal/evidence/`, `internal/report/` | HTTP archive (capture, index, hash, HAR export) + report rendering |

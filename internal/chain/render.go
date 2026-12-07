@@ -26,7 +26,7 @@ func Markdown(chains []*Chain) string {
 			fmt.Fprintf(&b, "| %d | %s | %s | `%s` → %s | %s | %s | %s |\n",
 				i+1, cell(s.Name, s.ID), cell(reqList(s.Requires), "—"),
 				s.Action.Tool, cell(s.Action.Target, "—"),
-				cell(s.Verdict, "—"), string(s.Status), cell(gainList(s.Gains), "—"))
+				cell(s.Verdict, "—"), string(s.Status), cell(gainedCell(s), "—"))
 		}
 		b.WriteString("\n")
 		for _, s := range c.Stages {
@@ -102,6 +102,38 @@ func reqList(rs []Requirement) string {
 		out = append(out, r.String())
 	}
 	return strings.Join(out, "; ")
+}
+
+// gainedCell renders the "gained" column from what the stage ACTUALLY got, not
+// from what it declared it would get.
+//
+// The column used to print Stage.Gains regardless of status, so a stage the
+// Scope Guard DENIED rendered as "| deny | denied | enumerate (recon) |" — a
+// row that says, in the same breath, that the action was refused and that it
+// gained something. The ledger and the depth number were always right; the
+// human-facing table was the part that lied, and the table is the part a client
+// reads. A declared gain is a claim the chain file makes about itself, and a
+// chain file is written before the run.
+//
+// A stage that succeeded reports the capabilities the LEDGER ACCEPTED
+// (Stage.Granted, recorded at grant time), which also correctly shows nothing
+// for a capability that was merely re-proven. Anything else gets an explicit
+// "none", because an empty cell reads as "not applicable" when the honest
+// statement is "this stage gained nothing."
+func gainedCell(s *Stage) string {
+	if s.Status != StatusSucceeded {
+		if len(s.Gains) == 0 {
+			return ""
+		}
+		return "none"
+	}
+	if len(s.Granted) > 0 {
+		return gainList(s.Granted)
+	}
+	if len(s.Gains) == 0 {
+		return ""
+	}
+	return "none"
 }
 
 func gainList(gs []Capability) string {

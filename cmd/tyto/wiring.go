@@ -26,10 +26,12 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/gobuster"
 	"github.com/dukotah/tyto/internal/tool/builtin/graphqlcheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/hostheader"
+	"github.com/dukotah/tyto/internal/tool/builtin/httpfetch"
 	"github.com/dukotah/tyto/internal/tool/builtin/httpmethods"
 	"github.com/dukotah/tyto/internal/tool/builtin/httpprobe"
 	"github.com/dukotah/tyto/internal/tool/builtin/hydra"
 	"github.com/dukotah/tyto/internal/tool/builtin/idorprobe"
+	"github.com/dukotah/tyto/internal/tool/builtin/infoleak"
 	"github.com/dukotah/tyto/internal/tool/builtin/jsmine"
 	"github.com/dukotah/tyto/internal/tool/builtin/jwtcheck"
 	"github.com/dukotah/tyto/internal/tool/builtin/k8sposture"
@@ -80,8 +82,20 @@ func defaultRegistry() *tool.Registry {
 	// lets a bare range target ("10.0.0.0/24") drive per-host enumeration.
 	r.MustRegister(netsweep.New())
 	r.MustRegister(httpprobe.New())
+	// Operator-supplied headers: one GET with headers the operator (or a chain
+	// stage that just carried a token) names as `header.<Name>` params. Before
+	// this, action.Action's only credential was an engine-injected Cookie, so an
+	// authenticated API — the ordinary paid engagement — could not be tested at
+	// all, and a chain had nothing to spend a carried token on.
+	r.MustRegister(httpfetch.New())
 	r.MustRegister(webcheck.New())
 	r.MustRegister(webdiscover.New())
+	// Internal-topology disclosure. webdiscover next door reports that a status
+	// endpoint ANSWERS; it reads nothing but the status code, so a `/status` that
+	// returns {"status":"ok"} and one that returns the private address, port and
+	// role of every host behind the gateway were the same observation to it. That
+	// gap is why nothing in the arsenal could report the class at all.
+	r.MustRegister(infoleak.New())
 	r.MustRegister(tlscheck.New())
 	r.MustRegister(webcrawl.New())
 	r.MustRegister(jsmine.New())
