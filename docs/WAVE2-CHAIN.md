@@ -33,7 +33,7 @@ capping the score is not the absence of sessions. It is three absences:
 1. **`internal/chain` has no driver.** The stage engine is complete and tested —
    declared preconditions, per-stage `guard.Evaluate`, proof regexps, carry
    rules, capability grants, depth computation, persistence, markdown rendering.
-   And `chain.Engine.Run` has **no caller outside its own tests**: no CLI
+   And `chain.Executor.Execute` has **no caller outside its own tests**: no CLI
    subcommand, no MCP tool. It is a finished subsystem that nothing can dispatch
    — the same defect shape `cmd/tyto/arsenal_reachable_test.go` was written to
    catch for adapters, one level up, at the subsystem.
@@ -76,7 +76,7 @@ Ship:
   `tyto_chain_show`, registered in BOTH `internal/mcpsrv/tools.go` (the schema)
   and the dispatch map in `server.go`, calling the server's existing
   `RecordChain` so the ledger reaches `tyto_report` and `tyto_capabilities`.
-- A test that fails if `chain.Engine.Run` has no production caller — the
+- A test that fails if `chain.Executor.Execute` has no production caller — the
   subsystem-level analogue of `arsenal_reachable_test.go`. This is the lane's
   most important deliverable: it is what stops this defect recurring.
 
@@ -169,3 +169,45 @@ a zero-line diff in both is expected, and Lane E reports it if not.
   not yours. Stage explicit paths only.
 - **A hardcoded count in a totality test is not a totality test.** Derive
   totals from the thing being counted.
+
+---
+
+## 4. Corrections from the lanes (2026-12-06, after A/B/C landed)
+
+Three things in this contract were wrong, and the lanes caught them. They are
+corrected above; recorded here because a reader who already acted on the old
+text needs to know what changed.
+
+1. **The type is `chain.Executor.Execute`, not `chain.Engine.Run`.** There is no
+   `Engine` in `internal/chain`. The finding was right; the name was invented.
+   Anyone grepping for `Engine.Run` concludes the subsystem does not exist.
+2. **Adapters are not registered in `internal/tool/registry.go`.** That file is
+   the generic `Registry` type. Registration is `r.MustRegister(...)` in
+   `cmd/tyto/wiring.go`, and an armed adapter must also be reachable through a
+   dispatch door (playbook, catalog or the scripted sweep) or
+   `arsenal_reachable_test.go` fails it.
+3. **Headers live in `Params["header.<Name>"]`. There is no `Action.Headers`.**
+   `internal/chain` substitutes `${...}` over an action's `Params` and nowhere
+   else, so a header carried out of an earlier stage is fillable today with no
+   change to the chain engine. A new field on the shared `action.Action` type
+   would have needed matching substitution support and would have left two
+   places to put a header.
+
+### What the lanes found that this contract did not anticipate
+
+- **`guard.Evaluate` never returns `VerdictRequireApproval` on this tree.** Its
+  terminal paths are `Allow()` or a typed deny. The approval gate that actually
+  fires is the *tool's* (`tool.ApprovalGater`, e.g. `kali` on any mutating
+  command), and it lives downstream of the chain executor. So a stage whose tool
+  forces approval comes back as `failed`, not `held`: the chain halts, the
+  adapter never runs, nothing is granted, and a durable approval request is left
+  for `tyto approvals approve <id>` and a re-run. It fails closed — the status
+  word is just different from what §2's Lane E text assumed. Any safety lane
+  must assert "did not run and granted nothing" rather than the word `held`.
+- **A credential leak in `internal/evidence`, now fixed.** `sensitiveHeaders`
+  was a fixed table, which is the wrong shape once an operator supplies their
+  own header name: `X-Pivot-Token: <secret>` was captured verbatim and would
+  have been exported in cleartext by `--har-out` into a client deliverable.
+  Redaction now also fails toward redaction on a name that hints at a secret.
+  The header NAME still survives, because "the target required X-Pivot-Token"
+  is the observation.

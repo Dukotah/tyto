@@ -32,6 +32,46 @@ var sensitiveHeaders = map[string]bool{
 	"X-Amz-Security-Token": true,
 }
 
+// credentialNameParts catch what the table above cannot. The table is a list of
+// headers somebody thought of in advance, and that is the wrong shape for this
+// problem: once an operator can supply their own header (see the httpfetch
+// adapter), the name is arbitrary by construction. A target that gates its
+// internal tier behind X-Pivot-Token, X-Internal-Secret or X-Session-Id is
+// ordinary, and none of those are in any fixed list.
+//
+// The failure this prevents is specific and serious. A credential recovered
+// during an engagement would be captured here verbatim and then written out to
+// a client-deliverable HAR by `--har-out`, in cleartext, purely because the
+// header it travelled in did not happen to be called "Authorization". The
+// archive is the thing tyto asks a client to trust; it does not get to leak a
+// secret because of a naming coincidence.
+//
+// A header whose NAME contains any of these carries a secret until proven
+// otherwise. The name itself is always kept — "the target required
+// X-Pivot-Token" is an observation worth recording; its value is not.
+var credentialNameParts = []string{
+	"auth", "token", "secret", "key", "password", "passwd", "credential",
+	"session", "cookie", "signature", "bearer", "jwt", "hmac",
+}
+
+// isSensitiveHeader reports whether a header's value must be redacted at
+// capture. It fails toward redaction: a header nobody listed and whose name
+// hints at a secret is redacted, because an over-redacted archive costs a
+// re-run and an under-redacted one costs a client their credential.
+func isSensitiveHeader(name string) bool {
+	c := http.CanonicalHeaderKey(strings.TrimSpace(name))
+	if sensitiveHeaders[c] {
+		return true
+	}
+	l := strings.ToLower(c)
+	for _, p := range credentialNameParts {
+		if strings.Contains(l, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // RoundTripper wraps a base http.RoundTripper and records every request/response
 // pair it carries into a Store, with bodies capped and secrets redacted. It lets
 // tyto's HTTP tools capture the exact traffic behind a finding without any tool
@@ -256,7 +296,7 @@ func redactHeaders(h http.Header) http.Header {
 	}
 	out := make(http.Header, len(h))
 	for k, vs := range h {
-		if sensitiveHeaders[http.CanonicalHeaderKey(k)] {
+		if isSensitiveHeader(k) {
 			out[k] = []string{redactedValue}
 			continue
 		}
