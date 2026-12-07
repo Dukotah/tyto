@@ -1,4 +1,4 @@
-package remoteshell
+package remoteshell_test
 
 import (
 	"context"
@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/dukotah/tyto/internal/remoteshell"
 )
 
 func requirePOSIX(t *testing.T) {
@@ -26,9 +28,9 @@ func requirePOSIX(t *testing.T) {
 
 func TestLocalSession_IsARealStatefulShell(t *testing.T) {
 	requirePOSIX(t)
-	m := NewManager()
+	m := remoteshell.NewManager()
 	ctx := context.Background()
-	s, err := m.Open(ctx, Spec{Name: "box", Transport: "local", Host: "localhost"})
+	s, err := m.Open(ctx, remoteshell.Spec{Name: "box", Transport: "local", Host: "localhost"})
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -57,9 +59,9 @@ func TestLocalSession_IsARealStatefulShell(t *testing.T) {
 
 func TestLocalSession_DeadAfterShellExits(t *testing.T) {
 	requirePOSIX(t)
-	m := NewManager()
+	m := remoteshell.NewManager()
 	ctx := context.Background()
-	s, err := m.Open(ctx, Spec{Name: "box", Transport: "local", Host: "localhost"})
+	s, err := m.Open(ctx, remoteshell.Spec{Name: "box", Transport: "local", Host: "localhost"})
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -95,11 +97,11 @@ func TestInjectSession_RunsThroughARealInjectionHole(t *testing.T) {
 	defer srv.Close()
 	u, _ := url.Parse(srv.URL)
 
-	m := NewManager()
+	m := remoteshell.NewManager()
 	ctx := context.Background()
-	s, err := m.Open(ctx, Spec{
+	s, err := m.Open(ctx, remoteshell.Spec{
 		Name: "web", Transport: "inject", Host: u.Hostname(),
-		InjectURL: srv.URL + "/diag?host=127.0.0.1" + InjectMarker,
+		InjectURL: srv.URL + "/diag?host=127.0.0.1" + remoteshell.InjectMarker,
 	})
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -153,22 +155,22 @@ func TestInjectSession_RunsThroughARealInjectionHole(t *testing.T) {
 }
 
 func TestInjectSession_RefusesAnUnusableSpec(t *testing.T) {
-	m := NewManager()
+	m := remoteshell.NewManager()
 	ctx := context.Background()
-	if _, err := m.Open(ctx, Spec{Name: "a", Transport: "inject", Host: "h"}); err == nil {
+	if _, err := m.Open(ctx, remoteshell.Spec{Name: "a", Transport: "inject", Host: "h"}); err == nil {
 		t.Fatal("an inject session with no URL opened")
 	}
-	if _, err := m.Open(ctx, Spec{Name: "b", Transport: "inject", Host: "h",
+	if _, err := m.Open(ctx, remoteshell.Spec{Name: "b", Transport: "inject", Host: "h",
 		InjectURL: "http://h/diag?host=1"}); err == nil {
-		t.Fatal("an inject URL with no " + InjectMarker + " marker opened")
+		t.Fatal("an inject URL with no " + remoteshell.InjectMarker + " marker opened")
 	}
 	// A URL that answers but does not execute is NOT an open session.
 	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "<html>nothing ran here</html>")
 	}))
 	defer dead.Close()
-	if _, err := m.Open(ctx, Spec{Name: "c", Transport: "inject", Host: "h",
-		InjectURL: dead.URL + "/?host=x" + InjectMarker}); err == nil {
+	if _, err := m.Open(ctx, remoteshell.Spec{Name: "c", Transport: "inject", Host: "h",
+		InjectURL: dead.URL + "/?host=x" + remoteshell.InjectMarker}); err == nil {
 		t.Fatal("a non-executing endpoint produced an open session")
 	}
 	if len(m.List()) != 0 {
@@ -177,8 +179,8 @@ func TestInjectSession_RefusesAnUnusableSpec(t *testing.T) {
 }
 
 func TestUnknownTransportIsRefused(t *testing.T) {
-	m := NewManager()
-	if _, err := m.Open(context.Background(), Spec{Name: "x", Transport: "telepathy", Host: "h"}); err == nil {
+	m := remoteshell.NewManager()
+	if _, err := m.Open(context.Background(), remoteshell.Spec{Name: "x", Transport: "telepathy", Host: "h"}); err == nil {
 		t.Fatal("an unknown transport opened a session")
 	}
 }

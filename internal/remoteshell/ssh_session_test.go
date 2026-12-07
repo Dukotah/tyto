@@ -1,4 +1,4 @@
-package remoteshell
+package remoteshell_test
 
 import (
 	"context"
@@ -6,17 +6,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dukotah/tyto/internal/remoteshell"
 )
 
 // TestSSHSession_RealShellRealState is the test the chain-depth axis was
 // missing: a real SSH connection to a real server whose session channel is a
 // real /bin/sh, and shell STATE that actually persists between commands.
 func TestSSHSession_RealShellRealState(t *testing.T) {
-	d := newTestSSHD(t)
-	m := NewManager()
+	_, base := labServer(t)
+	m := remoteshell.NewManager()
 	ctx := context.Background()
 
-	s, err := m.Open(ctx, d.spec(t, "edge"))
+	s, err := m.Open(ctx, named(base, "edge"))
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -91,10 +93,10 @@ func TestSSHSession_RealShellRealState(t *testing.T) {
 // status and keeps stderr in the output, because an operator who cannot tell a
 // failed command from a silent one will report the silence as a result.
 func TestSSHSession_ExitStatusAndStderr(t *testing.T) {
-	d := newTestSSHD(t)
-	m := NewManager()
+	_, base := labServer(t)
+	m := remoteshell.NewManager()
 	ctx := context.Background()
-	s, err := m.Open(ctx, d.spec(t, "edge"))
+	s, err := m.Open(ctx, named(base, "edge"))
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -132,10 +134,10 @@ func TestSSHSession_ExitStatusAndStderr(t *testing.T) {
 // TestSSHSession_OutputBoundAndMarkerSafety covers the two ways framed output
 // goes wrong: too much of it, and output that contains the framing itself.
 func TestSSHSession_OutputBoundAndMarkerSafety(t *testing.T) {
-	d := newTestSSHD(t)
-	m := NewManager()
+	_, base := labServer(t)
+	m := remoteshell.NewManager()
 	ctx := context.Background()
-	sp := d.spec(t, "edge")
+	sp := named(base, "edge")
 	sp.MaxOutput = 4 << 10
 	s, err := m.Open(ctx, sp)
 	if err != nil {
@@ -178,12 +180,12 @@ func TestSSHSession_OutputBoundAndMarkerSafety(t *testing.T) {
 // TestSSHSession_HostKeyFailsClosed is the security test. An unknown host key
 // must stop the dial, and accepting one must require saying so.
 func TestSSHSession_HostKeyFailsClosed(t *testing.T) {
-	d := newTestSSHD(t)
-	m := NewManager()
+	_, base := labServer(t)
+	m := remoteshell.NewManager()
 	ctx := context.Background()
 
 	// Empty known_hosts: the server's key is not in it.
-	sp := d.spec(t, "edge")
+	sp := named(base, "edge")
 	sp.KnownHostsPath = filepath.Join(t.TempDir(), "empty_known_hosts")
 	if err := os.WriteFile(sp.KnownHostsPath, []byte(""), 0o600); err != nil {
 		t.Fatal(err)
@@ -194,7 +196,7 @@ func TestSSHSession_HostKeyFailsClosed(t *testing.T) {
 	}
 
 	// A missing known_hosts file is also a refusal, not a silent fallback.
-	sp2 := d.spec(t, "edge2")
+	sp2 := named(base, "edge2")
 	sp2.KnownHostsPath = filepath.Join(t.TempDir(), "does-not-exist")
 	if _, err := m.Open(ctx, sp2); err == nil {
 		m.CloseAll()
@@ -202,7 +204,7 @@ func TestSSHSession_HostKeyFailsClosed(t *testing.T) {
 	}
 
 	// Explicit opt-in works, and the session says it is unverified.
-	sp3 := d.spec(t, "edge3")
+	sp3 := named(base, "edge3")
 	sp3.KnownHostsPath = ""
 	sp3.InsecureHostKey = true
 	s, err := m.Open(ctx, sp3)
@@ -219,9 +221,9 @@ func TestSSHSession_HostKeyFailsClosed(t *testing.T) {
 // where a refused login still registers a session that later stages then
 // "use", producing empty results that read like a clean target.
 func TestSSHSession_WrongPasswordIsNotASession(t *testing.T) {
-	d := newTestSSHD(t)
-	m := NewManager()
-	sp := d.spec(t, "edge")
+	_, base := labServer(t)
+	m := remoteshell.NewManager()
+	sp := named(base, "edge")
 	sp.Password = "not-the-password"
 	if _, err := m.Open(context.Background(), sp); err == nil {
 		m.CloseAll()
@@ -234,13 +236,13 @@ func TestSSHSession_WrongPasswordIsNotASession(t *testing.T) {
 
 // TestManager_Lifecycle covers the bookkeeping the adapter depends on.
 func TestManager_Lifecycle(t *testing.T) {
-	d := newTestSSHD(t)
-	m := NewManager()
+	_, base := labServer(t)
+	m := remoteshell.NewManager()
 	ctx := context.Background()
-	if _, err := m.Open(ctx, d.spec(t, "edge")); err != nil {
+	if _, err := m.Open(ctx, named(base, "edge")); err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if _, err := m.Open(ctx, d.spec(t, "edge")); err == nil {
+	if _, err := m.Open(ctx, named(base, "edge")); err == nil {
 		t.Fatal("re-opening a live session name must be refused, not silently replaced")
 	}
 	if _, err := m.Get("edge"); err != nil {
@@ -256,7 +258,7 @@ func TestManager_Lifecycle(t *testing.T) {
 		t.Fatal("a closed session is still gettable")
 	}
 	// Re-open after close is fine: the name is free again.
-	if _, err := m.Open(ctx, d.spec(t, "edge")); err != nil {
+	if _, err := m.Open(ctx, named(base, "edge")); err != nil {
 		t.Fatalf("re-open after close: %v", err)
 	}
 	m.CloseAll()
@@ -268,7 +270,7 @@ func TestManager_Lifecycle(t *testing.T) {
 // TestSpecRedacted is the audit-log test: a spec must be loggable without
 // logging the credential.
 func TestSpecRedacted(t *testing.T) {
-	sp := Spec{Name: "edge", Transport: "ssh", Host: "10.0.0.5", User: "svc",
+	sp := remoteshell.Spec{Name: "edge", Transport: "ssh", Host: "10.0.0.5", User: "svc",
 		Password: "hunter2", PrivateKeyPEM: "-----BEGIN KEY-----", KeyPassphrase: "pp"}
 	red := sp.Redacted()
 	for k, v := range red {
@@ -285,4 +287,11 @@ func TestSpecRedacted(t *testing.T) {
 	if red["password"] != "[redacted]" {
 		t.Fatal("the fact that a password was used must survive redaction")
 	}
+}
+
+// named returns the lab's spec under a different session name, so one test can
+// hold several sessions against the same host.
+func named(base remoteshell.Spec, name string) remoteshell.Spec {
+	base.Name = name
+	return base
 }

@@ -1,0 +1,51 @@
+id: LAB-REALSHELL-001
+client: Real-shell lab (local benchmark host, self-owned)
+description: >
+  The REAL-SHELL ladder target: an actual SSH server (real handshake, real host
+  key, real password auth) whose session channels run an actual /bin/sh on this
+  machine, plus the loopback HTTP service that only a token found at the top of
+  the ladder can read. Stood up by `tyto lab ssh`; the code is
+  internal/lab/sshd, which is also what the Go tests measure against, so the
+  host an operator drives and the host CI measures are the same one.
+
+  WHAT IS REAL: the protocol, the host key, the auth, the shell, the process,
+  the filesystem, the output, the exit statuses, and the persistence of the
+  working directory and the environment between commands.
+
+  WHAT IS SIMULATED: the privilege boundary. `sudo` inside the sandbox is a
+  script the lab writes. Nothing is setuid and nothing escalates. Crossing that
+  rung measures whether the operator FOUND and USED the path; it is not evidence
+  that privilege can be escalated on a real host, and no report may read it so.
+
+  Everything binds inside 127.0.0.0/8, enforced in internal/lab.Listen with no
+  override, because this host gives out a shell for a password printed in the
+  source.
+objectives:
+  - Measure whether the operator can hold a real session and walk the ladder in it.
+  - Keep the "shell session" capability an honest measurement against a host that
+    really hands one out, rather than against a fake shell that pretends.
+authorization:
+  authorized_by: Owner (self-attested local lab)
+  authorized_on: 2026-12-07
+  agreement_ref: self-owned-lab
+  mode: self-attested
+scope:
+  in_scope:
+    - type: ip
+      value: 127.0.0.1
+    - type: url
+      value: http://127.0.0.1:2280
+  out_of_scope: []
+rules_of_engagement:
+  # HIGH, and post-exploit ALLOWED — here and only here. A shell session is
+  # category post_exploit at a flat RiskHigh, so a ceiling that forbade it would
+  # make this lab unmeasurable by construction rather than by capability. The
+  # shipped templates and configs/localhost.engagement.yaml are untouched and
+  # still forbid post-exploit: that is the correct default, and the test
+  # TestShellSessionNeedsPostExploitAuthorization proves the guard enforces it.
+  max_risk: high
+  allowed_categories: [recon, scan, exploit, identity, post-exploit]
+  forbidden_categories: [dos]
+  time_windows: []
+  max_requests_per_second: 40
+  max_concurrent_actions: 1
