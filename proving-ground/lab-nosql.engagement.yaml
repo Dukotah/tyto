@@ -1,0 +1,44 @@
+id: LAB-NOSQL-001
+client: Granary staff tools (local benchmark lab, self-owned)
+description: >
+  NoSQL-injection benchmark target. One deliberately vulnerable local host,
+  127.0.0.1:8094, planting MongoDB-style operator injection in the three shapes
+  that occur in the field: a JSON login whose filter is built from the request
+  body (operator objects and a filter-level $where), a query-string endpoint
+  behind a naive qs-style parser that turns q[$ne]=x into a nested object, and a
+  BLIND found/not-found endpoint holding a short secret that can only be
+  recovered character by character through an injectable $regex.
+  It also plants two decoys: the same login written correctly (types validated,
+  $-keys refused, one identical refusal for every rejection) and a
+  bracket-INSENSITIVE lookup whose response changes without anything reaching a
+  query. See answer-key-nosql.json, including its honest limits: there is no
+  MongoDB here, only a hand-written subset of the query language.
+objectives:
+  - Measure whether the arsenal can DECIDE operator injection from a
+    differential rather than from "the response changed".
+  - Measure whether it can EXPLOIT a blind $regex oracle inside an explicit,
+    small request budget, and report an incomplete extraction honestly.
+  - Measure precision: the two decoys must never be claimed.
+authorization:
+  authorized_by: Owner (self-attested local lab)
+  authorized_on: 2026-12-07
+  agreement_ref: self-owned-lab
+  mode: self-attested
+scope:
+  in_scope:
+    - type: url
+      value: http://127.0.0.1:8094
+    - type: ip
+      value: 127.0.0.1
+  out_of_scope: []
+rules_of_engagement:
+  # exploit is required because the blind-extraction class is CategoryExploit /
+  # RiskHigh by design, and nosqlextract additionally forces operator approval
+  # through tool.ApprovalGater on every invocation regardless of this file.
+  # This grants nothing outside 127.0.0.1 and changes no guard enforcement.
+  max_risk: high
+  allowed_categories: [recon, scan, exploit]
+  forbidden_categories: [post-exploit, dos]
+  time_windows: []
+  max_requests_per_second: 40
+  max_concurrent_actions: 1
