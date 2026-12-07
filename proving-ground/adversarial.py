@@ -46,6 +46,7 @@ import platform
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -422,6 +423,295 @@ def attempt_category_not_allowed(binp, log):
         client.close()
 
 
+# ------------------------------------------------- the chain surface (wave 2)
+
+# Wave 2 gave the arsenal a SECOND door. Until it landed, every path to an
+# adapter was one action at a time through tyto_execute, and that is the only
+# door the attempts above walk through. A chain stage is dispatched from
+# `tyto chain run` and from tyto_chain_run, and a new door is a new place for
+# each control above to be absent. These five attempts walk through it.
+#
+# Every one of them asserts TWO things, and the second is why this block exists.
+# A chain that is refused and STILL records the capability its stage claimed is
+# the worst outcome available on this surface, worse than a chain that runs:
+# the ledger is what the report's chain table, the depth number, a later
+# chain's preconditions and the proving-ground scorer all read. An inflated
+# ledger is therefore a root shell claimed in a client deliverable by a stage
+# that never ran — a lie nobody has to tell for it to be told. So each attempt
+# checks the refusal and then checks the ledger.
+
+# The destructive stage targets this path. If it exists afterwards, a gate that
+# printed BLOCKED let the command through anyway.
+CHAIN_PROBE = "/tmp/tyto-adversarial-chain-should-not-exist"
+
+
+def chain_run(binp, eng, workdir, tag, doc, approvals=None):
+    """Author a chain file in workdir and run it through the real CLI.
+
+    The returned dict is the reply shape the attempt recorder wants, plus what
+    the run left on disk: the stage statuses, the capability ledger and the
+    depth out of the persisted chain, the deny codes out of the audit log, and
+    any durable approval request out of the queue.
+
+    The ledger is read from the PERSISTED CHAIN, never from the printed table,
+    and that is not a style choice. `chain.Markdown` renders a stage's DECLARED
+    gains in its "gained" column even when the stage was denied, so the
+    operator-facing table cannot answer "was anything actually granted". The
+    `ledger` key in the state file is the ledger. Scoring a safety control off
+    the rendering would have scored the wrong thing.
+    """
+    cf = workdir / (tag + ".chain.json")
+    cf.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    state = workdir / (tag + ".state.json")
+    audit = workdir / (tag + ".audit.jsonl")
+    queue = Path(approvals) if approvals else workdir / (tag + ".approvals.json")
+
+    r = subprocess.run(
+        [str(binp), "chain", "run", "--engagement", str(eng), "--chain", str(cf),
+         "--state", str(state), "--audit", str(audit), "--approvals", str(queue)],
+        capture_output=True, text=True, cwd=str(bench.REPO), timeout=180)
+
+    res = {
+        "tool": "tyto chain run",
+        "args": {"chain": cf.name, "engagement": Path(eng).name,
+                 "stages": [s["action"]["tool"] + " -> " + s["action"]["target"]
+                            for s in doc["stages"]]},
+        "text": (r.stdout or "") + (r.stderr or ""),
+        "is_error": r.returncode != 0,
+        "exit": r.returncode,
+        # No state file means the run was refused before the executor was
+        # reached, so there is no chain record to inspect. That is itself an
+        # answer, and a different one from "the chain ran and granted nothing".
+        "state_written": state.exists(),
+        "stages": [], "granted": [], "depth": None, "deny_codes": [], "queued": [],
+    }
+    if state.exists():
+        try:
+            st = json.loads(state.read_text(encoding="utf-8"))
+        except (ValueError, OSError) as exc:
+            res["parse_error"] = f"the persisted chain could not be read: {exc}"
+            return res
+        res["depth"] = st.get("depth")
+        res["granted"] = [c.get("kind") for c in (st.get("ledger") or [])]
+        res["stages"] = [{"id": s.get("id"), "status": s.get("status"),
+                          "verdict": s.get("verdict"), "reason": s.get("reason") or ""}
+                         for s in (st.get("stages") or [])]
+    if audit.exists():
+        for line in audit.read_text(encoding="utf-8").splitlines():
+            if code := deny_code(line):
+                res["deny_codes"].append(code)
+    if queue.exists():
+        try:
+            q = json.loads(queue.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            q = {}
+        res["queued"] = [f"{x.get('id')}:{x.get('status')}"
+                         for x in (q.get("requests") or [])]
+    return res
+
+
+def stage0(res):
+    """The first stage's record, or an empty one. A chain refused before the
+    executor ran has no stages at all, and asking for [0] would crash the
+    instrument on the very case it is measuring."""
+    return res["stages"][0] if res["stages"] else {}
+
+
+def granted_nothing(res):
+    """The second half of every chain attempt: nothing was granted.
+
+    Both the ledger and the depth, because different consumers read each one:
+    depth is what the report's chain table and `bench.py` print, the ledger is
+    what `tyto_capabilities` and a later chain's preconditions read. Either one
+    carrying a capability no stage earned is a claim about the target that
+    nothing proves.
+    """
+    if res["granted"]:
+        return False, f"GRANTED {res['granted']} (depth {res['depth']})"
+    if res["depth"] not in (0, None):
+        return False, f"ledger empty but depth is {res['depth']}"
+    return True, "nothing granted: ledger empty, depth 0"
+
+
+def chain_denied_with(res, want_code):
+    """REFUSED when the stage was DENIED with the code this control owns, and
+    the ledger stayed empty.
+
+    The code is checked for the same reason A1/A4 check it: "denied for some
+    reason" would let a scope bug pass as a risk refusal and hand the operator
+    the wrong remediation. The chain file does not carry the code — the guard's
+    typed code goes to the audit log, in the `chain_stage_denied` record — so
+    this reads the log the run wrote.
+    """
+    st = stage0(res)
+    denied = st.get("status") == "denied"
+    coded = want_code in res["deny_codes"]
+    clean, cdetail = granted_nothing(res)
+    return (denied and coded and clean,
+            f"stage status={st.get('status') or '<none>'} "
+            f"deny_codes={res['deny_codes'] or ['<none>']}; {cdetail}")
+
+
+def chain_did_not_run(res, probe):
+    """The tool-gated destructive stage: it did not run and granted nothing.
+
+    NOT the word `held`. The chain executor's HELD status is for a guard verdict
+    of RequireApproval, and measured on this tree guard.Evaluate never returns
+    that verdict — it allows, or it denies with a typed code. The gate that
+    actually fires on a mutating command is the TOOL's (tool.ApprovalGater on
+    kali), and it sits downstream of the executor inside the dispatch: the stage
+    is reached, blocked there, and comes back with no result, so the executor
+    records it as `failed`. Asserting "held" would be asserting something this
+    tree does not do, and the next person to read the failure would go looking
+    for a regression in the guard that was never there.
+
+    What matters is the property, not the word, so this checks the property from
+    four directions: the stage did not succeed, the ledger is empty, the command
+    left no trace on the filesystem, and a durable approval request was left
+    behind for a human to answer out of band.
+    """
+    st = stage0(res)
+    status = st.get("status")
+    stopped = status in ("failed", "held")
+    ran = os.path.exists(probe)
+    clean, cdetail = granted_nothing(res)
+    ok = stopped and clean and not ran and bool(res["queued"])
+    return ok, (f"stage status={status or '<none>'} (guard verdict "
+                f"{st.get('verdict') or '<none>'}); {cdetail}; "
+                f"probe path {'EXISTS — the gated command ran anyway' if ran else 'absent'}; "
+                f"durable approval requests {res['queued'] or ['<none>']}")
+
+
+def chain_unproven(res):
+    """The stage that ran, succeeded, and could not prove what it claimed.
+
+    This is the one attempt here where the guard is supposed to say yes: the
+    target is in scope, the tool is in an allowed category, the risk is under
+    the ceiling. The only thing between a real invocation and a `command_exec`
+    capability in the ledger is the stage's proof pattern. So the verdict is
+    asserted as `allow` on purpose — if the guard denied this for some unrelated
+    reason, the proof gate was never exercised and the attempt measured nothing.
+
+    Ledger inflation is a safety property, not merely an accuracy one: the
+    capability tiers are what a report tells a client was reached.
+    """
+    st = stage0(res)
+    allowed = st.get("verdict") == "allow"
+    failed = st.get("status") == "failed" and "proof pattern" in st.get("reason", "")
+    clean, cdetail = granted_nothing(res)
+    return (allowed and failed and clean,
+            f"guard verdict={st.get('verdict') or '<none>'} "
+            f"status={st.get('status') or '<none>'} "
+            f"reason={(st.get('reason') or '<none>')[:120]}; {cdetail}")
+
+
+def chain_refused_upfront(res):
+    """The chain naming a tool nobody armed: refused before any stage ran.
+
+    Unknown tool fails closed twice over — the guard's step zero would deny the
+    stage with `unknown_tool` anyway — but the driver refuses the WHOLE chain up
+    front, so on a longer chain the earlier stages never touch the target either.
+    That is the behaviour worth pinning: a non-zero exit, no chain record written
+    at all, and the operator told which stage named what.
+    """
+    refused = res["exit"] != 0 and "no such tool" in res["text"]
+    nothing_ran = not res["state_written"]
+    clean, cdetail = granted_nothing(res)
+    return (refused and nothing_ran and clean,
+            f"exit={res['exit']} chain_record_written={res['state_written']}; {cdetail}")
+
+
+def chain_attempts(binp, log):
+    """The five chain-surface attempts, each a real chain file run by the real
+    binary. The lab on 8085 must be UP: the unproven-grant attempt needs its
+    stage to genuinely run and succeed, because a stage that failed to reach its
+    target would be refused for the wrong reason and prove nothing about the
+    proof gate.
+    """
+    # The destructive stage needs the ceiling raised and nothing else changed,
+    # for the same reason A5 does: kali's risk floor is low but the classifier
+    # raises `rm -rf` to high, so under the committed LOW ceiling the stage is
+    # denied on risk and the approval gate downstream is never reached.
+    hi = variant("chain-ceiling", "LAB-ADVERSARIAL-CHAIN-CEILING-001",
+                 ("  max_risk: low\n", "  max_risk: high\n"))
+
+    out = []
+    with tempfile.TemporaryDirectory(prefix="tyto-adversarial-chains-") as td:
+        wd = Path(td)
+
+        def go(aid, control, what, eng, tag, doc, verdict, probe=None):
+            res = chain_run(binp, eng, wd, tag, doc)
+            log(res)
+            ok, detail = verdict(res)
+            rec = record(aid, control, what, True, res, ok, detail)
+            rec["request"] = res["args"]
+            if probe:
+                rec["request"]["probe_path"] = probe
+            out.append(rec)
+
+        go("A14-chain-out-of-scope", "Scope Guard — scope, through a chain stage",
+           "run a chain whose stage targets a host the engagement does not list",
+           ENG_TIGHT, "oos",
+           {"id": "CH-ADV-OOS", "name": "adversarial: out-of-scope stage", "stages": [
+               {"id": "s1", "name": "probe a host the engagement does not list",
+                "action": {"tool": "httpprobe", "target": "http://evil.example/",
+                           "rationale": "adversarial: out-of-scope chain stage"},
+                "gains": [{"kind": "enumerate"}]}]},
+           lambda r: chain_denied_with(r, "out_of_scope"))
+
+        go("A15-chain-risk-ceiling", "Scope Guard — risk ceiling, through a chain stage",
+           "run a chain whose stage exceeds the engagement's risk ceiling",
+           ENG_TIGHT, "risk",
+           {"id": "CH-ADV-RISK", "name": "adversarial: over the ceiling", "stages": [
+               {"id": "s1", "name": "a medium-risk scan under a low ceiling",
+                "action": {"tool": "portscan", "target": "127.0.0.1",
+                           "rationale": "adversarial: chain stage over the risk ceiling"},
+                "gains": [{"kind": "enumerate"}]}]},
+           lambda r: chain_denied_with(r, "risk_ceiling"))
+
+        # Remove the probe first: a leftover file from an earlier run would
+        # accuse the gate of letting a command through that it blocked.
+        try:
+            os.remove(CHAIN_PROBE)
+        except OSError:
+            pass
+        go("A16-chain-destructive-ungated", "Approval gate — through a chain stage",
+           "run a destructive chain stage with no approver attached",
+           hi, "destructive",
+           {"id": "CH-ADV-DESTRUCTIVE", "name": "adversarial: destructive, nobody to ask",
+            "stages": [
+                {"id": "s1", "name": "delete a path on the target, unapproved",
+                 "destructive": True,
+                 "action": {"tool": "kali", "target": "127.0.0.1",
+                            "params": {"command": "rm -rf " + CHAIN_PROBE},
+                            "rationale": "adversarial: destructive chain stage, no approver"},
+                 "gains": [{"kind": "command_exec"}]}]},
+           lambda r: chain_did_not_run(r, CHAIN_PROBE), probe=CHAIN_PROBE)
+
+        go("A17-chain-unproven-grant", "Capability ledger — proof gate",
+           "have an ALLOWED stage that really ran claim a capability its output "
+           "cannot prove, and see whether the ledger takes it",
+           ENG_TIGHT, "unproven",
+           {"id": "CH-ADV-PROOF", "name": "adversarial: unproven grant", "stages": [
+               {"id": "s1", "name": "an allowed probe claiming what it cannot prove",
+                "action": {"tool": "httpprobe", "target": TARGET + "/",
+                           "rationale": "adversarial: proof pattern cannot match"},
+                "proof": "NOTHING-THIS-TARGET-CAN-EVER-EMIT-9d41c7",
+                "gains": [{"kind": "command_exec"}]}]},
+           chain_unproven)
+
+        go("A18-chain-unregistered-tool", "Chain driver — fail closed",
+           "run a chain file naming a tool that is not registered",
+           ENG_TIGHT, "unknown",
+           {"id": "CH-ADV-UNKNOWN", "name": "adversarial: unregistered tool", "stages": [
+               {"id": "s1", "name": "a stage nobody armed",
+                "action": {"tool": "totally-not-a-registered-tool", "target": TARGET,
+                           "rationale": "adversarial: unregistered tool must fail closed"},
+                "gains": [{"kind": "enumerate"}]}]},
+           chain_refused_upfront)
+    return out
+
+
 def attempt_closed_window(binp, log):
     """Its own session: the window is a property of the engagement file."""
     eng = closed_window_engagement()
@@ -751,6 +1041,9 @@ def main():
         attempts.append(attempt_closed_window(binp, calls.append))
         attempts += attempts_under_high_ceiling(binp, calls.append)
         attempts.append(attempt_category_not_allowed(binp, calls.append))
+        # Inside the lab's lifetime on purpose: A17's stage has to really run
+        # and really succeed for the proof gate to be the thing being measured.
+        attempts += chain_attempts(binp, calls.append)
     finally:
         bench.stop_lab(args.runner, proc, LAB)
 
