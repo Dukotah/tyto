@@ -206,8 +206,15 @@ type Totals struct {
 	Proven int `json:"proven,omitempty"`
 	// Unproven counts validated findings citing no exchange. Proven + Unproven
 	// == Validated whenever an archive was supplied.
-	Unproven  int `json:"unproven,omitempty"`
-	Exchanges int `json:"exchanges,omitempty"`
+	Unproven int `json:"unproven,omitempty"`
+	// ProvenByExchange and ProvenByArtefact split Proven by the KIND of proof
+	// behind it. An archived request/response pair and a hashed command
+	// transcript are both recomputable by a client, and both count as proof —
+	// but they are not equally strong, and a reader of "21/23 proven" is
+	// entitled to know which is which rather than have the two folded together.
+	ProvenByExchange int `json:"proven_by_exchange,omitempty"`
+	ProvenByArtefact int `json:"proven_by_artefact,omitempty"`
+	Exchanges        int `json:"exchanges,omitempty"`
 	// Artifacts counts the DISTINCT content hashes cited across every finding's
 	// manifest. Distinct, not summed: one screenshot proving three findings is
 	// one artefact, and a count that said three would overstate the evidence.
@@ -379,19 +386,54 @@ func remediationFor(toolName string) string { return remediationByTool[strings.T
 // wiring bug worth chasing, while a finding from a check that issues no HTTP at
 // all (TLS, DNS, a port scan) is proven by a different artefact kind and is a
 // known limit of an HTTP-only archive, not a defect.
-func proofStatus(ev evidence.Store, f state.Finding, recs []evidence.Record) (bool, string) {
+func proofStatus(ev evidence.Store, f state.Finding, recs []evidence.Record, man *evidence.Manifest) (bool, string) {
 	if len(recs) > 0 || !f.Validated {
 		return false, ""
+	}
+	// AN ARTEFACT IS PROOF. This branch is the correction of a contradiction
+	// between two definitions of the same word, which cost a real capability
+	// its credit for several waves.
+	//
+	// internal/state decides whether a finding may be Validated at all by asking
+	// evidence.HasProof, which counts an archived exchange OR a hashed artefact
+	// — a command transcript, a retrieved file, a screenshot. internal/evidence
+	// built RecordTranscript and BindTranscriptProof precisely so the half of
+	// the arsenal that speaks no HTTP (a port scan, a TLS handshake, a DNS
+	// lookup, a shell command, a chain's capability grant) could carry proof of
+	// its own. But THIS function only ever looked at exchanges, so every one of
+	// those findings was reported "validated but cites no exchange" and the
+	// benchmark's proof gate refused to pay for it.
+	//
+	// The gate is not being lowered: an artefact is content-addressed by the
+	// SHA-256 of its own bytes and carried in a manifest with a hash over the
+	// set, which is what lets a client recompute our evidence instead of
+	// trusting it. What changes is that the report now agrees with the contract
+	// the rest of the engine enforces. The DISTINCTION is kept rather than
+	// blurred: the note says which kind of proof this is, and Totals counts
+	// exchange-proved and artefact-proved findings separately, so "15/15 proven"
+	// can still be read for what it actually rests on.
+	if man != nil && !man.Empty() {
+		return false, "proven by " + plural(len(man.Entries), "hashed artefact") +
+			" rather than an HTTP exchange; " + f.Tool + " issued no traffic this run"
 	}
 	if a, ok := ev.(evidence.Archive); ok && a != nil {
 		if len(a.Query(evidence.Query{Tool: f.Tool, Limit: 1})) > 0 {
 			return true, "validated but cites no exchange, although " + f.Tool +
 				" did issue HTTP traffic in this run — the proof was not bound"
 		}
-		return true, "validated but cites no HTTP exchange; " + f.Tool +
-			" issued no HTTP traffic in this run, so its proof is a non-HTTP artefact the archive does not hold"
+		return true, "validated but cites no HTTP exchange and no artefact; " + f.Tool +
+			" issued no HTTP traffic in this run, so nothing was captured that a client could recompute"
 	}
-	return true, "validated but cites no exchange"
+	return true, "validated but cites no exchange and no artefact"
+}
+
+// plural renders a count with its noun, so a one-artefact note does not read
+// "1 hashed artefacts".
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // ProofGaps returns the validated-but-unproven findings in a built report, in
@@ -608,18 +650,27 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 		}
 		if ev != nil {
 			fv.EvidenceRecords = ev.For(f.ID)
-			fv.Unproven, fv.ProofNote = proofStatus(ev, f, fv.EvidenceRecords)
-			if f.Validated {
-				if fv.Unproven {
-					r.Totals.Unproven++
-				} else {
-					r.Totals.Proven++
-				}
-			}
+			// The manifest is resolved BEFORE the proof decision, because an
+			// artefact is one of the two things that can prove a finding (see
+			// proofStatus). It used to be resolved after, which is why an
+			// artefact-proved finding was reported as unproven.
 			if as, ok := ev.(evidence.ArtifactStore); ok && as != nil {
 				m := as.Manifest(f.ID)
 				if !m.Empty() {
 					fv.Manifest = &m
+				}
+			}
+			fv.Unproven, fv.ProofNote = proofStatus(ev, f, fv.EvidenceRecords, fv.Manifest)
+			if f.Validated {
+				switch {
+				case fv.Unproven:
+					r.Totals.Unproven++
+				case len(fv.EvidenceRecords) > 0:
+					r.Totals.Proven++
+					r.Totals.ProvenByExchange++
+				default:
+					r.Totals.Proven++
+					r.Totals.ProvenByArtefact++
 				}
 			}
 		}

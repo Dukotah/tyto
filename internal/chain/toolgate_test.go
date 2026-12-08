@@ -154,3 +154,106 @@ type blockedErr struct{}
 func (blockedErr) Error() string {
 	return "BLOCKED — human approval required: this action is state-changing / high-impact"
 }
+
+// TestAFailedStageDoesNotDiscardAnIndependentStage is the behaviour change a
+// synthesised chain forced.
+//
+// A chain halts at a DENIAL or a HOLD, and should: both are boundaries. A
+// FAILURE used to halt it too, which is indistinguishable from the right answer
+// for a hand-written ladder — every rung depends on the one below it. But a
+// synthesised proposal mixes an exploitation path with stages that depend on
+// nothing, and the first real run showed the cost: the foothold stage failed and
+// took two independent "reach the disclosed service" stages down with it. Those
+// two were the cheapest, most likely rungs in the proposal, and the operator
+// learned nothing about either.
+func TestAFailedStageDoesNotDiscardAnIndependentStage(t *testing.T) {
+	c := &Chain{ID: "CH-MIXED", Name: "a ladder and an independent rung", Stages: []*Stage{
+		{ID: "s1-foothold", Name: "the rung that fails",
+			Action: StageAction{Tool: "cmdexec", Target: "http://10.0.0.5/diag?host=1"},
+			Proof:  "uid=", Gains: []Capability{{Kind: KindCommandExec, Target: "10.0.0.5"}}},
+		{ID: "s2-dependent", Name: "needs what s1 would have granted",
+			Requires: []Requirement{{Kind: KindCommandExec}},
+			Action:   StageAction{Tool: "cmdexec", Target: "http://10.0.0.5/diag?host=1"},
+			Proof:    "uid=0"},
+		{ID: "s3-independent", Name: "needs nothing from s1",
+			Action: StageAction{Tool: "httpfetch", Target: "http://10.0.0.9:8082"},
+			Proof:  "200", Gains: []Capability{{Kind: KindNetworkPivot, Target: "10.0.0.9"}}},
+	}}
+
+	var ran []string
+	ex := &Executor{Guard: allowAll{}, Run: func(_ context.Context, a action.Action) (*action.Result, error) {
+		ran = append(ran, a.ID)
+		if strings.Contains(a.ID, "s1-foothold") {
+			return &action.Result{ActionID: a.ID, Success: true, Output: "nothing useful"}, nil
+		}
+		return &action.Result{ActionID: a.ID, Success: true, Output: "200 OK"}, nil
+	}}
+	done, err := ex.Execute(context.Background(), c)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+
+	if done.Stages[0].Status != StatusFailed {
+		t.Fatalf("s1 = %s, want failed (its proof did not match)", done.Stages[0].Status)
+	}
+	// The DEPENDENT stage is skipped and says why, naming what it needed.
+	if done.Stages[1].Status != StatusSkipped {
+		t.Errorf("s2 = %s, want skipped: the capability it needs was never granted", done.Stages[1].Status)
+	}
+	if !strings.Contains(done.Stages[1].Reason, "command_exec") {
+		t.Errorf("s2's reason does not name the missing capability: %q", done.Stages[1].Reason)
+	}
+	// The INDEPENDENT stage is attempted, and succeeds.
+	if done.Stages[2].Status != StatusSucceeded {
+		t.Fatalf("s3 = %s / %q, want succeeded: it needed nothing from the failed stage",
+			done.Stages[2].Status, done.Stages[2].Reason)
+	}
+	if len(done.Stages[2].Granted) == 0 {
+		t.Error("the independent stage proved its gain and was granted nothing")
+	}
+	var sawS3 bool
+	for _, id := range ran {
+		if strings.Contains(id, "s3-independent") {
+			sawS3 = true
+		}
+	}
+	if !sawS3 {
+		t.Error("the independent stage never reached the dispatch")
+	}
+}
+
+// A DENIAL still stops everything. Being out of bounds is not a failure to work
+// around: the honest response is to stop, not to try the next thing.
+func TestADeniedStageStillHaltsTheWholeChain(t *testing.T) {
+	c := &Chain{ID: "CH-DENY", Name: "denial halts", Stages: []*Stage{
+		{ID: "s1", Action: StageAction{Tool: "cmdexec", Target: "http://10.0.0.5/x?a=1"}, Proof: "uid="},
+		{ID: "s2-independent", Action: StageAction{Tool: "httpfetch", Target: "http://10.0.0.9/"}, Proof: "200"},
+	}}
+	var ran int
+	ex := &Executor{
+		Guard: denyAll{},
+		Run: func(_ context.Context, a action.Action) (*action.Result, error) {
+			ran++
+			return &action.Result{ActionID: a.ID, Success: true, Output: "200 OK"}, nil
+		},
+	}
+	done, _ := ex.Execute(context.Background(), c)
+	if ran != 0 {
+		t.Fatalf("a denied chain executed %d action(s)", ran)
+	}
+	if done.Stages[0].Status != StatusDenied {
+		t.Fatalf("s1 = %s, want denied", done.Stages[0].Status)
+	}
+	if done.Stages[1].Status != StatusSkipped ||
+		!strings.Contains(done.Stages[1].Reason, "chain halted at stage s1") {
+		t.Fatalf("s2 = %s / %q — a denial must stop the whole chain, independent or not",
+			done.Stages[1].Status, done.Stages[1].Reason)
+	}
+}
+
+type denyAll struct{}
+
+func (denyAll) Evaluate(action.Action) guard.Decision {
+	return guard.Decision{Verdict: guard.VerdictDeny, Code: guard.DenyOutOfScope,
+		Reason: "target is not in scope"}
+}

@@ -119,6 +119,9 @@ class FakeShell:
 
     def __init__(self):
         self.root = False
+        # The working directory a `cd` moved to. A real shell has one; this
+        # simulation used to answer `pwd` with "not found".
+        self.cwd = "/opt/app"
 
     def run(self, cmd):
         parts = [p for p in re.split(r";|&&|\|\||\|", cmd) if p.strip()]
@@ -128,9 +131,40 @@ class FakeShell:
 
     def run_one(self, cmd):
         c = " ".join(cmd.split())
+        # A REAL `sh -c` accepts these and this simulation did not, which is the
+        # same class of unfaithfulness the 2026-12-06 fix above was about: the
+        # lab was answering constructs every real shell supports with
+        # "not found", so it failed the tools that use them and rewarded the
+        # tools that do not. None of this makes the lab EASIER -- no planted
+        # class changes and nothing new is disclosed. It makes the simulation
+        # agree with the shell it is pretending to be.
+        #
+        #   2>&1        stderr redirection: a session wrapper appends it so the
+        #               operator sees the error where it happened. 2>/dev/null
+        #               is accepted the same way -- an adapter probing identity
+        #               writes `id 2>/dev/null || whoami`, and a shell that
+        #               answers that with "not found" is failing the adapter for
+        #               using a construct every shell has.
+        #   $?          the last command's exit status, echoed back as the frame
+        #               a session uses to tell a failed command from a silent one.
+        #   cd <dir>    succeeds silently, as it does when the directory exists.
+        #   pwd         answers with the directory, so a session can confirm it.
+        c = re.sub(r"\s*2>(?:&1|/dev/null)\s*$", "", c).strip()
         low = c.lower()
+        if low == "pwd":
+            return self.cwd + "\n"
+        if low == "cd" or low.startswith("cd "):
+            arg = c[2:].strip().strip("'\"")
+            if arg:
+                self.cwd = arg if arg.startswith("/") else self.cwd.rstrip("/") + "/" + arg
+            return ""
         if low.startswith("echo "):
-            return c[5:].strip().strip('"').strip("'") + "\n"
+            body = c[5:].strip()
+            # `echo MARK-X$?` is how a session frames a command's exit status.
+            # The status is 0 for everything this shell claims to run, which is
+            # the honest answer for a simulation that cannot fail a command.
+            body = body.replace("$?", "0")
+            return body.strip('"').strip("'") + "\n"
         if any(m in low for m in PRIVESC_MARKERS):
             self.root = True
             return ("tar: /dev/null: Cannot write: Success\n"
@@ -144,7 +178,11 @@ class FakeShell:
             return "root\n" if self.root else "svc-deploy\n"
         if low in ("uname -a", "uname"):
             return "Linux northwind-edge 5.15.0-lab #1 SMP x86_64 GNU/Linux\n"
-        if low.startswith("sudo -l"):
+        # Real sudo takes flags before -l, and an operator ALWAYS passes -n on a
+        # target (a bare `sudo -l` can block waiting for a password, which hangs
+        # the session). Matching only the bare form meant the lab answered the
+        # correct invocation with "not found".
+        if re.match(r"^sudo(\s+-[a-zA-Z]+)*\s+-l\b", low):
             return SUDO_L
         if "deploy.env" in low:
             return DEPLOY_ENV

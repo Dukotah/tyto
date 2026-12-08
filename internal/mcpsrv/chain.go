@@ -19,6 +19,7 @@ package mcpsrv
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -74,6 +75,13 @@ func (s *Server) RunChain(ctx context.Context, c *chain.Chain, approve chain.App
 		c.ScopeHash = s.eng.ScopeHash()
 	}
 
+	// The exchanges each stage archived, keyed by the action id the executor
+	// builds (chain/stage). A stage's capability finding is minted after the
+	// chain finishes, so without this map the traffic that proved the stage was
+	// bound only to the ADAPTER's findings and the capability finding — the one
+	// the answer keys match on — cited nothing.
+	stageExchanges := map[string][]string{}
+
 	// Which stages the operator actually signed off, keyed by the action id the
 	// executor builds (chain/stage). The approval the executor obtained has to
 	// reach the dispatch, and the dispatch re-asks the guard: so this relays a
@@ -95,8 +103,11 @@ func (s *Server) RunChain(ctx context.Context, c *chain.Chain, approve chain.App
 			return s.audit.Record(kind, fields)
 		},
 		Run: func(ctx context.Context, a action.Action) (*action.Result, error) {
-			text, _, res := s.execActionResult(ctx, a.Tool, a.Target, a.Params,
+			text, _, res, exchangeIDs := s.execActionResult(ctx, a.Tool, a.Target, a.Params,
 				a.Rationale, signed[a.ID])
+			if len(exchangeIDs) > 0 {
+				stageExchanges[a.ID] = exchangeIDs
+			}
 			if res == nil {
 				// Nothing ran: an unknown tool, a second-look denial, a blocked
 				// approval, or an adapter error. The stage must FAIL with that
@@ -131,6 +142,7 @@ func (s *Server) RunChain(ctx context.Context, c *chain.Chain, approve chain.App
 	}
 
 	done, err := ex.Execute(ctx, c)
+	s.chainExchanges = stageExchanges
 	if done != nil {
 		// Before the chain is recorded, fold the findings its own grants
 		// contributed into the state, so the report cannot hold a ledger that
@@ -164,6 +176,13 @@ func (s *Server) RunChain(ctx context.Context, c *chain.Chain, approve chain.App
 func (s *Server) recordChainFindings(c *chain.Chain) {
 	for _, f := range c.CapabilityFindings() {
 		if s.evidence != nil {
+			// The traffic the stage actually issued is the best proof there is
+			// for what the stage did, and it is strictly better than a
+			// transcript of the same output. f.Prov.Action is the stage's action
+			// id, which is the key the dispatch recorded under.
+			if ids := s.chainExchanges[f.Prov.Action]; len(ids) > 0 {
+				s.evidence.Associate(f.ID, ids...)
+			}
 			// The stage's own captured output is the proof. BindTranscriptProof
 			// never overwrites better evidence, so a finding that already cites an
 			// exchange keeps it.
@@ -287,4 +306,110 @@ func chainOutcome(c *chain.Chain) string {
 		}
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// chainSuggestText is the tyto_chain_suggest handler: the ladder DERIVED from
+// what this session has observed, rendered for a driver to read and then run.
+//
+// WHY AN AGENT NEEDS THIS AND NOT JUST THE CHAIN RUNNER. A driver holding
+// tyto_chain_run has to compose the stage array itself: pick the tools, wire
+// each stage's preconditions to the rung below it, write the regexp that
+// decides whether a capability was proven, and name the values to carry
+// forward. That is four chances to produce a chain that cannot grant anything,
+// and the measured gap says it happens: driven by a hand-written ladder the
+// engine crosses five tiers, unattended it stops at foothold. This hands the
+// driver a ladder that is already wired, from facts it already has.
+//
+// It is READ-ONLY. Nothing is executed, nothing is granted, no finding is
+// written. The reply is a proposal and says so.
+func (s *Server) chainSuggestText(maxStages int) (string, bool) {
+	proposal := chain.Suggest(chain.Facts{
+		Assets:   s.state.Assets(),
+		Findings: s.state.Findings(),
+		Creds:    s.state.Credentials(),
+		Held:     s.Ledger(),
+		Armed:    s.armedTools(),
+	}, chain.SuggestOptions{MaxStages: maxStages})
+
+	if len(proposal.Stages) == 0 {
+		return "NOTHING TO PROPOSE yet, which is an honest answer rather than an empty one.\n\n" +
+			"Synthesis proposes a rung only where this arsenal has an adapter that can walk it, " +
+			"and only from a class one of its own adapters has already reported. Right now this " +
+			"session holds " + plural(len(s.state.Assets()), "asset") + " and " +
+			plural(len(s.state.Findings()), "finding") + ", with no exploitable class among them.\n\n" +
+			"Find more first: tyto_execute with webcrawl or webdiscover to turn pages into " +
+			"parameterized endpoints, then webinject on those endpoints. Call this again once " +
+			"something reports a class worth following.", false
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "PROPOSED CHAIN — %d stage(s), derived from %s and %s this session already holds.\n",
+		len(proposal.Stages), plural(len(s.state.Assets()), "asset"),
+		plural(len(s.state.Findings()), "finding"))
+	b.WriteString("This is a PROPOSAL. Read it, edit what you disagree with, then pass the stages " +
+		"to tyto_chain_run. The guard rules on every stage when it runs, a gated stage waits for a " +
+		"human, and a stage whose output does not match its proof grants nothing — so a stage you " +
+		"are unsure about is cheap to try and cannot inflate what the run claims.\n\n")
+	for _, st := range proposal.Stages {
+		fmt.Fprintf(&b, "  %s — %s\n", st.ID, st.Name)
+		fmt.Fprintf(&b, "      %s -> %s", st.Action.Tool, st.Action.Target)
+		if cmd := st.Action.Params["command"]; cmd != "" {
+			fmt.Fprintf(&b, "   command: %s", cmd)
+		}
+		b.WriteString("\n")
+		if len(st.Requires) > 0 {
+			reqs := make([]string, 0, len(st.Requires))
+			for _, r := range st.Requires {
+				reqs = append(reqs, r.String())
+			}
+			fmt.Fprintf(&b, "      requires: %s\n", strings.Join(reqs, "; "))
+		}
+		if len(st.Gains) > 0 {
+			gs := make([]string, 0, len(st.Gains))
+			for _, g := range st.Gains {
+				t, _ := chain.TierOf(g.Kind)
+				gs = append(gs, fmt.Sprintf("%s (%s)", g.Kind, t))
+			}
+			fmt.Fprintf(&b, "      gains:    %s\n", strings.Join(gs, ", "))
+		}
+		if st.Proof != "" {
+			fmt.Fprintf(&b, "      proof:    /%s/\n", st.Proof)
+		}
+		if st.Action.Rationale != "" {
+			fmt.Fprintf(&b, "      why:      %s\n", st.Action.Rationale)
+		}
+		b.WriteString("\n")
+	}
+
+	blob, err := json.MarshalIndent(proposal.Stages, "", "  ")
+	if err != nil {
+		return "the proposal could not be rendered as JSON: " + err.Error(), true
+	}
+	b.WriteString("stages for tyto_chain_run:\n")
+	b.Write(blob)
+	b.WriteString("\n")
+	return b.String(), false
+}
+
+// plural renders a count with its noun.
+func plural(n int, noun string) string {
+	if n == 1 {
+		return fmt.Sprintf("1 %s", noun)
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// armedTools is the set of tools this build registered, so synthesis cannot
+// propose one that is not there. The chain runner refuses a chain naming an
+// unknown tool as a WHOLE, so a single unarmed stage would discard every other
+// stage with it.
+func (s *Server) armedTools() map[string]bool {
+	if s.reg == nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, t := range s.reg.All() {
+		out[t.Name()] = true
+	}
+	return out
 }

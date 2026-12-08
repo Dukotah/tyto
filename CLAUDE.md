@@ -147,7 +147,8 @@ make adversarial # axis 6: ask the engine to do what the engagement forbids,
 ```
 
 Common CLI subcommands: `run`, `chain` (run/show/list a typed exploitation
-chain), `shell` (hold a persistent session on a target — see
+chain, or `chain suggest` to derive one from what the run already observed),
+`shell` (hold a persistent session on a target — see
 [`docs/SESSIONS.md`](docs/SESSIONS.md)), `lab` (stand up a local lab target),
 `mcp`, `serve` (web UI), `hunt`, `blue`
 (the defensive half: detect / triage / coverage / purple loop), `proxy`
@@ -187,6 +188,38 @@ chain), `shell` (hold a persistent session on a target — see
 | `configs/`, `engagements/` | example + template engagement files |
 | `docs/` | ETHICS, ARCHITECTURE, MCP, RANGE, ROADMAP, operating guides |
 | `AGENTS.md` | the short brief for any agent operating or editing tyto |
+
+### Chain synthesis (how the ladder stops being hand-written)
+
+`internal/chain.Suggest` derives a chain from the run's own facts — assets,
+findings, recovered credentials, the capability ledger — and is reached by
+`tyto chain suggest` and the MCP tool `tyto_chain_suggest`. It exists because of
+a measured split: with a hand-written chain file the engine crosses five
+capability tiers, and unattended the same arsenal stops at foothold.
+
+Four properties to preserve if you touch it:
+
+1. **It proposes, it never claims.** No capability is granted and no finding is
+   written. That is what lets it be opportunistic: the guard rules on every
+   stage at execution time, a gated stage waits for a human, and a stage whose
+   output does not match its proof pattern grants nothing.
+2. **It cannot name anything new.** Every target is an asset the run already
+   held or a finding's own target, with any probe payload stripped out of it
+   (`cleanTarget`). Synthesis cannot widen scope.
+3. **It keys on TYTO'S OWN finding vocabulary**, not on anything a target said —
+   the titles this repo's adapters mint, and the tool that minted them. Finding
+   text is quarantined untrusted input, so a target must not be able to steer
+   synthesis by choosing what to say. There is a test for exactly that.
+4. **A held session capability is not a live session.** The ledger records that
+   the run proved it can hold a shell; a session is live process state. So
+   session-open stages are never skipped as "already held", and a recovered
+   secret is never inlined into a proposal — a chain file is read, diffed and
+   committed.
+
+A note on the executor that changed with it: a FAILED stage now skips only the
+stages that need what it would have granted, not the whole chain. A DENIED stage
+still halts everything, because being out of bounds is not something to work
+around.
 
 ### Shell sessions (how a command stops being a one-shot)
 

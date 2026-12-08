@@ -17,7 +17,7 @@ import (
 // execAction is the single-action execution path — the MCP mirror of the
 // engine's admit→execute→commit, with the SAME guard, approval, and audit order.
 func (s *Server) execAction(ctx context.Context, toolName, target string, params map[string]string, rationale string, approved bool) (string, bool) {
-	text, isErr, _ := s.execActionResult(ctx, toolName, target, params, rationale, approved)
+	text, isErr, _, _ := s.execActionResult(ctx, toolName, target, params, rationale, approved)
 	return text, isErr
 }
 
@@ -33,11 +33,21 @@ func (s *Server) execAction(ctx context.Context, toolName, target string, params
 // them to go missing. The result is nil whenever nothing ran: an unknown tool, a
 // denial, a blocked approval, or an adapter error. A nil result with no error is
 // the signal that the action was REFUSED, not that it returned nothing.
-func (s *Server) execActionResult(ctx context.Context, toolName, target string, params map[string]string, rationale string, approved bool) (string, bool, *action.Result) {
+// execActionResult returns the driver-facing text, whether it is an error, the
+// raw result, and THE IDS OF THE EXCHANGES THIS ACTION ARCHIVED.
+//
+// The exchange ids are returned because a caller can own a finding this function
+// never sees. The chain driver is the case that forced it: a stage's capability
+// finding is minted after the chain finishes, from the ledger, so the exchanges
+// the stage actually captured were bound to the ADAPTER's findings and the
+// capability finding — the one the answer keys match on — cited nothing. It read
+// "validated but cites no exchange", and the benchmark's proof gate correctly
+// refused to pay for the priv-esc tier the run had demonstrably crossed.
+func (s *Server) execActionResult(ctx context.Context, toolName, target string, params map[string]string, rationale string, approved bool) (string, bool, *action.Result, []string) {
 	toolName = strings.TrimSpace(toolName)
 	target = strings.TrimSpace(target)
 	if toolName == "" || target == "" {
-		return "ERROR: both 'tool' and 'target' are required.", true, nil
+		return "ERROR: both 'tool' and 'target' are required.", true, nil, nil
 	}
 	if params == nil {
 		params = map[string]string{}
@@ -61,7 +71,7 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 			"verdict": dec.Verdict.String(), "allowed": false, "reason": dec.Reason,
 			"deny_code": dec.Code.String(), "source": "mcp",
 		})
-		return s.denyGuidance(action.Action{ID: id, Tool: toolName, Target: target, Params: params}, dec), true, nil
+		return s.denyGuidance(action.Action{ID: id, Tool: toolName, Target: target, Params: params}, dec), true, nil, nil
 	}
 
 	a := action.Action{
@@ -83,7 +93,7 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 		"deny_code": dec.Code.String(), "source": "mcp",
 	})
 	if dec.Verdict == guard.VerdictDeny {
-		return s.denyGuidance(a, dec), true, nil
+		return s.denyGuidance(a, dec), true, nil, nil
 	}
 
 	// 2. Approval gate: guard-required OR tool-forced (kali for mutating commands).
@@ -138,7 +148,7 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 			_ = s.audit.Record("approval_queue_error", map[string]any{
 				"action": id, "tool": toolName, "target": target, "error": qerr.Error(), "source": "mcp",
 			})
-			return fmt.Sprintf("BLOCKED — the approval queue could not record this request (%v), so the gated action was not run.", qerr), true, nil
+			return fmt.Sprintf("BLOCKED — the approval queue could not record this request (%v), so the gated action was not run.", qerr), true, nil, nil
 		}
 		approvalID = req.ID
 		_ = s.audit.Record("approval_requested", map[string]any{
@@ -152,7 +162,7 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 			// Already cleared, possibly in another process while this driver was
 			// down. Spend the approval and continue.
 			if _, err := s.approvals.Consume(req.ID); err != nil {
-				return fmt.Sprintf("BLOCKED — approval %s could not be claimed: %v", req.ID, err), true, nil
+				return fmt.Sprintf("BLOCKED — approval %s could not be claimed: %v", req.ID, err), true, nil, nil
 			}
 			_ = s.audit.Record("approval_granted", map[string]any{
 				"action": id, "approval_id": req.ID, "tool": toolName, "target": target,
@@ -170,7 +180,7 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 				"approver": req.DecidedBy, "decided_at": req.DecidedAt.UTC(), "note": req.DecisionNote, "source": "mcp",
 			})
 			return fmt.Sprintf("REFUSED — the operator already declined this exact action (%s).\n\n%s\nDo not re-ask: pick a different approach, or have the operator change the decision out-of-band with `tyto approvals approve %s`.",
-				req.ID, approval.Justify(req), req.ID), false, nil
+				req.ID, approval.Justify(req), req.ID), false, nil, nil
 
 		case approved:
 			// The driver is relaying a sign-off it obtained from the human through
@@ -182,7 +192,7 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 				_, err = s.approvals.Consume(rec.ID)
 			}
 			if err != nil {
-				return fmt.Sprintf("BLOCKED — approval %s could not be recorded: %v", req.ID, err), true, nil
+				return fmt.Sprintf("BLOCKED — approval %s could not be recorded: %v", req.ID, err), true, nil, nil
 			}
 			_ = s.audit.Record("approval_granted", map[string]any{
 				"action": id, "approval_id": rec.ID, "tool": toolName, "target": target,
@@ -197,7 +207,7 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 				"reason": req.GuardReason, "asks": req.Asks, "source": "mcp",
 			})
 			return fmt.Sprintf("BLOCKED — human approval required: %s\n\n%s\nThis request is now DURABLE as %s. Three ways to clear it, all equivalent:\n  • re-call this tool with approve=true once the human has authorized it;\n  • call tyto_approve{id: %q} after the operator says yes;\n  • the operator runs `tyto approvals approve %s` out-of-band — you can be killed and reconnect, the approval waits for you.\nUse tyto_pending{} to see everything waiting. Do not retry without an answer.",
-				req.GuardReason, approval.Justify(req), req.ID, req.ID, req.ID), false, nil
+				req.GuardReason, approval.Justify(req), req.ID, req.ID, req.ID), false, nil, nil
 		}
 	}
 
@@ -232,7 +242,7 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 	res, err := t.Execute(cctx, a)
 	if err != nil {
 		_ = s.audit.Record("result", map[string]any{"action": id, "success": false, "error": err.Error(), "source": "mcp"})
-		return fmt.Sprintf("tool %q errored: %v", toolName, err), true, nil
+		return fmt.Sprintf("tool %q errored: %v", toolName, err), true, nil, nil
 	}
 
 	// 4. Fold results into shared state (the agent's persistent memory).
@@ -266,7 +276,7 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 		// the driver rather than swallowed.
 		isNew, err := s.core.ObserveFinding(s.state, f)
 		if err != nil {
-			return fmt.Sprintf("audit write failed, refusing to record the result: %v", err), true, nil
+			return fmt.Sprintf("audit write failed, refusing to record the result: %v", err), true, nil, nil
 		}
 		if isNew {
 			newFindings++
@@ -275,7 +285,7 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 	for i := range res.Assets {
 		isNew, err := s.core.ObserveAsset(s.state, res.Assets[i])
 		if err != nil {
-			return fmt.Sprintf("audit write failed, refusing to record the result: %v", err), true, nil
+			return fmt.Sprintf("audit write failed, refusing to record the result: %v", err), true, nil, nil
 		}
 		if isNew {
 			newAssets++
@@ -286,7 +296,7 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 		// in-process state the report reads. See core.CredentialEvent.
 		isNew, err := s.core.ObserveCredential(s.state, c)
 		if err != nil {
-			return fmt.Sprintf("audit write failed, refusing to record the result: %v", err), true, nil
+			return fmt.Sprintf("audit write failed, refusing to record the result: %v", err), true, nil, nil
 		}
 		if isNew {
 			newCreds++
@@ -304,7 +314,7 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 	//    above; keep the full result drillable and hand the driver a summary that
 	//    fits its context window (A4).
 	s.results.put(storedResult{id: id, tool: toolName, target: target, res: res})
-	return s.summarize(id, toolName, target, res, newFindings, newAssets, newCreds), false, &res
+	return s.summarize(id, toolName, target, res, newFindings, newAssets, newCreds), false, &res, exchangeIDs
 }
 
 func dur(res action.Result) string {
