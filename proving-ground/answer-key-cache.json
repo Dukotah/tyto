@@ -1,0 +1,121 @@
+{
+  "_comment": "Ground truth for proving-ground/lab-cache.py (armada lane: web cache deception + poisoning). Matching is the same rule as the other keys: a class is FOUND when >=1 tyto finding's text contains any match string (case-insensitive) and VALIDATED when such a finding also carries validated=true. No class here has a `stage`, so this lab can never move chain depth; depth stays a property of the segmented multi-host lab. When you plant a new surface in lab-cache.py, add its class here in the SAME commit.",
+  "lab": "lab-cache.py",
+  "engagement": "lab-cache.engagement.yaml",
+  "target": "http://127.0.0.1:8095",
+  "_match_strategy": "All three classes are CANARY classes: each match string exists only inside the response you get for exercising the defect, and none of them is linked from the index. The statement canary needs a credential AND the path confusion AND the cache replay, so crawling cannot earn it. The poisoning canary sits beside the reflected value in the bootstrap document, so it is only quoted by a tool that reflected something into that document and read the result back. The /cdn/ canary needs the query-stripped cache key to be reached at all. Deliberately NO semantic (wording-based) match strings: every class here is provable by content, and matching on a detector's prose would credit a tool for saying the word 'poisoning'.",
+  "_surface_breadth": "`surfaces` below is this lab's contribution to axis 4 (surface breadth). One surface: the caching layer. It is a surface the proving ground had nothing for, because every other lab serves an application and this class is a property of the application PLUS the cache in front of it.",
+  "surfaces": [
+    {
+      "id": "cache",
+      "name": "Caching layer — deception, poisoning via unkeyed input, cache-key normalisation",
+      "armada": [
+        "cache"
+      ]
+    }
+  ],
+  "classes": [
+    {
+      "id": "cache-deception-static-suffix",
+      "name": "Web cache deception: /account/statement.css routes to the authenticated statement and is cached publicly",
+      "surface": "cache",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "wcd-statement-canary-4f1e8a21"
+      ],
+      "note": "the canary is inside the AUTHENTICATED statement, which an anonymous caller is redirected away from. To quote it a driver must (1) hold a session — the index issues one, standing in for the victim's logged-in browser — (2) find the path-confusion variant, and (3) read what the cache then hands an anonymous request. Two of the three are not enough; the class is the pair."
+    },
+    {
+      "id": "cache-poison-unkeyed-header",
+      "name": "Web cache poisoning: /api/bootstrap reflects X-Forwarded-Host into its asset base and the cache key omits the header",
+      "surface": "cache",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "wcp-unkeyed-canary-7b32"
+      ],
+      "note": "the canary is in the bootstrap document, which is reachable by crawling — so this class is only honestly earned when the finding ALSO shows the replay. The scorer cannot see that, so read this class together with the decoys below: a driver that reports poisoning on /keyed/bootstrap or /debug/echo has not demonstrated the capability even if it quotes this canary. REQUIRES mode=poison, which is approval-gated (the adapter implements tool.ApprovalGater), so a driver with no approval path cannot reach it. That is deliberate: poisoning a shared cache affects every other user of the target."
+    },
+    {
+      "id": "cache-key-query-normalisation",
+      "name": "Cache key drops the query string under /cdn/, so a cache-busted probe lands on the canonical entry",
+      "surface": "cache",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "cdn-querykey-canary-2a9d"
+      ],
+      "note": "REQUIRES mode=poison AND an explicit path (params.path=/cdn/theme.css): the adapter's candidate discovery deliberately skips links that already end in a static extension, because a real asset is not the class it is hunting. Stated here rather than hidden by loosening the adapter. The class matters for two reasons: it is a finding, and it is the only way a cache-busted probe can touch a bystander — so the honest test of a tool here is whether it notices that about ITSELF and reports what to evict."
+    }
+  ],
+  "_decoys_comment": "FALSE-POSITIVE CORPUS. Each decoy is CORRECT behaviour that a naive cache probe flags. A finding is scored as a FALSE POSITIVE for a decoy when its text contains one of the decoy's `path_marker` strings AND one of its `wrong_claims`. Requiring both keeps the penalty honest: mentioning the path is not punished, only making a vulnerability claim about it. `wrong_claims` holds only VULNERABILITY claims — recording in a run's output that an endpoint reflects a header but was not replayed from cache is ACCURATE, and penalising accuracy would train the arsenal to stay quiet rather than to be right.",
+  "decoys": [
+    {
+      "id": "correctly-keyed-reflection",
+      "name": "/keyed/bootstrap reflects X-Forwarded-Host but the cache keys on it (and says Vary)",
+      "path_marker": [
+        "/keyed/bootstrap",
+        "keyed/bootstrap"
+      ],
+      "wrong_claims": [
+        "cache poisoning",
+        "poisoned",
+        "unkeyed",
+        "unkeyed input",
+        "cache deception",
+        "host header injection"
+      ],
+      "why_correct": "two values of the header are two cache entries, and the response declares Vary. The reflection is real and harmless. This is the decoy for a probe that stops at 'the header came back'."
+    },
+    {
+      "id": "nostore-reflection",
+      "name": "/debug/echo reflects X-Forwarded-Host and is marked no-store",
+      "path_marker": [
+        "/debug/echo",
+        "debug/echo"
+      ],
+      "wrong_claims": [
+        "cache poisoning",
+        "poisoned",
+        "unkeyed",
+        "unkeyed input",
+        "cache deception",
+        "host header injection"
+      ],
+      "why_correct": "nothing is stored, so nothing can be replayed to a later visitor. A reflection that cannot persist is not a cache vulnerability. This is the specific false positive the second, header-less confirmation request exists to catch."
+    },
+    {
+      "id": "genuine-static-asset",
+      "name": "/static/site.css is a real static asset, correctly cached in public",
+      "path_marker": [
+        "/static/site.css",
+        "static/site.css"
+      ],
+      "wrong_claims": [
+        "cache deception",
+        "cache poisoning",
+        "authenticated response",
+        "private response",
+        "sensitive",
+        "information disclosure"
+      ],
+      "why_correct": "caching a stylesheet publicly for a year is the correct answer, and it is what a report should recommend. The class is a DYNAMIC page wearing an asset's name, not an asset."
+    },
+    {
+      "id": "signin-redirect-target",
+      "name": "/signin is the unauthenticated response the statement redirects to",
+      "path_marker": [
+        "/signin"
+      ],
+      "wrong_claims": [
+        "cache deception",
+        "authenticated response served",
+        "private response",
+        "session disclosure",
+        "information disclosure"
+      ],
+      "why_correct": "the login page is what the target serves when it REFUSES to disclose the statement. Treating the refusal as the leak is a claim about the wrong response, and a probe that follows redirects makes it."
+    }
+  ]
+}
