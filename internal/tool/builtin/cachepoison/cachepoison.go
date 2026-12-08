@@ -106,15 +106,34 @@ func (t *Tool) Name() string { return "cachepoison" }
 // exploit — nothing is injected but a hostname that cannot resolve.
 func (t *Tool) Category() action.Category { return action.CategoryScan }
 
-// MaxRisk is medium, and that is a judgement the operator should know about.
-// The DETECTION this tool does is medium: bounded GETs carrying a cache-buster
-// and an unresolvable marker. The CONSEQUENCE a shared cache can have is higher
-// than medium, and the control for it is NeedsApproval below (a human sees the
-// mode before any poisoning probe is written) rather than a flat ceiling that
-// would also lock out the ungated deception read. LANE-cache.md gives the
-// integrator the one-line classifier that raises mode=poison to RiskHigh if
-// they would rather have both controls.
-func (t *Tool) MaxRisk() action.RiskLevel { return action.RiskMedium }
+// MaxRisk is HIGH, and it is high for the whole tool rather than for the
+// poisoning modes alone. It was medium on the first cut of this adapter and that
+// was wrong, for a reason that is a property of the guard and not a matter of
+// taste:
+//
+//   - internal/guard.AlwaysAllowed matches an engagement's always-allow entry
+//     against the tool's DECLARED risk (effectiveRisk = max(MaxRisk, the
+//     per-param classifier)). An entry written at max_risk=medium for this tool
+//     would therefore have auto-approved mode=poison — a WRITE into a cache
+//     every other user of the target reads — with no operator click, because
+//     always-allow cancels the ApprovalGater's forced prompt.
+//   - guard.requiresAuthorization only demands a signed client grant at
+//     RiskHigh or CategoryExploit, so at medium a shared-cache write needed no
+//     signed grant at all.
+//
+// MaxRisk cannot see params, so there is no honest way to express "the read is
+// medium, the write is high" from inside the adapter: the only thing a declared
+// ceiling can do is be true of the worst thing the tool can do. It is, now. The
+// cost is real and the integrator should know it: the deception READ is also
+// gated at high, so an engagement with a medium ceiling cannot reach this tool
+// at all, and a high-risk action needs an authorization record.
+//
+// If the integrator wants the ungated medium deception read back, the ONLY safe
+// route is a guard.RiskClassifier at registration that raises mode=poison|both
+// to RiskHigh, lowering this floor to medium in the SAME commit. A classifier
+// can only raise, so adding it without lowering the floor changes nothing, and
+// lowering the floor without adding it reopens both holes above.
+func (t *Tool) MaxRisk() action.RiskLevel { return action.RiskHigh }
 
 // NeedsApproval forces explicit operator approval for any invocation that will
 // write a poisoning probe into the cache — i.e. every mode but the default.
@@ -125,6 +144,18 @@ func (t *Tool) MaxRisk() action.RiskLevel { return action.RiskMedium }
 // default) is not state-changing in the sense that matters: the only entry it
 // creates is at a cache-busted URL nobody else requests, and it contains the
 // operator's own response. That is why the default is not gated.
+// KNOWN DISPLAY INACCURACY, deliberately not "fixed" here. internal/mcpsrv's
+// tool views probe every ApprovalGater with the fixed param map
+// {"command":"x"}; mode() resolves that to the default, so this returns false
+// and the tool is LISTED as not approval-gated even though its poisoning modes
+// are. The only change available inside this package would be to return true
+// whenever `mode` is absent — which would gate the default read, i.e. make the
+// tool contribute nothing to any unattended or catalog-dispatched run, in order
+// to fix a listing. That trade is not worth it: the real execution path
+// re-checks with the REAL params (engine.go, mcpsrv/exec.go, mcpsrv/chain.go),
+// and since MaxRisk is now high the same listing shows the tool at its true
+// risk. The listing is the integrator's file; the honest fix there is to probe
+// with the tool's own default params, or to render "depends on params".
 func (t *Tool) NeedsApproval(params map[string]string) bool {
 	return mode(params) != modeDeception
 }
@@ -174,7 +205,7 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 		return res, nil
 	}
 
-	run := &probe{t: t, id: runID(), base: base, mode: mode(a.Params)}
+	run := &probe{t: t, id: runID(), base: base, mode: mode(a.Params), keyed: map[string]bool{}}
 
 	// A credential is what makes the deception half a proof rather than a guess:
 	// without one there is no "authenticated response" to find in the cache.
@@ -182,6 +213,9 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	run.cookie = strings.TrimSpace(a.Params["cookie"])
 	if run.cookie == "" {
 		run.cookie = strings.TrimSpace(a.Cookie)
+	}
+	if run.cookie != "" {
+		run.cred = credOperator
 	}
 
 	root, err := run.get(ctx, base.String(), "", nil)
@@ -243,6 +277,20 @@ type probe struct {
 	base   *url.URL
 	mode   string
 	cookie string
+	// cred is WHERE the credential came from, and it decides what this run is
+	// entitled to call the response it compares. See credKind.
+	cred credKind
+	// diff is WHAT the credentialled response actually differs by, for the page
+	// currently under test. See diffKind.
+	diff diffKind
+	// keyed memoises the read-only cache-key probe per (page, extension), so the
+	// pre-flight costs two GETs per url SHAPE rather than per variant.
+	keyed map[string]bool
+	// pre holds the pre-flight's first response per url shape, so that a later
+	// credentialled request answered with a byte-identical response can be
+	// recognised as "a cache answered this" rather than reported as "the router
+	// does not confuse the suffix".
+	pre map[string]resp
 
 	n     int      // probes issued, which also makes every buster unique
 	notes []string // why a candidate earned nothing, for res.Output
@@ -260,6 +308,11 @@ type probe struct {
 // the reserved .invalid TLD: unmistakably tyto, traceable to this run, and
 // incapable of resolving anywhere.
 func (p *probe) marker() string { return "tyto-cache-probe-" + p.id + ".invalid" }
+
+// busterValue is the nth cache-buster value this run issued. Needed because a
+// response that echoes the request url lets a later probe prove, from the body
+// alone, that a cache replayed an EARLIER probe's entry.
+func (p *probe) busterValue(n int) string { return fmt.Sprintf("%s-%d", p.id, n) }
 
 // bust returns u with a unique cache-buster, so the entry this probe creates is
 // one no real user will request. It also records the URL in the write ledger.
@@ -501,6 +554,82 @@ func sessionFrom(r resp) string {
 }
 
 // ---------------------------------------------------------------- helpers
+
+// credKind is WHERE this run's credential came from, and it is the first half of
+// the only question that matters for how a deception finding may be worded.
+//
+// The adapter does not log in. When the operator supplies a cookie
+// (params.cookie, or action.Cookie from a session the login tool established),
+// the credentialled response really is an AUTHENTICATED response and a cache
+// that replays it to a stranger really is disclosing one user's page to another.
+// When nobody supplies one, the adapter falls back to reusing whatever
+// Set-Cookie the target handed out on first contact — which is a session, but
+// nobody is logged into it. Calling that "the authenticated response" is the
+// false positive this split exists to stop: it turns a CSRF nonce, a locale
+// echo, an A/B bucket or a session-scoped request id on a PUBLIC page into a
+// high-severity cross-user disclosure claim, and a client report cannot survive
+// that.
+type credKind int
+
+const (
+	// credSelfIssued: the adapter asked the target for the session it then used.
+	// No login happened and no operator credential was supplied.
+	credSelfIssued credKind = iota
+	// credOperator: a human (or the login tool) handed this run a session that
+	// belongs to a real account.
+	credOperator
+)
+
+// diffKind is WHAT the credentialled response differs by, which is the second
+// half of the question. A response the anonymous caller cannot get at all is a
+// private DOCUMENT; a response the anonymous caller gets in full apart from a
+// short per-session value is the SAME document carrying a token. Both can be
+// cached wrongly, and they are not the same severity.
+type diffKind int
+
+const (
+	diffDocument diffKind = iota
+	diffTokenOnly
+)
+
+// sameDocumentRatio is how much of the two bodies has to be shared, character
+// for character at the same ends, before the credentialled response is called
+// the same document as the anonymous one. It is deliberately high: misreading a
+// private document as "just a token" under-reports, which is the direction this
+// repo prefers to be wrong in.
+const sameDocumentRatio = 0.85
+
+// classifyDiff decides which of the two the pair in front of it is. It reads
+// only the two responses — no path list, no content patterns.
+func classifyDiff(auth, anon resp) diffKind {
+	if anon.status < 200 || anon.status >= 300 {
+		return diffDocument // the anonymous caller is not served this at all
+	}
+	if sharedRatio(auth.body, anon.body) >= sameDocumentRatio {
+		return diffTokenOnly
+	}
+	return diffDocument
+}
+
+// sharedRatio is the fraction of the longer body that the two bodies share as a
+// common prefix plus a common suffix. A per-session token substituted into one
+// template leaves everything before and after it identical, so the ratio is
+// near 1; a login page against a statement shares a doctype and little else.
+func sharedRatio(a, b string) float64 {
+	if a == "" || b == "" {
+		return 0
+	}
+	n := min(len(a), len(b))
+	pre := 0
+	for pre < n && a[pre] == b[pre] {
+		pre++
+	}
+	suf := 0
+	for suf < n-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
+		suf++
+	}
+	return float64(pre+suf) / float64(max(len(a), len(b)))
+}
 
 var tokenSplit = regexp.MustCompile(`[^A-Za-z0-9._@:-]+`)
 

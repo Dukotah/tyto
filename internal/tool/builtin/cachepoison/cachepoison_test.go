@@ -43,6 +43,11 @@ type front struct {
 	keyQuery bool
 	// keyHeader, when set, is included in the key — a CORRECTLY keyed cache.
 	keyHeader string
+	// silent suppresses the X-Cache header, i.e. a cache that does not say
+	// whether it answered from its store. The read-only key pre-flight cannot
+	// tell anything from such a cache, which is why the post-hoc content check
+	// still exists behind it.
+	silent bool
 	// storeByPath overrides the origin's own Cache-Control, which is the
 	// misconfiguration behind web cache deception: "it ends in .css, cache it".
 	storeByPath func(path string) bool
@@ -73,7 +78,9 @@ func (f *front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				w.Header().Add(name, v)
 			}
 		}
-		w.Header().Set("X-Cache", "HIT")
+		if !f.silent {
+			w.Header().Set("X-Cache", "HIT")
+		}
 		w.WriteHeader(hit.code)
 		_, _ = w.Write(hit.body)
 		return
@@ -111,7 +118,9 @@ func (f *front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Add(name, v)
 		}
 	}
-	w.Header().Set("X-Cache", "MISS")
+	if !f.silent {
+		w.Header().Set("X-Cache", "MISS")
+	}
 	w.WriteHeader(res.StatusCode)
 	_, _ = w.Write(body)
 }
@@ -248,11 +257,21 @@ func none(t *testing.T, res action.Result, substr string) {
 
 // ------------------------------------------------------------------ deception
 
+// operatorSession is a credential the OPERATOR supplies, which is what entitles
+// a finding to the word "authenticated": this session belongs to an account,
+// and the page behind it is a document an anonymous caller cannot otherwise
+// have. Without it the adapter can only reuse a cookie the target handed out on
+// first contact, and the claim it is allowed to make is narrower — see
+// TestSelfIssuedSessionIsNotCalledAuthenticated and falsepositive_test.go.
+func operatorSession() map[string]string {
+	return map[string]string{"cookie": sessionName + "=" + sessionValue}
+}
+
 // The class: the edge caches by extension, the origin routes by prefix, so a
 // credentialled request to /account/profile.css is stored publicly and the next
 // anonymous caller is handed it.
 func TestCacheDeceptionProvedByAnonymousReplay(t *testing.T) {
-	res := run(t, &front{app: portal, keyQuery: true, storeByPath: extRule}, nil)
+	res := run(t, &front{app: portal, keyQuery: true, storeByPath: extRule}, operatorSession())
 
 	f := only(t, res, "Web cache deception")
 	if f.Severity != state.SeverityHigh {
@@ -289,6 +308,42 @@ func TestCacheDeceptionProvedByAnonymousReplay(t *testing.T) {
 	// Blast radius must be reported whether or not anything was found.
 	if !strings.Contains(res.Output, busterParam) {
 		t.Errorf("the output must tell the operator which entries this run created:\n%s", res.Output)
+	}
+	// A reader cannot judge any of these findings without knowing where the
+	// credential came from, so the finding has to say.
+	if !strings.Contains(f.Evidence, "credential used:") {
+		t.Errorf("the evidence must record the credential's provenance:\n%s", f.Evidence)
+	}
+}
+
+// THE SAME TARGET, THE SAME DEFECT, NO OPERATOR CREDENTIAL. The adapter falls
+// back to reusing the cookie the target issued it on first contact. The cache
+// defect is identical and is still reported — but nobody is logged in, so the
+// finding may not call the response authenticated, and it may not be a high.
+// This is the severity half of the audit's false positive; falsepositive_test.go
+// is the wording half, on a target where nothing can log in at all.
+func TestSelfIssuedSessionIsNotCalledAuthenticated(t *testing.T) {
+	res := run(t, &front{app: portal, keyQuery: true, storeByPath: extRule}, nil)
+
+	none(t, res, "Web cache deception")
+	f := only(t, res, "Per-session response stored in a shared cache")
+	if f.Severity != state.SeverityHigh && f.Severity != state.SeverityMedium {
+		t.Errorf("unexpected severity %v", f.Severity)
+	}
+	if f.Severity == state.SeverityHigh {
+		t.Errorf("a credential the adapter asked the target for cannot support a high: %q", f.Title)
+	}
+	if !strings.Contains(strings.ToLower(f.Description), "no logged-in session") {
+		t.Errorf("the description must say the run had no logged-in session:\n%s", f.Description)
+	}
+	// The mechanism is still proven and still quoted: this must not be a fix by
+	// deletion.
+	if !f.Validated || !strings.Contains(f.Evidence, "NO Cookie") {
+		t.Errorf("the replay was still observed directly and must still be evidenced:\n%s", f.Evidence)
+	}
+	if !strings.Contains(f.Evidence, csrfCanary) && !strings.Contains(f.Evidence, acctCanary) &&
+		!strings.Contains(f.Evidence, mailCanary) {
+		t.Errorf("evidence quotes none of the tokens that were replayed:\n%s", f.Evidence)
 	}
 }
 
@@ -432,10 +487,28 @@ func TestOnlyPoisoningModesRequireApproval(t *testing.T) {
 	if tool.NeedsApproval(nil) {
 		t.Error("the default invocation (no params) must be the ungated deception read")
 	}
-	// And the gated mode must actually be reachable only through that gate: the
-	// tool's own declared risk is the detection's, with approval as the control.
-	if tool.MaxRisk() != action.RiskMedium || tool.Category() != action.CategoryScan {
-		t.Errorf("declared category/risk changed: %v/%v", tool.Category(), tool.MaxRisk())
+}
+
+// The approval gate is NOT the only control, because it cannot be: guard's
+// AlwaysAllowed matches an engagement always-allow entry against the tool's
+// DECLARED risk and then cancels the forced prompt, so a declared ceiling of
+// medium would have auto-approved mode=poison — a write into a cache every other
+// user of the target reads — with no operator click, and guard's
+// requiresAuthorization would not have demanded a signed grant either. MaxRisk
+// cannot see params, so the ceiling has to be true of the worst thing the tool
+// can do.
+//
+// Lowering this back to medium is only safe together with a
+// guard.RiskClassifier at registration that raises mode=poison|both to high. If
+// you are here because this test failed after you lowered it, that classifier is
+// what you owe.
+func TestDeclaredRiskCoversTheWorstModeTheToolHas(t *testing.T) {
+	tl := New()
+	if tl.MaxRisk() != action.RiskHigh {
+		t.Errorf("MaxRisk = %v; a tool that can write into a shared cache declares high", tl.MaxRisk())
+	}
+	if tl.Category() != action.CategoryScan {
+		t.Errorf("declared category changed: %v", tl.Category())
 	}
 }
 
@@ -447,6 +520,8 @@ func TestOnlyPoisoningModesRequireApproval(t *testing.T) {
 func TestAdapterCarriesNoLabStrings(t *testing.T) {
 	forbidden := []string{
 		sessionName, sessionValue, acctCanary, mailCanary, csrfCanary,
+		// and the second lab, the one the audit's false positive lives on
+		noticeCSRF, "/pub/notice", "/pub/subscribe",
 		"/account/profile", "/api/config", "asset_base", "assets.example.test",
 		"portal", "profile", "8095", "lab-cache",
 	}

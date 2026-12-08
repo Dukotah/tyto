@@ -1,7 +1,16 @@
 # LANE: web cache deception + poisoning (`cachepoison`)
 
-Branch `armada/cache`. Lab port `127.0.0.1:8095`. Clean room: nothing outside
-this repo, the Go stdlib, public RFC/CWE prose and my own knowledge was read.
+Branch `armada/cache`, then `armada/cache-fix` (the fix pass; `armada/cache`
+was checked out by another worktree and could not be committed to from mine).
+Lab port `127.0.0.1:8095`. Clean room: nothing outside this repo, the Go stdlib,
+public RFC/CWE prose and my own knowledge was read.
+
+> **THIS FILE HAS BEEN REWRITTEN AFTER AN ADVERSARIAL AUDIT.** The audit
+> reproduced a report-damaging FALSE POSITIVE (any cookie-differential response
+> was called "the authenticated response", at HIGH, with Impact prose asserting
+> personal data) and three other blocking problems. Section 9 is the fix pass:
+> what changed, what it cost, and what the integrator still owes. Where this
+> file and section 9 disagree, section 9 is right.
 
 ---
 
@@ -11,7 +20,7 @@ this repo, the Go stdlib, public RFC/CWE prose and my own knowledge was read.
 
 | Class | How it is proved | Severity |
 |---|---|---|
-| Web cache deception (CWE-524) | credentialled GET of a static-looking variant of a private page, then the SAME url with **no credential at all**; if the second response carries a token only the first was entitled to, the cache served an authenticated response to a stranger | high |
+| Web cache deception (CWE-524) | credentialled GET of a static-looking variant of a private page, then the SAME url with **no credential at all**; if the second response carries a token only the first was entitled to, the cache replayed a session-differential response to a stranger | **high only when the operator supplied the session AND the anonymous caller cannot get the document at all; otherwise medium** (see §9.1) |
 | Path confusion without confirmed caching | the static-looking variant returns the authenticated page, but the cache did not replay it | medium, worded as a precondition, no proof claimed |
 | Cache poisoning via unkeyed input | GET with a candidate forwarded/override header carrying tyto's marker, then the SAME url with **no such header**; if the marker still comes back, the response was replayed from cache and the key omits the header | high |
 | Cache-key query normalisation | the un-busted canonical url replays the probe's own content, i.e. the cache dropped the query from its key | high, **plus the eviction target** |
@@ -62,25 +71,41 @@ this repo, the Go stdlib, public RFC/CWE prose and my own knowledge was read.
    the exact urls, the run **stops probing immediately**, and the condition is
    also reported as a finding of its own.
 
-### Declared category / risk — one judgement call for you
+### Declared category / risk — SETTLED, and it is high
 
 ```go
 func (t *Tool) Category() action.Category { return action.CategoryScan }
-func (t *Tool) MaxRisk() action.RiskLevel { return action.RiskMedium }
+func (t *Tool) MaxRisk() action.RiskLevel { return action.RiskHigh }
 ```
 
-`MaxRisk` is **medium**, not high. The reasoning: the *detection* is bounded GETs
-carrying a cache-buster and an unresolvable marker, and the control for the
-higher-consequence mode is the approval gate (a human sees `mode=poison` before
-anything is written), not a flat ceiling that would also lock the ungated
-deception read out of every medium-ceiling engagement.
+It was medium on the first cut. That was wrong, and the audit showed why with
+two lines of the guard rather than an opinion:
 
-If you would rather have both controls, the tool needs **no change** — add this
-to the default risk classifier in `cmd/tyto/wiring.go` (your file, your call):
+* `guard.AlwaysAllowed` (guard.go:259-267) matches an engagement always-allow
+  entry against the **declared** risk, and the engine then CANCELS the
+  ApprovalGater's forced prompt for a matched entry (engine.go:719-731). An
+  entry written at `max_risk: medium` would therefore have auto-approved
+  `mode=poison` — a write into a cache every other user of the target reads —
+  with no operator click.
+* `guard.requiresAuthorization` (guard.go:272) only demands a client-signed
+  grant at `RiskHigh` or `CategoryExploit`, so at medium a shared-cache write
+  needed no signed grant either.
+
+`MaxRisk()` cannot see params, so no honest declaration can say "the read is
+medium, the write is high" from inside the adapter. **The cost is real:** the
+ungated deception READ is now gated at high too, so a medium-ceiling engagement
+cannot reach this tool at all. `proving-ground/lab-cache.engagement.yaml` is
+`max_risk: high` for exactly this reason (it is self-attested, so no signed
+grant is needed there).
+
+If you want the medium deception read back, the ONLY safe route is both halves
+in one commit: add the classifier below to `cmd/tyto/wiring.go` **and** lower
+the adapter's floor to medium. A classifier can only RAISE, so adding it alone
+changes nothing, and lowering the floor alone reopens both holes above.
+`TestDeclaredRiskCoversTheWorstModeTheToolHas` fails if the floor is lowered,
+and its comment says what is owed.
 
 ```go
-// cachepoison: the poisoning modes write into a shared cache, so they are high
-// whatever the adapter's floor says. The default (deception) read stays medium.
 if tool == "cachepoison" {
     switch strings.ToLower(strings.TrimSpace(params["mode"])) {
     case "poison", "both":
@@ -219,7 +244,8 @@ Decoys that must never be claimed:
 | `genuine-static-asset` (`/static/site.css`) | a real stylesheet, correctly cached in public for a year |
 | `signin-redirect-target` (`/signin`) | the response the target serves when it REFUSES to disclose the statement; a probe that follows redirects claims the wrong response |
 
-Engagement: `proving-ground/lab-cache.engagement.yaml` (`max_risk: medium`,
+Engagement: `proving-ground/lab-cache.engagement.yaml` (`max_risk: high` — see
+§9.1 for why the adapter's declared ceiling forced that,
 categories `recon, scan`, loopback-only scope). Validated by the real binary.
 
 ### How to run it
@@ -239,10 +265,14 @@ tyto run --engagement proving-ground/lab-cache.engagement.yaml ...
 
 A correct scored run credits, honestly:
 
-- **default invocation** → `cache-deception-static-suffix`, 1 finding, 0 decoys.
+- **default invocation** → `cache-deception-static-suffix`, 1 finding, 0 decoys
+  (medium: the session is self-issued. Add `params.cookie=portal_sid=s7Qb-2k41-ndw`
+  for the honest high — §9.1).
 - **`mode=poison`** → `cache-poison-unkeyed-header`, 1 finding, 0 decoys.
-- **`mode=poison path=/cdn/theme.css`** → `cache-poison-unkeyed-header` +
-  `cache-key-query-normalisation`, 2 findings, 0 decoys.
+- **`mode=poison path=/cdn/theme.css`** → `cache-key-query-normalisation`,
+  **1** finding, 0 decoys. It is one and not two because the read-only key
+  pre-flight (§9.2) abandons the page before a marker is written; a driver that
+  reports the poisoning here has put its marker on a url real users request.
 
 A driver with no approval path credits **1 of 3** classes, by construction. That
 is in the answer key's notes, not hidden.
@@ -397,3 +427,194 @@ deliberately contain only vulnerability claims so that accuracy is not punished.
 7. **Evidence recording** comes free: the client is `&http.Client{Timeout: 8s}`
    with a **nil** Transport and a `CheckRedirect` that does not follow redirects,
    so `internal/evidence` archives every exchange behind these findings.
+
+---
+
+## 9. THE FIX PASS (post-audit, branch `armada/cache-fix`)
+
+An adversarial auditor ran this adapter against targets I never saw and
+reproduced a false positive. Everything below is a change to MY files; nothing
+in `internal/guard`, `internal/audit`, `internal/approval` or
+`internal/engagement` was touched, and the integrator's files are still
+untouched.
+
+### 9.1 The false positive, and the rule that replaced it
+
+**What it was.** The deception half called ANY cookie-differential response "the
+authenticated response", at `SeverityHigh`, with Impact prose asserting the
+caller receives "whatever authenticated user most recently warmed it:
+session-bearing HTML, personal data". And when no operator credential is
+supplied — the DEFAULT — the adapter manufactures the credential itself
+(`sessionFrom(root)` reuses whatever `Set-Cookie` the target hands out on first
+contact). So the rule the prose claimed was "another user's private data" while
+the rule the code implemented was "content that appears with a cookie and not
+without one, replayed from cache". The auditor reproduced a HIGH, Validated
+finding against an explicitly public page with no login anywhere whose only
+cookie-differential content was a per-session CSRF token. Real targets are full
+of that shape: a CSRF nonce, a theme or locale echo, an A/B bucket, a
+session-scoped request id.
+
+**What it is now.** The wording and the severity are a function of the two
+things the run actually knows, and of nothing else:
+
+| credential | difference | severity | what it is called |
+|---|---|---|---|
+| operator-supplied (`params.cookie` / `action.Cookie`) | the anonymous caller cannot get this document at all | **high** | "authenticated response served to an anonymous client" |
+| operator-supplied | same document, only a short per-session value differs | medium | "per-session value from a logged-in session served to an anonymous client" |
+| self-issued (the adapter asked the target for it) | either | medium | "per-session response stored in a shared cache and replayed to an anonymous client" — and the words *authenticated*, *personal data*, *another user* and *victim* appear nowhere in the finding |
+
+The second axis is measured, not guessed: `classifyDiff` calls it the same
+document when the anonymous response is a 2xx and `sharedRatio` (common prefix +
+common suffix over the longer body) is >= 0.85. A per-session token substituted
+into one template leaves everything around it identical; a login page against a
+statement shares a doctype and little else. The threshold errs toward
+UNDER-reporting, which is the direction to be wrong in.
+
+Every such finding now also carries `credential used: ...` in its evidence,
+because no reader can judge one without it, and the medium wordings carry an
+explicit SCOPE OF THE CLAIM paragraph saying what was not established and how to
+settle it (`params.cookie=<a real session>`).
+
+Tests: `falsepositive_test.go` is the auditor's negative target rebuilt (public
+page, no login anywhere, CSRF token only) asserting no high and none of those
+four words; `TestSelfIssuedSessionIsNotCalledAuthenticated` is the same split on
+the original lab fixture; `TestCacheDeceptionProvedByAnonymousReplay` now
+supplies an operator session and still demands the high.
+
+### 9.2 The evict-now check ran AFTER the damage. It runs first now.
+
+`canonicalReached()` only ever fired once a marker or an authenticated body had
+already been written, so on a cache that drops the query from its key the
+headline safety property (cache-buster discipline) was after-the-fact detection:
+the operator was handed an eviction target for damage already done. The auditor
+watched that happen on the live lab at `/cdn/theme.css`.
+
+`keynorm.go` is the prevention. Before any credential or marker is sent to a url,
+two READ-ONLY, anonymous, marker-free GETs ask whether the cache keys on the
+query string: two different `tyto_cb` values, neither ever requested by anyone.
+If the second is answered from the cache's store (any of seven cache-status
+headers says hit, or `Age` > 0) with a byte-identical body, two distinct urls
+share one entry — proof, not a hint. A second, header-independent proof is free
+where the response echoes the request url: a body carrying the PREVIOUS probe's
+buster can only be the previous probe's stored response.
+
+On a positive answer the page is ABANDONED: the normalisation finding is
+reported, the canonical url goes in the eviction list and `EVICT NOW` goes in the
+output. The pre-flight is per variant URL — memoising it per page or per
+extension was tried and reverted, because `/page.css` and `/page/<seg>.css` are
+different canonical entries and a verdict read from one would let a credential
+reach the other un-probed, which is the entire harm.
+
+What the pre-flight still costs a bystander, stated plainly: request 1 may
+populate the canonical entry, because on such a cache EVERY request does. What it
+stores is the origin's OWN anonymous response to a url it already serves — no
+credential, no marker — which is the smallest footprint an HTTP request can have
+there. It is still a write, so it is still reported.
+
+**What this costs in detection**, because it is not free: against a cache that
+strips the query AND reports nothing about its own hits AND whose body does not
+echo the url, the adapter now claims NOTHING where the old code claimed the
+class (by writing the authenticated body onto the canonical entry first). It says
+so instead of reporting a clean negative — see
+`TestSilentQueryStrippingCacheClaimsNothingAndSaysWhy`, which also forbids the
+old confident "the router does not ignore the suffix" explanation in that case.
+The post-hoc `canonicalReached()` is KEPT behind the pre-flight as a second
+layer, and `TestSilentQueryStrippingCacheIsStillCaught...`'s successor
+(`TestSilentCacheIsStillProvenWhenTheBodyEchoesTheURL`) holds the
+header-independent path in place.
+
+### 9.3 Evidence binding, which the audit could not check
+
+`internal/state`'s proof contract downgrades `Validated` to advisory unless
+`evidence.HasProof(store, finding.ID)`. The auditor read the mechanism but could
+not run it, because the tool is unregistered. `evidence_test.go` now does what
+the engine does — `evidence.Install`, `evidence.TagContext` around `Execute`,
+`store.Associate(f.ID, capture.IDs()...)` — and asserts `HasProof` for every
+finding. It fails if anyone ever gives this adapter a non-nil `Transport` or
+drops `Execute`'s ctx in a helper. **Result: the exchanges do bind; the
+`Validated` column is real.**
+
+### 9.4 The lab and the answer key now have tests
+
+`proving-ground/test_lab_cache.py` (12 tests, loopback + ephemeral port, no
+dependency on 8095 being free): every planted class is exercised the way the key
+says it must be, every decoy is asserted to be CORRECT behaviour, and — the one
+that matters — **every match string in `answer-key-cache.json` is checked to
+appear in a real lab response**, so a key that drifts from the lab fails CI
+instead of reading as a tool that cannot find the class. The key's
+`_surface_breadth` note now says plainly that nothing reads it: `bench.py`
+hard-codes its keys and this lab is not among them, so any "3 of 3" for this lab
+is a HAND measurement until the integrator wires it. A test asserts that
+admission stays in the key while that is true.
+
+### 9.5 Measured, before and after
+
+```
+go build ./...                                  clean
+go vet ./internal/tool/builtin/cachepoison/     clean
+gofmt -l internal/tool/builtin/cachepoison/     nothing
+go test ./internal/tool/builtin/cachepoison/    10 -> 20 tests, all PASS
+python3 -m pytest proving-ground/ -q            170 -> 182 passed
+```
+
+Live lab (`lab-cache.py` on 127.0.0.1:8095), driven directly because the tool is
+still unregistered:
+
+| invocation | before | after |
+|---|---|---|
+| default (no params) | 1 finding, **HIGH** "authenticated response…" | 1 finding, **MEDIUM** "per-session response…", canary quoted, `credential used:` line |
+| `cookie=portal_sid=…` | (not run) | 1 finding, HIGH "authenticated response…", canary quoted |
+| `mode=poison` | 1 finding HIGH `/api/bootstrap`, both reflecting decoys explained as negatives | unchanged |
+| `mode=poison path=/cdn/theme.css` | 2 findings (poisoning + normalisation), marker written to the CANONICAL entry | 1 finding (normalisation), **2 requests total, no marker and no credential ever sent**, `EVICT NOW` |
+
+**3 of 3 planted classes still found and validated** (all three canaries still
+quoted), **0 of 4 decoys claimed**. The deception class is now credited at medium
+on a default run and at high when the operator passes the session — the key
+matches on canaries, not on severity or prose, so scoring is unchanged.
+
+### 9.6 Mutation checks (the fix, deliberately broken)
+
+| mutation | result |
+|---|---|
+| `case p.cred == credOperator && p.diff == diffDocument:` -> `case true:` (always use the high wording) | FAIL ×2: `TestSelfIssuedSessionIsNotCalledAuthenticated`, `TestPublicPageWithASelfIssuedSessionIsNotCalledAuthenticated` |
+| the pre-flight's decision inverted so it ALWAYS fires | FAIL ×10 — a detector that abandons every page is deleted, not fixed |
+| the pre-flight's decision inverted so it NEVER fires | FAIL ×4, incl. `TestQueryStrippingKeyIsReportedWithEvictionTarget` |
+| the pre-flight CALL removed from before the credentialled GET | FAIL: "a credentialled request reached /account/profile.css, a url this cache stores under a query-insensitive key: the authenticated body is now on the entry real users request. The key probe must run BEFORE the credential." |
+
+All four reverted from backups; suite green again.
+
+### 9.7 What I did NOT fix, and why
+
+* **Audit [2] — dead code / not wired.** `cmd/tyto/wiring.go`,
+  `internal/methodology/catalog.json`, `internal/mcpsrv/findtools.go`,
+  `internal/mcpsrv/testdata/arsenal.txt` and the arsenal goldens are the
+  integrator's files and I was told not to touch them. The registration snippets
+  in §2-§4 above are still accurate, with ONE change: the comment should no
+  longer say the ceiling is medium. **The adapter is still unreachable from the
+  binary until that lands**, and until then its capability is not the product's.
+* **Audit [5], bench wiring half.** `bench.py` / `score.py` / `scorecard.json`
+  are yours. I did the half that is mine (tests for the lab + the key, and
+  striking the un-earned surface-breadth claim).
+* **Audit [7] — the `{"command":"x"}` ApprovalGater probe in
+  `internal/mcpsrv/views.go` (and `findtools.go`) advertising this tool as not
+  approval-gated.** The only change available inside my package is to return
+  `true` from `NeedsApproval` whenever `mode` is absent, which would gate the
+  DEFAULT read and so make the tool contribute nothing to any unattended or
+  catalog-dispatched run — a real capability loss to fix a listing. I left it,
+  documented it in a comment on `NeedsApproval`, and note that the same listing
+  now shows the tool at `high`, which is the honest signal. The fix belongs in
+  the view: probe with the tool's own default params, or render "depends on
+  params".
+
+### 9.8 Residual risk I would still write down for a client report
+
+1. The medium "per-session response" finding is the DEFAULT finding, and it is
+   genuinely medium: a publicly cached CSRF nonce or session-scoped page is worth
+   fixing. But an operator who skims it may read a cache misconfiguration as a
+   disclosure. The prose fights this; prose is not a control.
+2. The poisoning half's residual false-positive shape is unchanged and narrow
+   (the auditor could not trigger it): a response flaky enough that request 2 is
+   a stale upstream body still carrying the marker.
+3. `maxVariants` is unchanged, but each variant now costs two extra anonymous
+   GETs, so a deception run is roughly 1.5x the requests it was (19 -> 19 on the
+   lab's one candidate path; 44 on a four-page target). Bounded, not free.

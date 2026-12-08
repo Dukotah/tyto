@@ -67,6 +67,16 @@ func (p *probe) poison(ctx context.Context, pages []string, res *action.Result) 
 		if ctx.Err() != nil {
 			return
 		}
+		// PREVENTION, BEFORE THE FIRST MARKER. If this cache keys without the
+		// query string then the cache-buster is void and the marker below would
+		// be written to the entry real users request. Two read-only, anonymous,
+		// marker-free GETs answer that, and a positive answer abandons the run
+		// with the normalisation finding and the eviction target. The audit
+		// watched the old order put a marker on a canonical /cdn/ entry and only
+		// then tell the operator to purge it.
+		if p.unkeyedQuery(ctx, page, page+"|"+extOf(pathOf(page)), res) {
+			return
+		}
 		reflected := 0
 		for i, h := range unkeyed {
 			if ctx.Err() != nil || i >= maxHeaders {

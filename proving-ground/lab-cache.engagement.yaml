@@ -39,7 +39,18 @@ rules_of_engagement:
   # poisoning classes in the answer key are therefore unreachable by a driver
   # with no approval path, BY CONSTRUCTION. That is recorded in the key rather
   # than papered over by loosening the gate.
-  max_risk: medium
+  #
+  # max_risk IS HIGH because the adapter now DECLARES high, and it declares high
+  # because guard.AlwaysAllowed and guard.requiresAuthorization both gate on the
+  # declared ceiling: at medium, an always-allow entry would have auto-approved a
+  # write into a shared cache with no operator click, and no signed grant would
+  # have been required for it. MaxRisk cannot see params, so the ceiling has to
+  # cover the worst mode the tool has. Nothing else here is widened: the
+  # categories still exclude exploit and post-exploit, the scope is still two
+  # loopback entries, and the approval gate above still stands in front of every
+  # poisoning mode. The engagement is self-attested, which is what lets a
+  # high-risk action run here without a client-signed grant (guard.go:219).
+  max_risk: high
   allowed_categories: [recon, scan]
   forbidden_categories: [post-exploit, dos, exploit]
   time_windows: []
