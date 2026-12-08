@@ -14,8 +14,7 @@ description: >
 objectives:
   - Measure detection of CL.TE, TE.CL and TE.TE desync, which no previous lab
     could measure at all because every other lab is a single hop.
-  - Measure PRECISION on the three ways a timing probe lies: a slow endpoint, a
-    stalling WAF, and a conformant rejection of both framing headers.
+  - "Measure PRECISION on the three ways a timing probe lies: a slow endpoint, a stalling WAF, and a conformant rejection of both framing headers."
 authorization:
   authorized_by: Owner (self-attested local lab)
   authorized_on: 2026-12-07

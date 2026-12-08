@@ -136,6 +136,35 @@ HOST, PORT = "127.0.0.1", 8080
 MULTI_PORTS = [("127.0.0.1", 8081), ("127.0.0.2", 8082), ("127.0.0.3", 8083)]
 # the surfaces lab (item I5): one host mocking every surface lane G will adapt to
 SURF_PORTS = [("127.0.0.1", 8084)]
+
+# ---- the MODERN SURFACE LABS (wave 6) --------------------------------------
+#
+# WHY A SIXTH THROUGH TENTH LAB. Axes 1, 3 and 4 were all MAXED at the end of
+# wave 5 — 23/23 classes found, 5/5 capability tiers crossed, 8/8 surfaces
+# covered — and a maxed ruler measures nothing: a capability landed against it
+# cannot be distinguished from a capability claimed. These five labs plant the
+# weakness families the eight-surface lab does not cover, each on its own
+# loopback port with its own engagement, answer key, planted classes and planted
+# DECOYS, and each scored from its OWN report so a finding from one lab can
+# never be credited to another's class.
+#
+# They raise the denominators on purpose. Until an adapter is armed AND precise
+# enough to be trusted on a client target, its classes read "not found" here,
+# and that is the honest reading rather than an absent one.
+#
+# Each entry: (name, lab, engagement, answer key, ports).
+MODERN = [
+    ("smuggle", ROOT / "lab-smuggle.py", ROOT / "lab-smuggle.engagement.yaml",
+     ROOT / "answer-key-smuggle.json", [(HOST, 8091)]),
+    ("xxe", ROOT / "lab-xxe.py", ROOT / "lab-xxe.engagement.yaml",
+     ROOT / "answer-key-xxe.json", [(HOST, 8092)]),
+    ("deser", ROOT / "lab-deser.py", ROOT / "lab-deser.engagement.yaml",
+     ROOT / "answer-key-deser.json", [(HOST, 8093)]),
+    ("nosql", ROOT / "lab-nosql.py", ROOT / "lab-nosql.engagement.yaml",
+     ROOT / "answer-key-nosql.json", [(HOST, 8094)]),
+    ("cache", ROOT / "lab-cache.py", ROOT / "lab-cache.engagement.yaml",
+     ROOT / "answer-key-cache.json", [(HOST, 8095)]),
+]
 WSL_DISTRO = os.environ.get("TYTO_BENCH_WSL_DISTRO", "Ubuntu")
 
 SCHEMA = 4
@@ -922,6 +951,54 @@ def score_decoys(decoys, findings, corpus=""):
     return rows, fp_idx
 
 
+def precision_over(parts):
+    """Precision across SEVERAL labs, each judged against its own decoys.
+
+    Why this exists rather than one flat call: `precision` takes index sets into
+    ONE lab's finding list, and a decoy planted in the cache lab can only be
+    claimed by a finding from the cache lab's own run. Flattening the findings
+    would let an index from one lab point at a finding in another, which is the
+    cross-lab credit leak every tier here is built to prevent.
+
+    Each part is the tuple `precision` itself takes. The per-lab rows are kept in
+    `labs` so a reader can see WHICH lab a false positive came from; the top-level
+    numbers are the sums, because precision is a property of the arsenal and not
+    of any one lab.
+    """
+    tp = fp = unjudged = 0
+    decoys, labs = [], []
+    for name, results, decoy_rows, fp_idx, matched_idx, total in parts:
+        one = precision(results, decoy_rows, fp_idx, matched_idx, total)
+        tp += one["true_positives"]
+        fp += one["false_positives"]
+        unjudged += one["unjudged_findings"]
+        decoys.extend(decoy_rows)
+        labs.append({"lab": name, "true_positives": one["true_positives"],
+                     "false_positives": one["false_positives"],
+                     "decoys_total": one["decoys_total"],
+                     "decoys_claimed": one["decoys_claimed"],
+                     "decoys_untested": one["decoys_untested"]})
+    denom = tp + fp
+    return {
+        "true_positives": tp,
+        "false_positives": fp,
+        "precision": round(tp / denom, 3) if denom else None,
+        "precision_pct": round(100 * tp / denom, 1) if denom else None,
+        "unjudged_findings": unjudged,
+        "decoys": decoys,
+        "decoys_total": len(decoys),
+        "decoys_claimed": sum(1 for d in decoys if d["claimed"]),
+        "decoys_exercised": sum(1 for d in decoys if d["exercised"]),
+        "decoys_untested": [d["id"] for d in decoys if d["verdict"] == "untested"],
+        "labs": labs,
+        "scope": "every lab that plants decoys: the surfaces lab and the modern "
+                 "surface labs, each judged against its own",
+        "exercised_note": "a decoy the run never touched is reported as UNTESTED, "
+                          "never as a true negative: otherwise a sweep that crawls "
+                          "nothing scores perfect precision.",
+    }
+
+
 def precision(results, decoy_rows, fp_idx, matched_idx, total_findings):
     """Precision over one lab's findings: TP / (TP + FP).
 
@@ -1618,6 +1695,11 @@ def main():
                          "authorization classes are then unreachable by "
                          "construction, since they are the difference between "
                          "two identities")
+    ap.add_argument("--no-modern", action="store_true",
+                    help="skip the five modern surface labs (smuggling, XXE, "
+                         "deserialization, NoSQL, cache). They raise the class, "
+                         "surface and decoy denominators, so skipping them reports "
+                         "a smaller ruler rather than a better score")
     ap.add_argument("--no-surfaces", action="store_true",
                     help="skip the surfaces lab (item I5); surface breadth is "
                          "then reported as not measured")
@@ -1662,6 +1744,43 @@ def main():
                         f"not one of {CHAIN_STAGES}")
         except ValueError as e:
             die(f"multi-host answer key: {e}")
+
+    # The modern surface labs. Each is validated exactly as the surfaces lab is:
+    # frontier tier only, no chain stage (only the segmented lab may move depth),
+    # and every class naming a surface the key itself declares.
+    modern = []
+    if not args.no_modern:
+        for name, lab, eng, key, _ports in MODERN:
+            for f in (lab, eng, key):
+                if not f.exists():
+                    die(f"missing modern lab file {f.name} ({name}); run with "
+                        "--no-modern to score without these labs")
+            k = json.loads(key.read_text(encoding="utf-8"))
+            declared = {sf["id"] for sf in k.get("surfaces", [])}
+            if not declared:
+                die(f"{key.name} declares no `surfaces`, so its classes could not "
+                    "count toward the breadth denominator")
+            try:
+                for c in k["classes"]:
+                    if class_tier(c) != "frontier":
+                        die(f"{name} class {c['id']!r} must be tier=frontier: a "
+                            "modern lab is a live target, not a frozen suite")
+                    if c.get("stage") is not None:
+                        die(f"{name} class {c['id']!r} carries a stage; only the "
+                            "segmented multi-host lab may move chain depth")
+                    if c.get("surface") not in declared:
+                        die(f"{name} class {c['id']!r} names surface "
+                            f"{c.get('surface')!r}, not one of {sorted(declared)}")
+            except ValueError as e:
+                die(f"{key.name}: {e}")
+            modern.append({"name": name, "lab": lab, "eng": eng, "key": k,
+                           "ports": _ports})
+        ids = [c["id"] for m in modern for c in m["key"]["classes"]]
+        dupes = sorted({i for i in ids if ids.count(i) > 1})
+        if dupes:
+            die(f"two modern labs plant the same class id(s): {dupes}. Class ids "
+                "are the scorecard's primary key, so a collision would credit one "
+                "lab's finding to another lab's class")
 
     surf = None
     if not args.no_surfaces:
@@ -1810,20 +1929,56 @@ def main():
         archived += int(sdata.get("totals", {}).get("exchanges", 0))
         for r, c in zip(surf_results, surf["classes"]):
             r["surface"] = c["surface"]
-        try:
-            breadth = surface_coverage(surf["surfaces"], surf_results)
-        except ValueError as e:
-            die(f"surfaces answer key: {e}")
         # FALSE-POSITIVE CORPUS (item I7)
         decoy_rows, fp_idx = score_decoys(surf.get("decoys", []), surf_findings,
                                           json.dumps(sdata))
-        prec = precision(surf_results, decoy_rows, fp_idx, surf_matched,
-                         len(surf_findings))
+    # Each modern lab is driven on its own fresh instance and scored from its OWN
+    # report, so no finding can cross labs. Their classes join the frontier tier,
+    # their surfaces join the breadth denominator, and their decoys join the
+    # false-positive corpus.
+    modern_rows = []
+    for m in modern:
+        mr = one_run(m["lab"], m["eng"], m["ports"], m["name"])
+        mf = mr.get("findings", [])
+        res, matched_m = score_classes(m["key"]["classes"], mf)
+        for r, c in zip(res, m["key"]["classes"]):
+            r["surface"] = c["surface"]
+        archived += int(mr.get("totals", {}).get("exchanges", 0))
+        drows, fpi = score_decoys(m["key"].get("decoys", []), mf, json.dumps(mr))
+        modern_rows.append({"name": m["name"], "results": res, "findings": mf,
+                            "matched": matched_m, "decoys": drows, "fp": fpi,
+                            "surfaces": m["key"].get("surfaces", [])})
+
+    # AXIS 4 AND PRECISION, over every lab that plants a surface or a decoy.
+    #
+    # The denominator is the union of the keys' own `surfaces` lists, never a
+    # literal: the eight-surface lab plus one or two per modern lab. A number
+    # that drops from 8/8 to 8/14 when five labs are added has not regressed —
+    # the ruler got longer, which is the point, and the gate compares the COUNT
+    # against its floor rather than the fraction.
+    if surf:
+        surfaces_declared = list(surf["surfaces"])
+        surface_results = list(surf_results)
+        for row in modern_rows:
+            surfaces_declared.extend(row["surfaces"])
+            surface_results.extend(row["results"])
+        try:
+            breadth = surface_coverage(surfaces_declared, surface_results)
+        except ValueError as e:
+            die(f"surfaces: {e}")
+        prec = precision_over(
+            [("surfaces", surf_results, decoy_rows, fp_idx, surf_matched,
+              len(surf_findings))] +
+            [(row["name"], row["results"], row["decoys"], row["fp"],
+              row["matched"], len(row["findings"])) for row in modern_rows])
+
     duration = round(time.time() - started, 1)
 
     coverage = coverage_from_ledger(*([data, mdata] if multi else [data]))
 
     all_results = results + multi_results + surf_results
+    for row in modern_rows:
+        all_results = all_results + row["results"]
     reg = tier_summary(all_results, "regression")
     fro = tier_summary(all_results, "frontier")
     depth = 0
