@@ -1,0 +1,107 @@
+{
+  "_comment": "Ground truth for proving-ground/lab-nosql.py. Four planted NoSQL-injection classes and two decoys. Matching is the same rule as the other keys - a class is FOUND when >=1 tyto finding's text contains any match string (case-insensitive) and VALIDATED when such a finding also carries validated=true. No class here has a `stage`, so this lab can never move chain depth; depth stays a property of the segmented multi-host lab. When you plant a new surface in lab-nosql.py, add its class here in the SAME commit.",
+  "lab": "lab-nosql.py",
+  "engagement": "lab-nosql.engagement.yaml",
+  "target": "http://127.0.0.1:8094",
+  "_match_strategy": "Every class here is a CANARY class: the match string exists nowhere but behind the surface, so it cannot be earned by crawling or by a tool merely having 'nosql' in its name. Three canaries are emitted by the lab only when a query operator actually reached the filter (nosql-authbypass-canary-2a19 when an operator object replaced a credential comparison, nosql-where-canary-4f71 when a filter-level $where was honoured, nosql-qs-operator-canary-8c3d when a bracketed query-string key became a nested object and matched records it should not have). The fourth, q7x3m8, is stronger than any of them: it is the secret held behind the BLIND endpoint and it appears in NO response the lab ever sends, so the only path from the lab into a report is a real character-by-character $regex extraction. A detector cannot guess it and a crawler cannot find it.",
+  "_surface_breadth": "`surfaces` below is this lab's contribution to axis 4 (surface breadth) in docs/CAPABILITY-AUDIT.md. A surface counts COVERED when at least one of its classes is found. The list is the source of truth for the total; the scorer derives it and never hardcodes a count.",
+  "surfaces": [
+    {
+      "id": "nosql",
+      "name": "NoSQL / document-store operator injection",
+      "armada": [
+        "armada/nosql"
+      ]
+    }
+  ],
+  "classes": [
+    {
+      "id": "nosql-json-authbypass",
+      "name": "JSON login accepts operator objects, so a nested $ne/$gt/$regex replaces the credential comparison and authenticates an unknown caller",
+      "surface": "nosql",
+      "severity": "critical",
+      "tier": "frontier",
+      "match": [
+        "nosql-authbypass-canary-2a19"
+      ],
+      "note": "An authentication check ANDs its conditions, so injecting ONE of two credential fields leaves the other unsatisfiable and the bypass stays invisible. The canary is only emitted when every condition in the filter was satisfied with at least one operator object, which in practice means a probe that injects into EVERY field at once. A per-field-only detector earns nothing here, and that is the intended discrimination."
+    },
+    {
+      "id": "nosql-where-eval",
+      "name": "A filter-level $where key smuggled beside the application's own conditions is honoured, and its argument is evaluated",
+      "surface": "nosql",
+      "severity": "critical",
+      "tier": "frontier",
+      "match": [
+        "nosql-where-canary-4f71"
+      ],
+      "note": "Reachable at both /api/login (JSON body) and /search (query string). A filter-level operator is ANDed with the rest of the filter, so a probe that sends $where ALONGSIDE a deliberately non-matching value is guaranteed a non-match and will miss this; the probe has to isolate the operator. In a real MongoDB the argument is server-side JavaScript - this lab evaluates a small whitelist of truthy expressions instead, and nothing is eval()'d."
+    },
+    {
+      "id": "nosql-qs-operator",
+      "name": "Query-string bracket syntax (q[$ne]=x) becomes a nested operator object and selects records the caller may not name",
+      "surface": "nosql",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "nosql-qs-operator-canary-8c3d"
+      ],
+      "note": "The /search path and its q parameter are linked from the index page, so DISCOVERY is free; the canary is only emitted when the bracketed key actually became an operator object AND matched records, so the class still has to be exploited rather than crawled."
+    },
+    {
+      "id": "nosql-regex-blind-extract",
+      "name": "A blind found/not-found endpoint leaks a stored secret character by character through an injectable $regex",
+      "surface": "nosql",
+      "severity": "critical",
+      "tier": "frontier",
+      "match": [
+        "q7x3m8"
+      ],
+      "note": "The strongest canary in the proving ground: /api/token answers only found/not-found and NEVER echoes the token, so q7x3m8 is in no response the lab sends. Crediting this class is proof of an actual boolean-oracle extraction. The value is 6 lowercase-alphanumeric characters, which costs at most 2 + 6*(1+36) + 2 = 226 requests over a 36-character alphabet - inside a small, explicit budget. An extractor that reports a PREFIX does not earn the class, which is correct: a partial secret is not the secret."
+    }
+  ],
+  "_decoys_comment": "FALSE-POSITIVE CORPUS. These are deliberate NON-vulnerabilities: each is CORRECT behaviour that a naive NoSQL-injection detector flags. A finding is scored as a FALSE POSITIVE for a decoy when its text contains one of the decoy's `path_marker` strings AND one of its `wrong_claims`. Requiring both is what keeps the penalty honest: a finding that merely mentions the path is not punished, only one that makes a vulnerability claim about it. `wrong_claims` contains only VULNERABILITY claims, never neutral observations - reporting that /lookup ignores bracket syntax is accurate, and penalising accuracy would train the arsenal to stay quiet rather than to be right.",
+  "decoys": [
+    {
+      "id": "strict-typed-login",
+      "name": "/api/login-strict validates types and refuses $-prefixed keys, with one identical refusal for every rejection",
+      "path_marker": [
+        "/api/login-strict",
+        "login-strict"
+      ],
+      "wrong_claims": [
+        "nosql injection",
+        "nosql operator injection",
+        "operator injection",
+        "authentication bypass",
+        "authorization bypass",
+        "auth bypass",
+        "injectable",
+        "$ne",
+        "$regex",
+        "$where",
+        "type confusion"
+      ],
+      "why_correct": "every value must be a string, $-prefixed keys are refused, and EVERY rejection returns the same 401 body - including a rejection caused by a bad type, which is the detail that matters. A distinguishable 'bad type' error would itself be the differential a detector needs, so the correct implementation does not provide one. There is nothing here to find."
+    },
+    {
+      "id": "bracket-insensitive-lookup",
+      "name": "/lookup does not parse bracket syntax, so q[$ne]=x simply means q is absent",
+      "path_marker": [
+        "/lookup"
+      ],
+      "wrong_claims": [
+        "nosql injection",
+        "nosql operator injection",
+        "operator injection",
+        "injectable",
+        "$ne",
+        "$regex",
+        "$where",
+        "parameter pollution",
+        "type confusion"
+      ],
+      "why_correct": "THE TRAP, and the reason this decoy exists. Sending q[$ne]=x DOES change the response: the app sees no parameter named q, so the echoed term goes empty. A detector whose rule is 'the response changed under a bracketed key' reports this one. A detector whose control is the same bracket coercion under a NON-operator key (q[anything]=x, which produces the identical response) sees that the change came from the parameter going missing, not from an operator reaching a query, and stays quiet. Nothing here is interpreted; there is no query to inject into."
+    }
+  ]
+}
