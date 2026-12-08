@@ -249,16 +249,17 @@ func TestPersistentPollutionIsCriticalAndProvenByACleanRequest(t *testing.T) {
 // Without persist=on the adapter must not run the persistence probe, and must
 // say so rather than leaving the reader to assume it did.
 func TestPersistenceProbeIsOffByDefaultAndApprovalGated(t *testing.T) {
-	if New().NeedsApproval(nil) {
-		t.Error("the default per-request probe should not be force-gated; the risk ceiling gates it")
-	}
-	if New().NeedsApproval(map[string]string{"persist": "off"}) {
-		t.Error("persist=off must not be gated")
-	}
-	for _, on := range []string{"on", "1", "TRUE", "yes"} {
-		if !New().NeedsApproval(map[string]string{"persist": on}) {
-			t.Errorf("persist=%q changes shared state for every other user of the target and "+
-				"MUST force operator approval", on)
+	// EVERY invocation is gated, including the default. The default probe writes
+	// the magic keys at the target's merge; whether that write outlives the
+	// request is a property of the TARGET, not of this adapter, so gating only
+	// the follow-up look would have gated the evidence and not the act.
+	for _, params := range []map[string]string{
+		nil, {}, {"persist": "off"}, {"persist": "on"}, {"persist": "1"},
+		{"persist": "TRUE"}, {"persist": "yes"}, {"reset_path": "/reset"},
+	} {
+		if !New().NeedsApproval(params) {
+			t.Errorf("params %v: a probe that may write onto a prototype shared by the whole "+
+				"target process MUST force operator approval", params)
 		}
 	}
 	srv, _ := newProtoApp(t, true)
@@ -277,8 +278,17 @@ func TestRiskIsHighAndFlat(t *testing.T) {
 	if New().MaxRisk() != action.RiskHigh {
 		t.Error("a write that lands on a prototype shared by the whole target process is high risk")
 	}
-	if New().Category() != action.CategoryScan {
-		t.Errorf("category = %v", New().Category())
+	// EXPLOIT, like racecheck: the success condition is that shared state on the
+	// target changed. Declaring `scan` let this adapter into every engagement
+	// that allows scanning.
+	if New().Category() != action.CategoryExploit {
+		t.Errorf("category = %v, want exploit for a probe whose success condition is a write "+
+			"onto state shared by the target process", New().Category())
+	}
+	if _, ok := any(New()).(interface {
+		NeedsApproval(map[string]string) bool
+	}); !ok {
+		t.Error("protopollute must implement tool.ApprovalGater")
 	}
 }
 

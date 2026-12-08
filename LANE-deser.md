@@ -6,6 +6,68 @@ spelled out verbatim below.
 
 ---
 
+## 0. FIX PASS (read this before section 3; two of its lines changed)
+
+An adversarial auditor ran this branch against hand-written NOT-vulnerable
+servers and found a verified false positive. What changed:
+
+1. **The false positive is gone.** `proofValidity` — "rejects a malformed blob
+   and filler alike, therefore it is parsing" — was wrong. A correctly
+   MAC-protected token (ViewState with MAC, a Rails/Flask signed cookie, any
+   `base64(payload||hmac)`) produces exactly that shape while deserialising
+   nothing, and it was reported as a Medium `... object graph is parsed by ...`
+   with `Validated=true`. It is now `proofUniformReject` and establishes
+   NOTHING: it comes out as the Low "parsing not established" surface finding
+   that says why. `proofFormatHeader` (a two-byte magic comparison) was demoted
+   the same way for the same reason. The claim survives in two forms only:
+   the three-way differential, and a new `proofErrorOracle` — a uniform
+   rejection that quotes the FORMAT'S OWN deserialiser error (a named exception
+   type, `unserialize(`, `Error at offset N`), which a MAC failure page does
+   not contain.
+2. **A HIGH false positive the audit did not reach is gone too.** A
+   marker-then-MAC pipeline (the ASP.NET ViewState order: format marker checked
+   BEFORE the signature) answers a malformed-but-marked blob and unmarked
+   filler two DIFFERENT ways, so it landed in `proofFormatAware` and came out
+   `[high] Insecure deserialization`. There is now a **signature veto**: if
+   either rejection says, in the target's own words, that a signature or MAC
+   was rejected, no parse is claimed from the differential at all and the status
+   line says so. Tests: `signed_test.go`.
+3. **The test theatre is closed.** `lab_test.go` asserted only that the lab's
+   canaries appeared in the findings — and the evidence is assembled before the
+   verdict is read, so deleting the whole differential left every canary in
+   place and the test PASSED. It now uses `mustClaim()`, which requires the
+   severity and the claim-bearing title **on the same finding** as the canary.
+   Verified by mutation: with the differential switch deleted,
+   `TestAgainstTheRealLab` now FAILS and names the two degraded findings.
+   `answer-key-deser.json` gained `min_severity` per class for the same reason —
+   see item 4 below, it needs you.
+4. **`protopollute` is `CategoryExploit`, not `CategoryScan`, and
+   `NeedsApproval` is now true for EVERY invocation.** The default probe writes
+   the magic keys at the target's merge; whether that write outlives the request
+   is a property of the target, not of this adapter, so gating only the
+   follow-up look gated the evidence and not the act. **This changes your
+   wiring**: the catalog entry's `"category"` must be `"exploit"`, a scripted
+   sweep action must carry `"risk":"high"` AND relay an approval, and the
+   arsenal golden file will list `protopollute` as exploit/high.
+5. Smaller: finding titles no longer interpolate an empty `url.URL.Path` (a site
+   root used to render `... is parsed by  (cookie "x")`); an unproven surface
+   finding is suppressed when the SAME blob is already reported at another
+   location (the cookie+header duplicate); the protocol-0 pickle rule now also
+   requires a value opcode, so `"class=x\np1\nfoo."` no longer classifies.
+6. New: `proving-ground/test_lab_deser.py` — 16 tests over the lab and the key
+   as data (loopback-only, canary non-leakage, no class-id collision, decoy
+   vocabulary, min_severity, the engagement's categories/ceiling).
+
+**Still yours, and still not done by this lane:** wiring, the catalog, the
+findtools synonyms, and `bench.py`/`score.py`/`scorecard.json`. One of those is
+now load-bearing for precision: `bench.score_classes()` reads `severity` for
+reporting only and has NO severity gate, so the `min_severity` this key now
+declares is INERT until `bench.py` honours it. Until then the public scorer
+would still credit 5/5 for an adapter that concludes nothing — the Go gate
+catches it, the scorer does not.
+
+---
+
 ## 1. What landed
 
 ### `internal/tool/builtin/deserprobe/` — insecure-deserialization exposure
@@ -112,8 +174,11 @@ python3 stdlib, deterministic, loopback-only, same CLI/structure as
   rest on the differential. That is weaker — it shows the structure is parsed,
   not which field was read — and the finding text says so.
 * **Signed blobs read as "rejects everything"** and come out as the low-severity
-  surface finding, not as a vulnerability. That is the correct reading, but it
-  means a *signed* blob and an *ignored* blob are indistinguishable from outside.
+  surface finding, not as a vulnerability. **This was FALSE as originally
+  written** — an auditor proved a MAC-verified cookie came out as a Medium
+  "is parsed by" claim — and it is true only after the fix pass in section 0. It
+  still means a *signed* blob and an *ignored* blob are indistinguishable from
+  outside, and the surface finding now says that in those words.
 * **No signature forging and no key recovery.** A ViewState MAC is out of scope.
 * **`deserprobe` crawls one bounded level** (≤10 same-origin links from the
   target page) to reach the page that issues the blob. It does not run a real
@@ -148,12 +213,15 @@ point):
 ```go
 	// Deserialization exposure: recognise a serialized object graph in a cookie,
 	// header, parameter or hidden field, then PROVE the endpoint deserialises it
-	// with a benign structural edit. Detection only — no gadget chains.
+	// with a benign structural edit. Detection only — no gadget chains. A
+	// uniform rejection proves NOTHING (a verified MAC looks identical), and a
+	// rejection the target attributes to a signature vetoes the claim outright.
 	r.MustRegister(deserprobe.New())
-	// Server-side prototype pollution. RiskHigh and FLAT because a successful
-	// write lands on a prototype shared by the whole target process; the
-	// persistence probe (persist=on) additionally implements ApprovalGater, so a
-	// human approves confirming that the write outlived the request.
+	// Server-side prototype pollution. CategoryEXPLOIT, RiskHigh and FLAT,
+	// because a successful write lands on a prototype shared by the whole target
+	// process. It implements ApprovalGater and NeedsApproval is true for EVERY
+	// invocation: the default probe does the writing, and only the looking
+	// afterwards is optional.
 	r.MustRegister(protopollute.New())
 ```
 
@@ -175,7 +243,7 @@ point):
       "id": "endpoint-prototype-pollution",
       "name": "Server-side prototype pollution",
       "phase": "exploitation",
-      "category": "scan",
+      "category": "exploit",
       "tool": "protopollute",
       "applies_to": {
         "asset_type": "endpoint"
@@ -321,12 +389,16 @@ go red, then restoring it:
    not the other — but it inflates finding counts on a target that is vulnerable
    to all four. The fingerprinting in `internal/state` will group them by
    `(target, title, param)`, which keeps them distinct. Your call.
-4. **The pickle protocol-0 regex is loose.** It requires a leading opcode, a memo
-   line and a trailing STOP, which is the shape, but a printable pickle is
-   genuinely hard to tell from text that happens to look like one. No false
-   positive showed up in the corpus; I would not bet on it against arbitrary HTML.
+4. **The pickle protocol-0 regex is loose.** Fixed in the pass above: the shape
+   rule is now AND-ed with a value opcode (`S'`, `V`, `I`/`L`/`F` + digit), which
+   rejects the two prose strings the auditor found. It can now MISS a pickle made
+   only of empty containers, which is the right way round to be wrong:
+   classification raises no finding on its own.
 5. **No `.NET` ViewState MAC handling at all.** A MAC-protected ViewState comes
-   out as the low-severity surface finding. Correct, but uninformative.
+   out as the low-severity surface finding — after the section 0 fix; before it,
+   it came out as a vulnerability claim. There is still no signature forging and
+   no key recovery, and a MAC the target does not *talk* about is only caught by
+   the uniform-rejection demotion, not by the veto.
 6. **I did not touch `bench.py`, `score.py` or `scorecard.json`,** so this lab is
    currently scored by nothing. Section 6 says what it needs. Until that lands,
    the numbers in section 7 are the only measurement of this lane, and they come

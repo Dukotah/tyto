@@ -44,17 +44,18 @@
 // that process and persists until it is restarted. That is a state-changing
 // action against a shared resource, exactly like cache poisoning, so:
 //
+//   - Category is EXPLOIT. The success condition of this tool is that the
+//     target's shared state changed, which is not a scan however small the
+//     payload is.
 //   - MaxRisk is HIGH, flat. An engagement that has not raised its ceiling
 //     cannot reach this tool at all.
-//   - tool.ApprovalGater is implemented, and NeedsApproval returns true whenever
-//     the PERSISTENCE probe is enabled (`persist=on`), because that probe's
-//     whole purpose is to confirm the change outlived the request. A human
-//     approves it before it runs.
-//   - the default (`persist` unset) runs the per-request inheritance proof only.
-//     That cannot be *guaranteed* non-persistent — if the target's merge writes
-//     to a real prototype, the write persists whether or not this adapter looks
-//     for it afterwards — and the package says so rather than implying a
-//     safety it cannot provide. The risk ceiling is what gates that case, and
+//   - tool.ApprovalGater is implemented, and NeedsApproval returns true for
+//     EVERY invocation — not only for `persist=on`. The default probe cannot be
+//     *guaranteed* non-persistent: if the target's merge writes to a real
+//     prototype, the write persists whether or not this adapter looks for it
+//     afterwards. Gating only the looking, and not the writing, would have been
+//     a gate on the evidence rather than on the act.
+//   - `persist=on` additionally runs the clean-request confirmation, and
 //     `reset_path` exists so an operator can tell the adapter how to put the
 //     target back.
 //
@@ -99,21 +100,35 @@ func New() *Tool {
 	}}
 }
 
-func (t *Tool) Name() string              { return "protopollute" }
-func (t *Tool) Category() action.Category { return action.CategoryScan }
+func (t *Tool) Name() string { return "protopollute" }
+
+// Category is EXPLOIT, not scan. This was declared `scan` and that was wrong:
+// the DEFAULT probe — not just the persistence probe — sends `__proto__` and
+// `constructor.prototype` at a merge, and if the merge is unsafe the write lands
+// on state shared by the whole target process. A tool whose success condition is
+// "the target's shared state changed" is state-changing, whatever it is called,
+// and `racecheck` (this repo's other state-changing probe) already declares
+// exploit. Declaring scan let the adapter reach any engagement that allows
+// scanning, which is a wider blast radius than the declaration admitted.
+func (t *Tool) Category() action.Category { return action.CategoryExploit }
 
 // MaxRisk is HIGH and flat. The risk is not the size of the payload, it is that
 // a successful write lands on a prototype shared by the whole target process.
 func (t *Tool) MaxRisk() action.RiskLevel { return action.RiskHigh }
 
-// NeedsApproval forces an operator decision before the PERSISTENCE probe runs.
-// That probe exists to confirm the pollution outlived the request, i.e. that the
-// target is now behaving differently for everyone, so a human signs off on it.
+// NeedsApproval is TRUE FOR EVERY INVOCATION, and it used to be true only for
+// `persist=on`. The narrow version was indefensible on its own terms: the
+// package comment already admits that the default probe "cannot be guaranteed
+// non-persistent — if the target's merge writes to a real prototype, the write
+// persists whether or not this adapter looks for it afterwards". A probe that
+// may permanently change a shared process is not a thing to run unattended
+// because the adapter declined to go looking for the damage.
+//
+// So the gate covers the whole tool. `persist=on` is still the louder case and
+// still named in the approval record, but it is no longer the only gated one.
 // Returning true with no approver wired fails closed, which is the right
 // default for a check that cannot be undone from here.
-func (t *Tool) NeedsApproval(params map[string]string) bool {
-	return persistEnabled(params)
-}
+func (t *Tool) NeedsApproval(map[string]string) bool { return true }
 
 func persistEnabled(params map[string]string) bool {
 	switch strings.ToLower(strings.TrimSpace(params["persist"])) {

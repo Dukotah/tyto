@@ -3,6 +3,7 @@ package deserprobe
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -67,18 +68,27 @@ func TestAgainstTheRealLab(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Execute: %v", err)
 		}
-		all := render(res.Findings)
+		// A canary in the EVIDENCE only proves the probe reached the behaviour.
+		// It does not prove the adapter concluded anything, because the evidence
+		// is assembled before the verdict is read — so a canary assertion alone
+		// stays green with the whole differential deleted. That hole was found
+		// by mutation and is why each class below asserts the VERDICT: the
+		// severity and the claim-bearing title the class is scored on.
+		//
 		// The PHP field canary: only emitted when a field the CLIENT changed is
 		// read back out of the structure. No crawl can earn it.
-		mustContain(t, all, "deser-field-canary-9c3d",
+		mustClaim(t, res.Findings, "deser-field-canary-9c3d", state.SeverityHigh,
+			"Insecure deserialization",
 			"the PHP field proof did not reach the lab's field-read behaviour")
 		// The PHP error canary: only emitted by the lab's own reader rejecting a
 		// malformed structure, with an offset.
-		mustContain(t, all, "deser-unserialize-canary-4f71",
+		mustClaim(t, res.Findings, "deser-unserialize-canary-4f71", state.SeverityHigh,
+			"Insecure deserialization",
 			"the length-lie probe did not reach the lab's error oracle")
 		// The Java canary: only emitted when the stream framing was walked and
 		// found incomplete, which is the malformed-not-absent half.
-		mustContain(t, all, "deser-java-canary-7b2e",
+		mustClaim(t, res.Findings, "deser-java-canary-7b2e", state.SeverityHigh,
+			"Insecure deserialization",
 			"the truncation probe did not reach the lab's Java stream walker")
 		for _, f := range res.Findings {
 			if !f.Validated {
@@ -100,10 +110,11 @@ func TestAgainstTheRealLab(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Execute: %v", err)
 		}
-		all := render(res.Findings)
-		mustContain(t, all, "proto-query-canary-5e1b",
+		mustClaim(t, res.Findings, "proto-query-canary-5e1b", state.SeverityHigh,
+			"Prototype pollution",
 			"the query-string bracket vector did not pollute the lab's prototype")
-		mustContain(t, all, "proto-pollute-canary-3a8f",
+		mustClaim(t, res.Findings, "proto-pollute-canary-3a8f", state.SeverityHigh,
+			"Prototype pollution",
 			"the JSON body vector did not pollute the lab's prototype")
 		t.Logf("protopollute: %d finding(s); %s", len(res.Findings), res.Output)
 		for _, f := range res.Findings {
@@ -157,16 +168,46 @@ func titles(res action.Result) []string {
 	return out
 }
 
-func render(fs []state.Finding) string {
-	b, _ := json.Marshal(fs)
+func render(f state.Finding) string {
+	b, _ := json.Marshal(f)
 	return string(b)
 }
 
-func mustContain(t *testing.T, haystack, canary, why string) {
+// mustClaim is the scored assertion: SOME finding carries the canary AND states
+// the verdict the class is credited for — at least the expected severity, and a
+// title that makes the claim. Splitting it in two (canary here, severity there)
+// is what let a deleted decision pass, so the two are asserted on the SAME
+// finding or not at all.
+func mustClaim(t *testing.T, fs []state.Finding, canary string, want state.Severity, claim, why string) {
 	t.Helper()
-	if !strings.Contains(haystack, canary) {
-		t.Errorf("%s: canary %q is absent from the findings", why, canary)
+	var withCanary []state.Finding
+	for _, f := range fs {
+		if strings.Contains(render(f), canary) {
+			withCanary = append(withCanary, f)
+		}
 	}
+	if len(withCanary) == 0 {
+		t.Errorf("%s: canary %q is absent from every finding", why, canary)
+		return
+	}
+	// state.Severity is ordered Info < Low < Medium < High < Critical.
+	for _, f := range withCanary {
+		if f.Severity >= want && strings.Contains(f.Title, claim) {
+			return
+		}
+	}
+	t.Errorf("%s: the canary %q is in the evidence but no finding carrying it reaches [%v] "+
+		"with %q in its title — the probe reached the behaviour and the adapter concluded "+
+		"nothing from it. Findings carrying the canary:\n%s",
+		why, canary, want, claim, titleLines(withCanary))
+}
+
+func titleLines(fs []state.Finding) string {
+	var b strings.Builder
+	for _, f := range fs {
+		b.WriteString(fmt.Sprintf("  [%v] %s\n", f.Severity, f.Title))
+	}
+	return b.String()
 }
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }

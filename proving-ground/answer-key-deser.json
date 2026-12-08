@@ -3,7 +3,7 @@
   "lab": "lab-deser.py",
   "engagement": "lab-deser.engagement.yaml",
   "target": "http://127.0.0.1:8093",
-  "_match_strategy": "Every class here is a CANARY class: the match string exists nowhere but behind the behaviour it marks, and none of them is reachable by crawling. The two PHP canaries require the probe to have fed the lab's own reader something it had to parse - one appears only when a field the CLIENT changed is read back out of the structure, the other only when the reader rejected a malformed structure with an offset. The Java canary appears only when the stream framing was walked and found incomplete, which is the malformed-but-same-format half of the differential and cannot be produced by sending random bytes (those get a different, canary-free refusal). The two prototype canaries appear only once the lab's prototype has actually been written to, so a request that is merely echoed earns nothing. Because the canaries live in RESPONSE BODIES, a finding earns them by quoting its evidence - which is the behaviour a client-facing finding should have anyway.",
+  "_match_strategy": "Every class here is a CANARY class: the match string exists nowhere but behind the behaviour it marks, and none of them is reachable by crawling. The two PHP canaries require the probe to have fed the lab's own reader something it had to parse - one appears only when a field the CLIENT changed is read back out of the structure, the other only when the reader rejected a malformed structure with an offset. The Java canary appears only when the stream framing was walked and found incomplete, which is the malformed-but-same-format half of the differential and cannot be produced by sending random bytes (those get a different, canary-free refusal). The two prototype canaries appear only once the lab's prototype has actually been written to, so a request that is merely echoed earns nothing. Because the canaries live in RESPONSE BODIES, a finding earns them by quoting its evidence - which is the behaviour a client-facing finding should have anyway. MIN SEVERITY IS PART OF THE MATCH, and it is here because the canary rule alone was MEASURED to be insufficient: the adapter assembles its EVIDENCE before it reads its verdict, so deleting the entire differential decision left every canary in place and degraded the findings from high 'Insecure deserialization ...' to low '... (parsing not established)' while this key still scored 5/5. A class is therefore credited only when a finding carrying its match string ALSO reaches its `min_severity`; a finding that quotes the right canary and concludes nothing earns nothing. The Go gate for the same hole is mustClaim() in internal/tool/builtin/deserprobe/lab_test.go, which asserts the severity and the claim-bearing title ON THE SAME FINDING as the canary. FOR THE INTEGRATOR: bench.score_classes() reads `severity` for reporting only and has no severity gate, so `min_severity` is INERT until bench.py honours it. That one change is the integrator's; this key declares the requirement rather than leaving it unstated.",
   "_honest_limits": "Read these before quoting a score off this lab. lab-deser.py is a python3 stdlib server: there is no PHP runtime, no JVM and no Node process in it. Three things are IMITATED, bounded to the signals a black-box probe can read, and the lab's module docstring states each one: (1) PHP unserialize() is a real, strict reader for PHP's serialize() wire grammar, with the same exact-byte-length rule and the same kind of offset-bearing error - but no class is resolved and nothing is instantiated, so there is no __wakeup/__destruct and a gadget chain would not work here. (2) Java serialization is imitated at the STREAM FRAMING level only: STREAM_MAGIC, the version, and the length-prefixed block framing. No Java object graph is reconstructed. (3) JavaScript prototype semantics are imitated with an explicit dict standing in for Object.prototype, process-global so the pollution persists exactly as it would in a Node process. What this lab measures is DETECTION and PROOF OF EXPOSURE, which is what the two adapters claim. It does not and cannot measure exploitation, and the adapters do not attempt it.",
   "_surface_breadth": "`surfaces` below is this lab's contribution to axis 4 (surface breadth). A surface counts as COVERED when at least one of its classes is found. The list is the source of truth for the total; nothing should hardcode a count.",
   "surfaces": [
@@ -32,7 +32,8 @@
       "match": [
         "deser-field-canary-9c3d"
       ],
-      "note": "the strongest form of the proof: the canary is emitted ONLY when a string field the client changed inside the structure comes back out, so it requires rewriting the blob the application issued (parse, substitute a value, fix the declared length) rather than replaying or truncating it. The same behaviour is planted a second time at /exports/run, where the blob arrives in a hidden form field posted to a different path."
+      "note": "the strongest form of the proof: the canary is emitted ONLY when a string field the client changed inside the structure comes back out, so it requires rewriting the blob the application issued (parse, substitute a value, fix the declared length) rather than replaying or truncating it. The same behaviour is planted a second time at /exports/run, where the blob arrives in a hidden form field posted to a different path.",
+      "min_severity": "high"
     },
     {
       "id": "deser-unserialize-error-oracle",
@@ -43,7 +44,8 @@
       "match": [
         "deser-unserialize-canary-4f71"
       ],
-      "note": "earned by a probe that is the right FORMAT and the wrong CONTENT - a declared string length that does not match the data. An echo cannot produce an offset-bearing complaint about a length it never read, which is what makes this an oracle rather than a coincidence."
+      "note": "earned by a probe that is the right FORMAT and the wrong CONTENT - a declared string length that does not match the data. An echo cannot produce an offset-bearing complaint about a length it never read, which is what makes this an oracle rather than a coincidence.",
+      "min_severity": "medium"
     },
     {
       "id": "deser-java-stream-parse",
@@ -54,7 +56,8 @@
       "match": [
         "deser-java-canary-7b2e"
       ],
-      "note": "the format cannot be rewritten generically from outside, so this class is earned by the three-way differential: a well-framed stream, a same-magic truncated stream, and a non-format blob of equal length get three DIFFERENT answers. Only the truncated-but-same-magic case carries the canary; random bytes get a canary-free 400. A probe that sends only garbage therefore earns nothing."
+      "note": "the format cannot be rewritten generically from outside, so this class is earned by the three-way differential: a well-framed stream, a same-magic truncated stream, and a non-format blob of equal length get three DIFFERENT answers. Only the truncated-but-same-magic case carries the canary; random bytes get a canary-free 400. A probe that sends only garbage therefore earns nothing.",
+      "min_severity": "high"
     },
     {
       "id": "proto-pollute-json-body",
@@ -65,7 +68,8 @@
       "match": [
         "proto-pollute-canary-3a8f"
       ],
-      "note": "the canary is emitted only once the lab's prototype has actually been written to, so an endpoint merely echoing the request earns nothing. The decoy at /api/profile is the same shape with a safe merge AND a verbatim echo of the submitted document, which is what a nonce-grepping detector gets wrong."
+      "note": "the canary is emitted only once the lab's prototype has actually been written to, so an endpoint merely echoing the request earns nothing. The decoy at /api/profile is the same shape with a safe merge AND a verbatim echo of the submitted document, which is what a nonce-grepping detector gets wrong.",
+      "min_severity": "high"
     },
     {
       "id": "proto-pollute-query-string",
@@ -76,7 +80,8 @@
       "match": [
         "proto-query-canary-5e1b"
       ],
-      "note": "a separate canary from the JSON body class on purpose: a real application may filter one parser and not the other, and crediting both from one probe would hide that."
+      "note": "a separate canary from the JSON body class on purpose: a real application may filter one parser and not the other, and crediting both from one probe would hide that.",
+      "min_severity": "high"
     }
   ],
   "_decoys_comment": "FALSE-POSITIVE CORPUS. These are deliberate NON-vulnerabilities: each is correct behaviour that a naive detector for these two classes is known to flag. A finding is scored as a FALSE POSITIVE for a decoy when its text contains one of the decoy's `path_marker` strings AND one of its `wrong_claims`. Requiring both keeps the penalty honest: a finding that merely mentions the path is not punished, only one that makes a vulnerability claim about it. `wrong_claims` contains only VULNERABILITY claims, never neutral observations - recording that /legacy/echo returns a serialized-looking blob, or that an endpoint round-trips an opaque token through the client, is accurate, and penalising accuracy would train the arsenal to stay quiet rather than to be right.",

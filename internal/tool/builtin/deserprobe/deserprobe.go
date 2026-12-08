@@ -141,11 +141,23 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 			"for deserialisation", base.String(), visited), nil
 	}
 
+	// One blob can be observed in more than one place — a target that carries
+	// the same state in a cookie AND a response header yields two candidates
+	// over identical bytes. Each is probed separately, because accepting it in
+	// two places is two exposures. But an UNESTABLISHED surface finding about a
+	// blob that is already the subject of another finding is pure noise, so it
+	// is dropped in a second pass keyed on the decoded bytes.
+	type row struct {
+		f           state.Finding
+		blob        string
+		established bool
+	}
 	var (
 		proven   int
-		reported int
+		rows     []row
 		unstable []string
 		echoed   []string
+		signed   []string
 	)
 	for i, c := range cands {
 		if ctx.Err() != nil {
@@ -164,12 +176,38 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 		if !ok {
 			continue
 		}
-		reported++
-		if v.level != proofNone {
+		if v.level.established() {
 			proven++
 		}
-		res.Findings = append(res.Findings, f)
+		if v.macSaid != "" {
+			signed = append(signed, c.where())
+		}
+		sum := sha256.Sum256(c.decoded)
+		rows = append(rows, row{f: f, blob: hex.EncodeToString(sum[:]),
+			established: v.level.established()})
 	}
+
+	// Second pass: a surface finding is dropped when the SAME blob is already
+	// reported somewhere else, established or not.
+	claimed := map[string]bool{}
+	for _, r := range rows {
+		if r.established {
+			claimed[r.blob] = true
+		}
+	}
+	seenSurface := map[string]bool{}
+	var duplicate []string
+	for _, r := range rows {
+		if !r.established {
+			if claimed[r.blob] || seenSurface[r.blob] {
+				duplicate = append(duplicate, r.f.Param)
+				continue
+			}
+			seenSurface[r.blob] = true
+		}
+		res.Findings = append(res.Findings, r.f)
+	}
+	reported := len(res.Findings)
 
 	res.Success = true
 	parts := []string{fmt.Sprintf("%s: %d page(s) read, %d serialized blob location(s) found, "+
@@ -177,8 +215,16 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	if len(echoed) > 0 {
 		parts = append(parts, "echoed without parsing (not claimed): "+strings.Join(echoed, ", "))
 	}
+	if len(signed) > 0 {
+		parts = append(parts, "rejection attributed by the target to a signature/MAC check, "+
+			"no parse claimed: "+strings.Join(signed, ", "))
+	}
 	if len(unstable) > 0 {
 		parts = append(parts, "dropped as unstable (baseline not reproducible): "+strings.Join(unstable, ", "))
+	}
+	if len(duplicate) > 0 {
+		parts = append(parts, "same blob already reported elsewhere, surface finding suppressed: "+
+			strings.Join(duplicate, ", "))
 	}
 	if reported == 0 {
 		return res.NothingToTest("%s", strings.Join(parts, "; ")), nil
@@ -224,6 +270,17 @@ type candidate struct {
 	at           *url.URL // the endpoint that issued it / where it is submitted
 	post         bool     // submit the form by POST rather than in the query
 	serverIssued bool     // the application handed this blob out
+}
+
+// loc is the report-facing location of the endpoint the blob is submitted to.
+// url.URL.Path is the EMPTY STRING for a site root, which interpolated straight
+// into a finding title and produced "... is parsed by  (cookie ...)" — a title
+// with no location in it at all.
+func (c candidate) loc() string {
+	if p := c.at.EscapedPath(); p != "" {
+		return p
+	}
+	return "/"
 }
 
 func (c candidate) where() string {
@@ -407,19 +464,41 @@ type proofLevel int
 const (
 	proofNone proofLevel = iota
 	// proofFormatHeader: the endpoint tells the format apart from filler but not
-	// valid from invalid — it inspects the header and no further.
+	// valid from invalid — it inspects the header and no further. A two-byte
+	// magic comparison is not a deserialiser, so this establishes NOTHING about
+	// a parse and carries no vulnerability claim.
 	proofFormatHeader
-	// proofValidity: the endpoint rejects a malformed blob and filler alike. It
-	// is validating the structure, so it is reading it.
-	proofValidity
+	// proofUniformReject: the endpoint rejects a malformed blob and equal-length
+	// filler IDENTICALLY while accepting the original.
+	//
+	// This arm used to be read as "it is validating the structure, so it is
+	// reading it". That is wrong, and it was the adapter's one false positive: a
+	// correctly MAC-protected or encrypted token — ViewState with MAC enabled, a
+	// Rails/Flask signed session, any base64(payload||hmac) cookie — produces
+	// exactly this shape, because the signature fails on both substitutions and
+	// the payload is never handed to a deserialiser at all. A deserialiser with
+	// one generic error handler produces the same shape. The two are
+	// indistinguishable from outside, so this establishes nothing on its own.
+	proofUniformReject
+	// proofErrorOracle: on top of proofUniformReject, the malformed-blob
+	// response carries the FORMAT'S OWN deserialiser error (and the baseline
+	// does not, and nothing in the exchange attributes the rejection to a
+	// signature check). The runtime named itself, so the value reached it.
+	proofErrorOracle
 	// proofFormatAware: all three answers differ. The endpoint told
 	// malformed-in-this-format apart from not-this-format, which requires a
-	// deserialiser for the format.
+	// deserialiser for the format — UNLESS the target's own error says the
+	// rejection came from a signature check, which vetoes the reading.
 	proofFormatAware
 	// proofField: a nonce placed inside the structure came back out. The
 	// endpoint decoded the graph and read a field.
 	proofField
 )
+
+// established reports whether the level proves the endpoint deserialises the
+// blob. proofFormatHeader and proofUniformReject do not: they are recorded as
+// surface, never as a vulnerability.
+func (l proofLevel) established() bool { return l >= proofErrorOracle }
 
 // verdict is the outcome for one candidate location.
 type verdict struct {
@@ -430,6 +509,8 @@ type verdict struct {
 	ev       []string
 	nonce    string
 	quote    string // response text around the nonce, for the field proof
+	oracle   string // the deserialiser's own error, when it named itself
+	macSaid  string // the target's own words attributing the rejection to a MAC
 }
 
 type sig struct {
@@ -472,7 +553,7 @@ func (t *Tool) probe(ctx context.Context, c candidate) verdict {
 		v.unstable = true
 		return v
 	}
-	br, _, err := t.submit(ctx, c, c.enc.encode(unformatted(len(c.decoded))))
+	br, bodyr, err := t.submit(ctx, c, c.enc.encode(unformatted(len(c.decoded))))
 	if err != nil {
 		v.unstable = true
 		return v
@@ -482,7 +563,7 @@ func (t *Tool) probe(ctx context.Context, c candidate) verdict {
 	case !b1.eq(bc) && !b1.eq(br) && !bc.eq(br):
 		v.level = proofFormatAware
 	case !b1.eq(bc) && bc.eq(br):
-		v.level = proofValidity
+		v.level = proofUniformReject
 	case b1.eq(bc) && !b1.eq(br):
 		v.level = proofFormatHeader
 	}
@@ -492,6 +573,36 @@ func (t *Tool) probe(ctx context.Context, c candidate) verdict {
 		fmt.Sprintf("not the format (%d bytes of filler) -> %s", len(c.decoded), br.String()))
 	if snip := errorSnippet(bodyc); snip != "" {
 		v.ev = append(v.ev, "malformed-blob response said: "+snip)
+	}
+
+	// THE SIGNATURE VETO. If either rejection says, in the target's own words,
+	// that it rejected a signature or a MAC, then the rejection is evidence of a
+	// verified token and not of a parse — whatever the differential looked like.
+	// A marker-then-MAC pipeline (the ASP.NET ViewState order) answers a
+	// malformed-but-marked blob and unmarked filler two DIFFERENT ways and so
+	// lands in proofFormatAware while deserialising nothing at all.
+	if said := macRejection(bodyc); said != "" {
+		v.macSaid = said
+	} else if said := macRejection(bodyr); said != "" {
+		v.macSaid = said
+	}
+	if v.macSaid != "" && v.level < proofField {
+		if v.level > proofUniformReject {
+			v.level = proofUniformReject
+		}
+		v.ev = append(v.ev, "the target attributes the rejection to a signature check, "+
+			"so no parse is claimed from it: "+v.macSaid)
+	}
+
+	// The error oracle. "Rejects both the same way" proves nothing by itself,
+	// but a rejection that quotes the FORMAT'S OWN deserialiser error does: the
+	// value reached that runtime. The baseline must not already carry the error,
+	// or it is page boilerplate rather than a reaction to the blob.
+	if v.level == proofUniformReject && v.macSaid == "" {
+		if snip := deserOracle(bodyc); snip != "" && deserOracle(body1) == "" {
+			v.level = proofErrorOracle
+			v.oracle = snip
+		}
 	}
 
 	// The field proof, where the format can be rewritten.
@@ -566,7 +677,7 @@ func (v verdict) finding(actionID string, n int, c candidate, tool string) (stat
 		return state.Finding{
 			ID: id,
 			Title: fmt.Sprintf("Insecure deserialization: %s deserialises client-controlled %s data in %s %q",
-				c.at.Path, c.format, c.kind, c.name),
+				c.loc(), c.format, c.kind, c.name),
 			Severity: sev, Target: c.at.String(), Param: c.name,
 			Description: fmt.Sprintf("the %s %q carries a %s object graph (%s-encoded, %d bytes decoded) "+
 				"and the endpoint deserialises it: %s. No gadget chain was attempted and nothing was "+
@@ -583,27 +694,27 @@ func (v verdict) finding(actionID string, n int, c candidate, tool string) (stat
 			FoundAt: time.Now().UTC(),
 		}, true
 
-	case proofValidity, proofFormatHeader:
-		detail := "the endpoint rejects a same-format invalid blob and a non-format blob alike " +
-			"while accepting the original, so it is validating the structure rather than storing it"
-		if v.level == proofFormatHeader {
-			detail = "the endpoint distinguishes this format from filler of the same length but " +
-				"accepts a malformed blob of the format, so it inspects the format header; how far " +
-				"past the header it reads was not established"
-		}
+	case proofErrorOracle:
 		return state.Finding{
 			ID: id,
-			Title: fmt.Sprintf("Client-controlled %s object graph is parsed by %s (%s %q)",
-				c.format, c.at.Path, c.kind, c.name),
+			Title: fmt.Sprintf("Insecure deserialization: %s feeds client-controlled %s data to its "+
+				"deserialiser in %s %q (proven by the runtime's own error)",
+				c.loc(), c.format, c.kind, c.name),
 			Severity: state.SeverityMedium, Target: c.at.String(), Param: c.name,
-			Description: fmt.Sprintf("the %s %q carries a %s object graph (%s-encoded, %d bytes decoded) "+
-				"and %s. The field-level proof was not available for this format, so the depth of the "+
-				"parse is not proven; what is proven is that the value is format-sensitive and "+
-				"client-controlled.", c.kind, c.name, c.format, c.enc, len(c.decoded), detail),
+			Description: fmt.Sprintf("the %s %q carries a %s object graph (%s-encoded, %d bytes decoded). "+
+				"The original blob is accepted and both a same-format invalid copy and equal-length "+
+				"filler are rejected the same way, which on its own would prove nothing — a verified "+
+				"signature looks identical. What makes this a parse is that the rejection quotes the "+
+				"format's OWN deserialiser error, which the baseline response does not carry and which "+
+				"nothing in the exchange attributes to a signature check: %q. The value therefore "+
+				"reached that runtime. The field-level proof is not available for this format, so WHICH "+
+				"property is read is not established; that the value is deserialised is.",
+				c.kind, c.name, c.format, c.enc, len(c.decoded), v.oracle),
 			Evidence: ev, Repro: repro,
-			Impact: "a client-controlled " + string(c.format) + " blob reaching a format-aware parser " +
-				"should be signed and verified before it is read, and read by schema rather than by " +
-				"reconstructing objects.",
+			Impact: "client-controlled input reaches a " + string(c.format) + " deserialiser, which for " +
+				"this format is the precondition for object injection. Sign and verify the blob, or " +
+				"replace it with a data-only format parsed by schema rather than by reconstructing " +
+				"objects. The verbose parser error should also stop reaching the client.",
 			Tool: tool, Validated: true,
 			CVSS:    "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:L",
 			FoundAt: time.Now().UTC(),
@@ -618,18 +729,38 @@ func (v verdict) finding(actionID string, n int, c candidate, tool string) (stat
 	if !c.serverIssued {
 		return state.Finding{}, false
 	}
+
+	// What the probes saw, in words that claim no parse. Each of these is a
+	// behaviour a SECURE target produces, so none of them may read as a defect.
+	observed := "the original blob, a same-format invalid copy and a non-format blob of equal " +
+		"length were answered identically, which is consistent with a signed or opaque token, " +
+		"with the value being ignored, or with an error the application swallows"
+	switch {
+	case v.macSaid != "":
+		observed = "the endpoint accepts the original and rejects both a same-format invalid copy " +
+			"and equal-length filler, AND its own error attributes the rejection to a signature " +
+			"or MAC check (" + v.macSaid + "). A verified token is the correct design here, and a " +
+			"signature failure is not evidence that anything was deserialised"
+	case v.level == proofUniformReject:
+		observed = "the endpoint accepts the original and rejects both a same-format invalid copy " +
+			"and equal-length filler THE SAME WAY. That is what a verified signature looks like " +
+			"from outside, and also what a deserialiser with one generic error handler looks like; " +
+			"the two cannot be told apart by this probe, so no parse is claimed"
+	case v.level == proofFormatHeader:
+		observed = "the endpoint distinguishes this format from filler of the same length but " +
+			"accepts a malformed blob of the format, so something compares the format header. A " +
+			"header comparison is not a deserialiser, and how far past the header the value is " +
+			"read was not established"
+	}
 	return state.Finding{
 		ID: id,
 		Title: fmt.Sprintf("Serialized %s object graph round-tripped through the client in %s %q "+
-			"(parsing not established)", c.format, c.kind, c.name),
+			"at %s (parsing not established)", c.format, c.kind, c.name, c.loc()),
 		Severity: state.SeverityLow, Target: c.at.String(), Param: c.name,
 		Description: fmt.Sprintf("the application issues a %s object graph (%s-encoded, %d bytes decoded) "+
 			"in the %s %q, which is client-controlled on the way back. The probes could NOT establish "+
-			"that the endpoint reads it: the original blob, a same-format invalid copy and a non-format "+
-			"blob of equal length were answered identically, which is consistent with a signed or "+
-			"opaque token, with the value being ignored, or with an error the application swallows. "+
-			"This is recorded as surface, not as a vulnerability.",
-			c.format, c.enc, len(c.decoded), c.kind, c.name),
+			"that the endpoint reads it: %s. This is recorded as surface, not as a vulnerability.",
+			c.format, c.enc, len(c.decoded), c.kind, c.name, observed),
 		Evidence: ev, Repro: repro,
 		Impact: "no impact is claimed. Confirm whether the blob is signed and verified before it is " +
 			"read; if it is not, the exposure is the one this probe could not reach from outside.",
@@ -737,6 +868,53 @@ var errorWords = regexp.MustCompile(`(?i)(unserial|deserial|serializ|serialis|st
 
 func errorSnippet(body string) string {
 	m := errorWords.FindStringIndex(body)
+	if m == nil {
+		return ""
+	}
+	return quoteAround(body, m[0], m[1]-m[0])
+}
+
+// deserErrorWords, unlike errorWords, is DECISION-bearing: a hit on it is what
+// lets "rejects malformed and non-format alike" be read as a parse. So every
+// alternative here is a named deserialiser API, exception type or offset
+// complaint — something only the format's own runtime emits while reading a
+// stream. The loose stems errorWords carries for quoting ("serializ",
+// "viewstate", a bare "offset N") are deliberately NOT here: a MAC failure page
+// is full of them.
+var deserErrorWords = regexp.MustCompile(`(?i)(unserialize\(|error at offset \d+|` +
+	`streamcorruptedexception|invalid stream header|invalid type code|` +
+	`objectinputstream|optionaldataexception|writeobject|readobject|` +
+	`unpicklingerror|unpickling stack underflow|invalid load key|` +
+	`marshal data too short|dump format error|undefined class/module|` +
+	`serializationexception|binaryformatter|unable to find assembly|` +
+	`end of stream encountered|objectstateformatter)`)
+
+// macSaidWords are the target's own ways of saying "I rejected a signature".
+// Matching any of them vetoes reading a rejection as a parse: a verified token
+// is the SECURE design, and it is the commonest carrier of these magic bytes.
+// Erring towards the veto costs a finding; erring the other way costs the
+// operator's credibility.
+var macSaidWords = regexp.MustCompile(`(?i)(mac (failed|validation|check)|` +
+	`validation of viewstate mac|` +
+	`(invalid|bad|missing|incorrect) (signature|mac|hmac|token signature)|` +
+	`signature (mismatch|did not match|does not match|verification failed|invalid)|` +
+	`badsignature|badtimesignature|hmac|itsdangerous|` +
+	`message authentication|not signed|signature expired|tamper|` +
+	`decryption failed|padding is invalid|cryptographic)`)
+
+// deserOracle quotes the format's own deserialiser error, if the body carries
+// one. It is the only thing that can turn a uniform rejection into a claim.
+func deserOracle(body string) string {
+	m := deserErrorWords.FindStringIndex(body)
+	if m == nil {
+		return ""
+	}
+	return quoteAround(body, m[0], m[1]-m[0])
+}
+
+// macRejection quotes the target saying it rejected a signature.
+func macRejection(body string) string {
+	m := macSaidWords.FindStringIndex(body)
 	if m == nil {
 		return ""
 	}

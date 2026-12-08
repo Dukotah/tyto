@@ -41,6 +41,16 @@ rules_of_engagement:
   # nonce in one of its string fields, and a run of filler bytes - none of them
   # executing, and none of them state-changing for another user of the target.
   #
+  # `exploit` in allowed_categories is load-bearing for the same adapter.
+  # protopollute declares CategoryEXPLOIT (it was `scan`, which was wrong: the
+  # DEFAULT probe, not only the persistence probe, sends the magic keys at the
+  # target's merge, and a tool whose success condition is "shared state on the
+  # target changed" is not a scan). It also implements tool.ApprovalGater and
+  # NeedsApproval now returns true for EVERY invocation, so a driver that does
+  # not relay an approval will see its prototype actions HELD rather than run.
+  # That is the intended behaviour; the lab is the place where approving is
+  # cheap, not the place where the gate is skipped.
+  #
   # This file changes no guard enforcement and grants nothing outside 127.0.0.1.
   max_risk: high
   allowed_categories: [recon, scan, exploit]

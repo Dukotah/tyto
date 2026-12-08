@@ -85,7 +85,21 @@ const nodeFuncMarker = "_$$ND_FUNC$$_"
 // pickle0Re matches protocol-0 pickle, which is printable and therefore the one
 // that turns up unencoded in a cookie. The memo line (`p<N>\n`) plus a STOP at
 // the very end is the shape; a bare "(" is not.
-var pickle0Re = regexp.MustCompile(`(?s)^[(cdl}].*\np[0-9]+\n.*\.$`)
+//
+// The shape ALONE is too loose, and it was: `"class=x\np1\nfoo."` and
+// `"constructor\np0\nend."` both satisfy it, because a leading `c` is the GLOBAL
+// opcode and any trailing full stop is a STOP. Narrow in a cookie, wrong in a
+// multi-line hidden field. So a value opcode is required as well — a line that
+// only pickle writes: a quoted STRING, a UNICODE, or an INT/LONG/FLOAT followed
+// immediately by a digit or a sign. Prose does not contain one.
+//
+// This can MISS a pickle with no scalar in it at all (nested empty containers).
+// That is the right way round to be wrong: classification raises no finding on
+// its own, so a miss costs a candidate while a loose match costs precision.
+var (
+	pickle0Re    = regexp.MustCompile(`(?s)^[(cdl}].*\np[0-9]+\n.*\.$`)
+	pickle0Value = regexp.MustCompile(`(?m)^(S'|S"|V|[ILF]-?[0-9])`)
+)
 
 // classify decides whether a wire value is a serialized object graph, and in
 // what format. It returns the decoded bytes and the encoding the value was
@@ -177,7 +191,7 @@ func formatOf(b []byte) (format, bool) {
 		return fmtNodeSer, true
 	}
 	// Python pickle, protocol 0 (printable).
-	if pickle0Re.MatchString(s) {
+	if pickle0Re.MatchString(s) && pickle0Value.MatchString(s) {
 		return fmtPickle, true
 	}
 	// PHP: the grammar reader is the test. It must consume the whole blob with
