@@ -2,6 +2,7 @@ package xxeprobe
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -75,6 +76,28 @@ func externalEntityDTD(uri string) string {
 // entityRefBody references the declared entity from element text, which is
 // where a resolved entity's replacement text shows up.
 func entityRefBody() string { return `<data>&` + entityName + `;</data>` }
+
+// echoToken is the resolution-attempt probe's OWN echo control. It rides as
+// plain element text in the SAME document as the entity declaration, so it
+// travels the same code path on the target and needs no extra request.
+//
+// WHY A SECOND MARKER — this is a false positive this adapter shipped once. The
+// resolution-attempt class is earned by seeing the URI we chose come back, and
+// the DTD-less control document establishes that the endpoint does not simply
+// reflect what it is sent. But a hardened parser REFUSES the DTD, and the
+// refusal goes down the framework's error path, where a debug-mode 500 page
+// echoes the request body — a path the DTD-less control (a 200) never reaches.
+// The URI then comes back having been resolved by nothing at all. echoToken is
+// carried where no entity resolution could ever surface it, so seeing it in the
+// response means the response contains the REQUEST, not the parser's reaction
+// to it, and the class is disqualified.
+const echoToken = "tyto-xxe-echo-5nd2"
+
+// resolveProbeBody is the resolution-attempt document's body: the entity
+// reference, plus the echo control marker as ordinary element text.
+func resolveProbeBody() string {
+	return entityRefBody() + `<ctl>` + echoToken + `</ctl>`
+}
 
 // xincludeBody is the XInclude form of the same request. It exists because
 // disabling DOCTYPE processing is the usual first hardening step, and a parser
@@ -296,23 +319,50 @@ func cap3(in []string) []string {
 
 const chunkMin = 24 // a shorter slice is too likely to occur by accident
 
-// distinctiveChunk picks the longest single line of body as a needle, or ""
-// when body has nothing long enough to be one.
-func distinctiveChunk(body string) string {
-	best := ""
-	for _, ln := range strings.Split(body, "\n") {
-		ln = strings.TrimSpace(ln)
-		if len(ln) > len(best) {
-			best = ln
+// distinctiveChunk picks the longest single line of body that appears in NONE of
+// the exclude baselines, or "" when body has no such line long enough to be one.
+//
+// WHY THE EXCLUSIONS EXIST — this is a false positive this adapter shipped once.
+// The longest line of a server-rendered homepage is very often the site-wide
+// template: a nav bar, a footer, a stylesheet link. That line is on EVERY page
+// the app renders, including the page it renders when the XML parser refuses the
+// document. An adapter that takes it as the needle then "proves" a server-side
+// fetch against a correctly configured parser, at high severity, because the
+// error page wore the same nav bar as `/`. A needle that cannot distinguish "the
+// parser fetched this URL" from "the app rendered a page" is not a needle, and
+// declining the class is the honest answer — hence the "" return rather than a
+// best guess.
+func distinctiveChunk(body string, exclude ...string) string {
+	lines := strings.Split(body, "\n")
+	// Longest first, so the strongest usable needle wins and chrome is merely
+	// skipped over rather than taking the slot.
+	cand := make([]string, 0, len(lines))
+	for _, ln := range lines {
+		if ln = strings.TrimSpace(ln); len(ln) >= chunkMin {
+			cand = append(cand, ln)
 		}
 	}
-	if len(best) < chunkMin {
-		return ""
+	sort.SliceStable(cand, func(i, j int) bool { return len(cand[i]) > len(cand[j]) })
+	for _, ln := range cand {
+		if len(ln) > 120 {
+			ln = ln[:120]
+		}
+		if containsAny(exclude, ln) {
+			continue
+		}
+		return ln
 	}
-	if len(best) > 120 {
-		best = best[:120]
+	return ""
+}
+
+// containsAny reports whether needle occurs in any of the baselines.
+func containsAny(baselines []string, needle string) bool {
+	for _, b := range baselines {
+		if b != "" && strings.Contains(b, needle) {
+			return true
+		}
 	}
-	return best
+	return false
 }
 
 // excerpt returns up to n characters of s around the first occurrence of needle,

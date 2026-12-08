@@ -192,7 +192,13 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	// The catch-all guard, before any probe: an endpoint that accepts a document
 	// at a path that does not exist accepts everything, and every control below
 	// would compare two copies of the same catch-all page.
-	code, _, err := t.post(ctx, origin+benignProbe, plainXML, plainXML.doc("", "<data>ok</data>"), a.Cookie)
+	//
+	// Its response is also kept, as the CHROME BASELINE: it is this app
+	// answering a request that reached no real handler, which is the cheapest
+	// available sample of the markup the app wraps round everything — nav bar,
+	// footer, template. Anything present in it proves nothing about an XML
+	// parser, and the fetch class now refuses to decide on it.
+	code, chromeBase, err := t.post(ctx, origin+benignProbe, plainXML, plainXML.doc("", "<data>ok</data>"), a.Cookie)
 	if err != nil {
 		res.Err = err.Error()
 		res.Output = fmt.Sprintf("%s: no HTTP response (%v)", origin, err)
@@ -207,10 +213,14 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	// What the external-fetch probe will aim at: the target's own base URL, which
 	// is in scope by construction. Fetched once, by us, so the proof is "the
 	// parser returned content only this URL serves".
+	//
+	// The needle must be a line of `/` that the app does NOT print on a page it
+	// renders for a request that went nowhere — otherwise "the parser fetched
+	// this URL" and "the app rendered any page at all" are the same observation.
 	fetchURI := origin + "/"
 	fetchChunk := ""
 	if _, body, ferr := t.get(ctx, fetchURI, a.Cookie); ferr == nil {
-		fetchChunk = distinctiveChunk(body)
+		fetchChunk = distinctiveChunk(body, chromeBase)
 	}
 
 	candidates := operatorPaths(a.Params)
@@ -244,14 +254,14 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 		}
 		seen[endpoint] = true
 
-		sh, base, ok := t.acceptsXML(ctx, endpoint, a.Cookie)
+		sh, base, refusal, ok := t.acceptsXML(ctx, endpoint, a.Cookie)
 		if !ok {
 			continue
 		}
 		sinks = append(sinks, endpoint+" ("+sh.name+")")
 		probed++
 
-		fs := t.probe(ctx, a, endpoint, sh, base, fetchURI, fetchChunk)
+		fs := t.probe(ctx, a, endpoint, sh, base, refusal, chromeBase, fetchURI, fetchChunk)
 		for i := range fs {
 			hits++
 			fs[i].ID = fmt.Sprintf("XXE-%s-%d", a.ID, hits)
@@ -291,10 +301,25 @@ func modeNote(params map[string]string) string {
 }
 
 // probe runs every enabled probe against one confirmed XML sink and returns the
-// findings it could prove. base is that endpoint's response to a benign,
-// entity-free document: the control for every decision here.
+// findings it could prove.
+//
+// THE THREE CONTROLS, and why one was not enough:
+//
+//	base       this endpoint's response to a benign, entity-free document. It is
+//	           the SUCCESS path, a 2xx, so it shows nothing of what the app
+//	           prints when the parser objects to something.
+//	refusal    this endpoint's response to a MALFORMED document. That is the
+//	           error path, which is where a parser's refusal of a DTD also goes,
+//	           and where a framework's debug page and the site template live.
+//	chromeBase the app's response to a document posted at a path that cannot
+//	           exist. Site-wide markup, with no handler involved at all.
+//
+// The fetch class decided on `base` alone and reported SSRF through the parser
+// against a hardened app whose only sin was rendering its error page with the
+// same nav bar as its homepage. A needle that any of the three baselines
+// already contains is not evidence of anything.
 func (t *Tool) probe(ctx context.Context, a action.Action, endpoint string, sh shape,
-	base, fetchURI, fetchChunk string) []state.Finding {
+	base, refusal, chromeBase, fetchURI, fetchChunk string) []state.Finding {
 	var out []state.Finding
 
 	// ---- the echo control -------------------------------------------------
@@ -309,8 +334,18 @@ func (t *Tool) probe(ctx context.Context, a action.Action, endpoint string, sh s
 	// ---- external-URI resolution attempt (no exfiltration) ----------------
 	if !echoes {
 		uri := "file:///" + resolveToken + "/nonexistent"
-		doc := sh.doc(externalEntityDTD(uri), entityRefBody())
-		if _, body, err := t.post(ctx, endpoint, sh, doc, a.Cookie); err == nil &&
+		doc := sh.doc(externalEntityDTD(uri), resolveProbeBody())
+		_, body, err := t.post(ctx, endpoint, sh, doc, a.Cookie)
+		// THE SECOND ECHO CONTROL, and why the first one is not enough. The
+		// DTD-less control above only exercises the endpoint's SUCCESS path. A
+		// correctly configured parser refuses the DTD, and that refusal goes
+		// down the error path — where a framework in debug mode prints the
+		// request body. The URI then comes back without anything having
+		// resolved it. echoToken rides in the same document as ordinary element
+		// text, which no entity resolution can surface, so finding it means the
+		// response carries the request and the class is not earned.
+		requestEchoed := strings.Contains(body, echoToken)
+		if err == nil && !requestEchoed &&
 			strings.Contains(body, resolveToken) && !strings.Contains(base, resolveToken) {
 			out = append(out, state.Finding{
 				Title:    "XML parser resolves external entities (" + sh.name + " transport)",
@@ -318,14 +353,19 @@ func (t *Tool) probe(ctx context.Context, a action.Action, endpoint string, sh s
 				Target:   endpoint,
 				Tool:     "xxeprobe",
 				Description: "The endpoint declared no objection to an internal DTD subset and surfaced " +
-					"the URI of an external general entity it was asked to resolve, which it could only " +
-					"have done by attempting the resolution. External entity processing is enabled on " +
-					"this parser. Nothing was read and nothing was fetched: the URI pointed at a " +
-					"non-existent local path, so this is the mis-configuration itself rather than its " +
-					"consequence. A control document carrying the same marker as element text was NOT " +
-					"reflected, so the endpoint is not merely echoing the request.",
+					"the URI of an external general entity it was asked to resolve. Two echo controls " +
+					"rule out the response merely quoting the request back: a control document carrying " +
+					"the same marker as element text, with no DTD at all, was NOT reflected; and the " +
+					"probe document itself carried a second marker (" + echoToken + ") as ordinary " +
+					"element text, which no entity resolution can surface, and that marker did NOT come " +
+					"back while the URI did. So the URI was surfaced by the parser's handling of the " +
+					"declaration and not by an echo of the document. External entity processing is " +
+					"enabled on this parser. Nothing was read and nothing was fetched: the URI pointed " +
+					"at a non-existent local path, so this is the mis-configuration itself rather than " +
+					"its consequence.",
 				Evidence: "posted " + sh.ctype + " document declaring <!ENTITY " + entityName +
-					" SYSTEM \"" + uri + "\">; response surfaced the chosen URI:\n" +
+					" SYSTEM \"" + uri + "\">; response surfaced the chosen URI and did NOT contain the " +
+					"document's own control marker " + echoToken + ":\n" +
 					excerpt(body, resolveToken, 400),
 				Repro: "curl -s -X POST -H 'Content-Type: " + sh.ctype + "' --data-binary " +
 					shellQuote(doc) + " " + endpoint,
@@ -351,8 +391,24 @@ func (t *Tool) probe(ctx context.Context, a action.Action, endpoint string, sh s
 			{"XInclude", sh.doc("", xincludeBody(fetchURI))},
 		}
 		for _, f := range forms {
-			_, body, err := t.post(ctx, endpoint, sh, f.doc, a.Cookie)
-			if err != nil || !strings.Contains(body, fetchChunk) || strings.Contains(base, fetchChunk) {
+			code, body, err := t.post(ctx, endpoint, sh, f.doc, a.Cookie)
+			if err != nil || !strings.Contains(body, fetchChunk) {
+				continue
+			}
+			// THE STATUS GATE. A parser that fetched a URI and handed back its
+			// content did so in a parse RESULT. Content that appears only
+			// inside a 4xx/5xx body is overwhelmingly the app's own error page
+			// — which is where a refusal of the DTD lands, wearing the site
+			// template. The cost is stated honestly: a parser that fetches and
+			// then returns the content only in an error response is missed
+			// here. Missing it is silence; claiming it is a high-severity lie.
+			if code < 200 || code >= 300 {
+				continue
+			}
+			// The needle must distinguish the fetch from every page this app
+			// renders on its own: the success control, the parse-error control,
+			// and the no-handler control.
+			if containsAny([]string{base, refusal, chromeBase}, fetchChunk) {
 				continue
 			}
 			out = append(out, state.Finding{
@@ -366,9 +422,11 @@ func (t *Tool) probe(ctx context.Context, a action.Action, endpoint string, sh s
 					"parser. The URI used is the target's own base URL — in scope, and nothing was sent " +
 					"anywhere else — but the server placed no restriction on it, so any URI the server " +
 					"can reach is reachable this way.",
-				Evidence: "resolved content matched what " + fetchURI + " serves (needle " +
-					shortQuote(fetchChunk) + "), which the benign control response did not contain:\n" +
-					excerpt(body, fetchChunk, 600),
+				Evidence: fmt.Sprintf("resolved content matched what %s serves (needle %s), returned in "+
+					"a HTTP %d parse result; the needle is absent from all three control responses "+
+					"from this app — the benign document's reply, the malformed document's reply, and "+
+					"a document posted at a path that does not exist — so it is not site template "+
+					"markup:\n%s", fetchURI, shortQuote(fetchChunk), code, excerpt(body, fetchChunk, 600)),
 				Repro: "curl -s -X POST -H 'Content-Type: " + sh.ctype + "' --data-binary " +
 					shellQuote(f.doc) + " " + endpoint,
 				Impact: "Requests issued by the server reach internal-only services, cloud instance " +
@@ -476,13 +534,22 @@ func (t *Tool) probe(ctx context.Context, a action.Action, endpoint string, sh s
 }
 
 // acceptsXML decides whether endpoint is an XML sink and which transport it
-// speaks, and returns that transport's benign control response.
+// speaks, and returns that transport's benign control response AND its response
+// to the malformed document.
 //
 // The decision is behavioural, not nominal: a well-formed document must be
 // ACCEPTED (2xx) and a malformed one must be answered DIFFERENTLY. The second
 // half is what rules out an endpoint that returns 200 to any body — against
 // which every control in probe() would be a comparison of two identical pages.
-func (t *Tool) acceptsXML(ctx context.Context, endpoint, cookie string) (shape, string, bool) {
+// TestEndpointIndifferentToWellFormednessIsNotAParser covers exactly that, and
+// exists because an audit disabled this comparison and the whole suite stayed
+// green.
+//
+// The malformed document's reply is returned because it is the only cheap sample
+// of the endpoint's ERROR path, which is where a hardened parser's refusal of a
+// DTD goes and therefore where a shared site template or a debug page shows up.
+// probe() uses it as a control; see the baseline note there.
+func (t *Tool) acceptsXML(ctx context.Context, endpoint, cookie string) (shape, string, string, bool) {
 	for _, sh := range shapes {
 		code, body, err := t.post(ctx, endpoint, sh, sh.doc("", "<data>ok</data>"), cookie)
 		if err != nil || code < 200 || code >= 300 {
@@ -496,9 +563,9 @@ func (t *Tool) acceptsXML(ctx context.Context, endpoint, cookie string) (shape, 
 			// Indifferent to well-formedness: not a parser.
 			continue
 		}
-		return sh, body, true
+		return sh, body, mbody, true
 	}
-	return shape{}, "", false
+	return shape{}, "", "", false
 }
 
 func (t *Tool) post(ctx context.Context, u string, sh shape, body, cookie string) (int, string, error) {

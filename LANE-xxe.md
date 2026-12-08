@@ -362,3 +362,129 @@ LANE-xxe.md                                         this file
 ```
 
 Shared files touched: **none**.
+
+---
+
+## 9. PRECISION FIX after the adversarial audit (post-build)
+
+The audit of this branch REPRODUCED a false positive by running the adapter
+against hand-written NOT-vulnerable apps. Verdict was land-with-fixes; this
+section is what changed and what now measures it.
+
+### What was wrong
+
+A correctly configured app — parser refuses `<!DOCTYPE` and `xi:include`
+outright, resolves nothing, reads no file — earned two `Validated=true` findings
+in the DEFAULT, no-approval detect mode, on nothing but two ordinary facts about
+server-rendered web apps:
+
+1. **[high] "server-side fetches of caller-supplied URIs (SSRF through the
+   parser)".** `distinctiveChunk()` took the longest line of the target's own
+   homepage as the fetch needle. On a server-rendered app that line is usually
+   the site-wide template (nav bar, footer), which is on *every* page the app
+   renders — including the page it renders when the parser refuses the document.
+   The only control was `base`, the endpoint's reply to a benign document, which
+   is a 2xx XML result and therefore never shows the app's error page at all.
+   **A shared layout on error pages is close to universal, so this was not an
+   edge case.**
+2. **[medium] "XML parser resolves external entities".** The echo control posted
+   a well-formed DTD-less document, which a hardened endpoint answers 200 and
+   reflects nothing. The DTD document then went down the *error* path, where a
+   framework in debug mode echoes the request body, and the chosen URI came
+   back. The finding asserted the target "could only have [surfaced the URI] by
+   attempting the resolution", which was false.
+
+### What changed in the decision rules
+
+- **Three baselines for the fetch class, not one** (`probe()`): `base` (benign
+  document, the success path), `refusal` (the MALFORMED document's reply, which
+  is the error path and is already fetched by `acceptsXML`), and `chromeBase`
+  (the benign-probe reply from the non-existent path, i.e. the app with no
+  handler involved — already fetched by the catch-all guard, so this costs no
+  extra request). A needle any of the three already contains proves nothing.
+  `acceptsXML` now returns the malformed reply for this.
+- **The needle is chosen to be distinctive, not merely longest**
+  (`distinctiveChunk(body, exclude...)`): candidate lines are tried longest
+  first and any line present in the chrome baseline is skipped. If every long
+  line of the homepage is chrome, the needle is `""` and **the class is
+  declined** rather than decided on site markup.
+- **A status gate on the fetch class.** Content must come back in a 2xx parse
+  result. Content that appears only inside a 4xx/5xx body is overwhelmingly the
+  app's own error page. *Stated cost:* a parser that fetches a URI and returns
+  the content only in an error response is now missed. Missing it is silence;
+  claiming it was a high-severity lie.
+- **A second echo control for the resolution-attempt class.** `echoToken` rides
+  in the SAME probe document as the entity declaration, as ordinary element
+  text, where no entity resolution can ever surface it. Same request, same code
+  path on the target. If it comes back, the response carries the REQUEST and the
+  class is not earned. The older DTD-less control is kept because it catches a
+  different reflector (a formatter that re-serialises the DOCTYPE but drops
+  elements it does not know) — and there is now a test for exactly that, which
+  is the only thing that makes keeping both controls defensible.
+- **Report prose corrected.** The resolution finding now states both controls
+  and no longer claims the URI "could only" have been surfaced by a resolution.
+  The fetch finding's Evidence names the HTTP status and all three controls.
+
+### What now measures it — `xxeprobe_fp_test.go`
+
+Eight new tests, each built so that exactly ONE guard stands between the
+adapter and a false positive, because a negative target that several guards all
+catch measures none of them:
+
+| test | the one guard it isolates |
+|---|---|
+| `TestSharedLayoutAndDebugEchoAreNeverClaimed` | the audit's variant 1, both findings, detect + read |
+| `TestSharedLayoutAloneIsNeverClaimedAsAFetch` | the audit's variant 2 |
+| `TestFetchNeedleRejectsSiteChrome` | needle selection skips the chrome line |
+| `TestFetchNeedleIsEmptyWhenEveryLongLineIsChrome` | needle selection declines rather than guesses |
+| `TestLayoutOnlyOnTheDebugErrorPageIsNeverClaimed` | the 2xx status gate |
+| `TestRefusalPageEmbeddingTheHomepageIsNeverClaimed` | the parse-error baseline |
+| `TestSelectiveReserialisingFormatterIsNeverClaimed` | the older DTD-less echo control |
+| `TestEndpointIndifferentToWellFormednessIsNotAParser` | `acceptsXML`'s malformed discriminator (the audit's one real test gap: disabling it left the whole suite green) |
+
+### Measured, before and after
+
+```
+before (audit's run, FP app)   detect -> 2 findings  | read -> 2 findings
+after                          detect -> 0           | read -> 0
+before (audit, FP variant 2)   detect -> 1 finding
+after                          detect -> 0
+
+lab 127.0.0.1:8092, detect     6 findings / 6 assets   BEFORE and AFTER (identical)
+lab 127.0.0.1:8092, read       9 findings / 6 assets   BEFORE and AFTER (identical)
+  classes 6/6 earned, decoys 0/2 claimed, /api/xml and /validate still clean
+unit tests                     21 pass -> 32 pass (3 of the 32 are the lab tests)
+go test ./... -count=1         no FAIL anywhere
+python3 -m pytest proving-ground/   170 passed
+```
+
+Mutation check — every new condition inverted in turn, restored after each:
+
+```
+distinctiveChunk chrome exclusion off  -> 2 FAIL (both needle tests)
+fetch status gate off                  -> 1 FAIL (TestLayoutOnlyOnTheDebugErrorPage…)
+fetch three-baseline control off       -> 1 FAIL (TestRefusalPageEmbeddingTheHomepage…)
+in-document echo control off           -> 1 FAIL (TestSharedLayoutAndDebugEcho…)
+malformed-document discriminator off   -> 1 FAIL (TestEndpointIndifferentToWellFormedness…)
+```
+
+and the audit's own mutations re-run against the FIXED adapter, to prove the
+positive detectors were not blinded:
+
+```
+readFileEvidence -> always false   -> 6 FAIL (was 5; the lab read test now fails too)
+DTD-less echo control killed       -> 1 FAIL (TestSelectiveReserialisingFormatter…)
+expansionMinRuns 64 -> 1           -> 5 FAIL
+catch-all 400 guard off            -> 1 FAIL
+NeedsApproval -> false             -> 1 FAIL
+```
+
+### Still open, and NOT fixed here
+
+- **Not wired** (audit item 4) and **behaviour once registered** (item 5) are the
+  integrator's: `cmd/tyto/wiring.go`, `internal/methodology/catalog.json`,
+  `internal/mcpsrv/findtools.go`, the arsenal golden, `bench.py`/`score.py`.
+  §2–§6 above still apply unchanged. This lane touched none of those files.
+- The blind/OOB, upload-surface, external-DTD and XSLT gaps in §1 are unchanged.
+- The status gate is a deliberate loss of reach, recorded above rather than
+  hidden.
