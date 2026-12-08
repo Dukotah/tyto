@@ -13,6 +13,7 @@ import (
 
 	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/state"
+	"github.com/dukotah/tyto/internal/tool"
 )
 
 // Every server below is an httptest server written from scratch for this file,
@@ -98,6 +99,17 @@ func readJSON(r *http.Request) map[string]any {
 	out := map[string]any{}
 	_ = json.Unmarshal(b, &out)
 	return out
+}
+
+func runFilter(t *testing.T, target string, params map[string]string) action.Result {
+	t.Helper()
+	res, err := NewFilter().Execute(context.Background(), action.Action{
+		ID: "f1", Target: target, Params: params,
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	return res
 }
 
 func run(t *testing.T, target string, params map[string]string) action.Result {
@@ -354,6 +366,10 @@ func TestNonDeterministicEndpointIsAbandonedNotClaimed(t *testing.T) {
 // An endpoint that merges unknown top-level keys into its filter. The probe must
 // ISOLATE the operator: sent alongside a non-matching value it would be ANDed
 // into a guaranteed non-match and the class would be invisible.
+//
+// This is nosqlfilter, not nosqlinject: isolating the operator means asking the
+// database to evaluate a caller-written predicate over a whole collection, so it
+// is CategoryExploit/RiskHigh behind an unconditional approval gate.
 func TestFilterLevelWhereIsFoundOnlyWhenIsolated(t *testing.T) {
 	rows := []map[string]string{{"label": "copper kettle"}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -386,7 +402,7 @@ func TestFilterLevelWhereIsFoundOnlyWhenIsolated(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	res := run(t, srv.URL+"/?label=copper%20kettle", nil)
+	res := runFilter(t, srv.URL+"/?label=copper%20kettle", nil)
 	var got *state.Finding
 	for i := range res.Findings {
 		if res.Findings[i].Param == "$where" {
@@ -400,7 +416,7 @@ func TestFilterLevelWhereIsFoundOnlyWhenIsolated(t *testing.T) {
 	if got.Severity != state.SeverityCritical {
 		t.Errorf("$where is server-side evaluation; severity must be critical, got %v", got.Severity)
 	}
-	if !strings.Contains(got.Description, "omitted from this probe") {
+	if !strings.Contains(got.Description, "omitted on purpose") {
 		t.Errorf("the finding must say the app's own parameters were dropped, because that is what "+
 			"makes the observation meaningful:\n%s", got.Description)
 	}
@@ -462,6 +478,25 @@ func TestNothingToInjectIntoIsNotAFinding(t *testing.T) {
 
 // The declared category and ceiling are what the Scope Guard enforces, so they
 // are part of the contract and not an implementation detail.
+func TestFilterToolIsGatedAsExploitation(t *testing.T) {
+	ft := NewFilter()
+	if got := ft.Category(); got != action.CategoryExploit {
+		t.Errorf("dropping the app's own conditions so the database evaluates a caller-written "+
+			"predicate over a whole collection is exploitation; got %v", got)
+	}
+	if got := ft.MaxRisk(); got != action.RiskHigh {
+		t.Errorf("the tool's own Impact text calls this a denial-of-service primitive, so the "+
+			"declared ceiling must be high; got %v", got)
+	}
+	var _ tool.ApprovalGater = ft
+	for _, params := range []map[string]string{nil, {}, {"max_requests": "1"}} {
+		if !ft.NeedsApproval(params) {
+			t.Errorf("there is no read-only shape of this probe, so every parameter set must "+
+				"force approval; params=%v", params)
+		}
+	}
+}
+
 func TestDeclaredCategoryAndRisk(t *testing.T) {
 	if got := New().Category(); got != action.CategoryScan {
 		t.Errorf("detection is a scan; got %v", got)

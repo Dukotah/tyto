@@ -4,6 +4,54 @@ Branch: `armada/nosql`. Lane port: `127.0.0.1:8094`.
 Shared files were NOT touched. Everything the integrator has to wire is below,
 verbatim.
 
+## AUDIT FIXES (read this first — the wiring changed)
+
+An adversarial auditor RAN the first build against hand-written NOT-vulnerable
+servers and got five false-positive classes out of it, including three validated
+Highs on an application implementing the recommended mitigation and a Critical
+"server-side JavaScript execution" caused by a WAF returning 403. All five are
+fixed, each by a decision rule rather than by a severity change, and each is now
+pinned by a test that fails when the rule is broken (verified by mutation).
+
+What changed that the integrator must know:
+
+1. **There are now THREE tools, not two.** Filter-level `$where`/`$expr` probing
+   moved out of `nosqlinject` into **`nosqlfilter`** — `CategoryExploit`,
+   `RiskHigh`, unconditional `tool.ApprovalGater`. The probe drops the
+   application's own conditions, which on a real MongoDB is an unindexed
+   server-side-JavaScript predicate over a whole collection; the adapter's own
+   Impact text calls that a denial-of-service primitive, and a DoS primitive does
+   not belong inside a `CategoryScan`/`RiskMedium` tool that fires unattended. The
+   alternative (an opt-in param on the scanner) was rejected because `MaxRisk` is
+   a static declaration the guard snapshots and the per-param risk classifier
+   lives in `cmd/tyto/wiring.go`, which this lane does not own.
+2. **`nosqlinject` stays `CategoryScan`/`RiskMedium`** and is now genuinely that:
+   per-field predicates only, every one of them ANDed with the app's own filter.
+3. **Two new decision legs** in `nosqlinject`: a DIRECTION test (a probe whose
+   status the baseline never returned is a REFUSAL — validation, a $-key
+   blocklist, a WAF — and is abandoned, not reported) and a SEMANTIC control
+   (`{"$eq":<fresh token>}` means exactly what the baseline scalar meant, so an
+   endpoint that evaluates the object as a predicate must answer it like the
+   baseline; one that reacts to the SHAPE answers it like the probe and is
+   abandoned). Cost: one extra request per candidate finding.
+4. **`nosqlfilter` requires a TRUE/FALSE confirmation.** A filter operator is
+   claimed only when the predicate answers both ways: the true value differs from
+   the baseline AND the false value reads like the no-match baseline. Each
+   operator also carries its OWN control value, so the control and the probe
+   differ only in the KEY — the first build compared `$expr: {"$eq":[1,1]}`
+   against a shared control value of `"return true"`, which differ in content.
+5. **The bypass claim needs an authorization boundary**: 401/403 → 2xx/3xx, or a
+   newly minted session cookie. A 404 → 200 is the REST not-found idiom and is
+   now reported as operator injection at High, not as a Critical auth bypass.
+6. **`maxSites` 6 → 8 and `detectBudget` 400 → 600** (max 1500), because the lab
+   now serves eight forms. `nosqlfilter` has its own budget (120, max 400).
+7. **The lab gained the auditor's three negative servers as decoys** —
+   `/api/login-typed` (the mitigation itself, with a distinguishable 400),
+   `/policy/search` (a $-name policy layer in front of an app with no store) and
+   `/catalogue/item` (a public, injectable, 404-idiom lookup, where only the
+   BYPASS claim is penalised). The decoy corpus is 2 → 5, and
+   `proving-ground/test_lab_nosql.py` (16 tests) pins all of it.
+
 ## What landed
 
 Two adapters in one package, `internal/tool/builtin/nosqlinject`:
@@ -67,6 +115,10 @@ where the recovered value passed both confirmations.
 
 ### Approval / guard posture
 
+- `nosqlfilter` declares `CategoryExploit` / `RiskHigh` **and** implements
+  `tool.ApprovalGater` with `NeedsApproval` → `true` for every parameter set,
+  asserted in `TestFilterToolIsGatedAsExploitation`. It is the filter-level
+  `$where`/`$expr` probe, which has to drop the application's own conditions.
 - `nosqlinject` declares `CategoryScan` / `RiskMedium`. Its probes write nothing
   and change no state the client can see. It is not read-only in the strictest
   sense (a POST to a login endpoint is a login attempt, and a vulnerable target
@@ -99,8 +151,13 @@ Registrations:
 	// exploitation, not scanning: it is CategoryExploit at RiskHigh and forces
 	// operator approval on every invocation through tool.ApprovalGater.
 	r.MustRegister(nosqlinject.New())
+	r.MustRegister(nosqlinject.NewFilter())
 	r.MustRegister(nosqlinject.NewExtract())
 ```
+
+`nosqlfilter` is the third tool and is NOT optional if you want the
+`nosql-where-eval` class to be reachable: the filter-level phase no longer runs
+inside `nosqlinject`.
 
 **After wiring, regenerate the arsenal golden** (it is one of the shared files I
 did not touch):
@@ -108,7 +165,8 @@ did not touch):
 ```
 TYTO_UPDATE_ARSENAL=1 go test ./cmd/tyto/ -run TestArsenalGolden
 ```
-The two new rows will be `nosqlextract	exploit	high` and `nosqlinject	scan	medium`.
+The three new rows will be `nosqlextract	exploit	high`,
+`nosqlfilter	exploit	high` and `nosqlinject	scan	medium`.
 
 ## internal/methodology/catalog.json
 
@@ -128,6 +186,17 @@ registered tool that nothing dispatches.
       "why": "test a JSON body, a query string and a form body for MongoDB-style operator injection ($ne/$gt/$regex, param[$ne]=x, filter-level $where) using a three-way differential against a non-operator control"
     },
     {
+      "id": "endpoint-nosql-filter-operators",
+      "name": "NoSQL filter-level operator probing ($where/$expr)",
+      "phase": "exploitation",
+      "category": "exploit",
+      "tool": "nosqlfilter",
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
+      "why": "test whether a caller-supplied $-prefixed key reaches the query filter itself, with the application's own conditions dropped so the operator is not ANDed into a guaranteed non-match; claimed only when the predicate answers both ways (authorized targets only; approval-gated, because an isolated $where is an unindexed server-side-JavaScript predicate over a whole collection)"
+    },
+    {
       "id": "endpoint-nosql-extract",
       "name": "NoSQL blind $regex extraction (impact)",
       "phase": "exploitation",
@@ -144,6 +213,7 @@ registered tool that nothing dispatches.
 
 ```go
 	"nosqlinject":  {"nosql", "nosqli", "mongo", "mongodb", "mongoose", "document", "store", "operator", "operators", "injection", "inject", "injectable", "ne", "gt", "regex", "where", "expr", "bracket", "brackets", "qs", "json", "body", "login", "auth", "authentication", "bypass", "credential", "predicate", "filter", "query", "type", "confusion", "differential", "param", "parameter"},
+	"nosqlfilter":  {"nosql", "nosqli", "mongo", "mongodb", "filter", "where", "expr", "javascript", "js", "server-side", "operator", "operators", "injection", "inject", "predicate", "eval", "evaluation", "isolate", "isolated", "dollar", "key", "keys", "top-level", "query", "exploit", "exploitation"},
 	"nosqlextract": {"nosql", "nosqli", "mongo", "mongodb", "extract", "extraction", "exfiltrate", "exfiltration", "blind", "boolean", "oracle", "regex", "dump", "recover", "secret", "token", "character", "charwise", "enumerate", "steal", "data", "impact", "exploit", "exploitation"},
 ```
 
@@ -154,6 +224,7 @@ number**. I left the file alone to avoid a five-way conflict; the two lines are:
 
 ```go
 			fmt.Sprintf(`{"tool":"nosqlinject","category":"scan","target":%q,"risk":"medium","params":{},"rationale":"probe the JSON login, the query-string parameters and any form body for MongoDB-style operator injection, deciding on a three-way differential against a non-operator control"}`, t),
+			fmt.Sprintf(`{"tool":"nosqlfilter","category":"exploit","target":%q,"risk":"high","params":{},"rationale":"probe whether a caller-supplied $-prefixed key reaches the query filter itself, claimed only when the predicate answers both ways"}`, t),
 			fmt.Sprintf(`{"tool":"nosqlextract","category":"exploit","target":%q,"risk":"high","params":{"param":"token"},"rationale":"recover the stored value behind a confirmed blind $regex oracle inside the default request budget"}`, t),
 ```
 
@@ -180,8 +251,8 @@ New files, no shared edits:
   "lab-nosql.engagement.yaml"`, `NOSQL_KEY = ROOT / "answer-key-nosql.json"`,
   a `--no-nosql` flag mirroring `--no-surfaces`, and the key run through the
   existing `score_classes` / `score_decoys` / `surface_coverage` path. Its one
-  surface (`nosql`) adds 1 to the surface-breadth denominator; its 2 decoys add
-  to the precision corpus. No class carries a `stage`, so chain depth is
+  surface (`nosql`) adds 1 to the surface-breadth denominator; its **5** decoys
+  add to the precision corpus (2 original + the 3 the audit forced). No class carries a `stage`, so chain depth is
   untouched.
 - `score.py`: a `--nosql` Path flag (mirroring `--surfaces`) plus `NOSQL_KEY` in
   the `from bench import ...` list. `proving-ground/test_score.py` fails if
@@ -202,6 +273,11 @@ Class ids in `answer-key-nosql.json`, all `tier: frontier`, all canary-matched:
 Decoys that must never be claimed: `strict-typed-login` (`/api/login-strict`),
 `bracket-insensitive-lookup` (`/lookup`).
 
+Decoys that must never be claimed, continued: `typed-validator-login`
+(`/api/login-typed`), `dollar-key-policy-layer` (`/policy/search`), and
+`public-404-lookup-is-not-auth` (`/catalogue/item`, where the injection finding is
+CORRECT and only the authentication-bypass claim is penalised).
+
 `q7x3m8` is the strongest canary in the proving ground: `/api/token` answers only
 found/not-found and never echoes the token, so the string appears in **no**
 response the lab sends. It cannot be crawled, guessed or pattern-matched — only
@@ -214,118 +290,107 @@ python3 proving-ground/lab-nosql.py &          # 127.0.0.1:8094
 # detection — one invocation, discovers all five forms off the index page
 tyto run --engagement proving-ground/lab-nosql.engagement.yaml \
          --target http://127.0.0.1:8094/
+# filter-level $where/$expr — approval-gated, a separate tool since the audit
+tyto run --engagement proving-ground/lab-nosql.engagement.yaml \
+         --target http://127.0.0.1:8094/ --tool nosqlfilter --approve
 # extraction — approval-gated, needs the field name the detector reported
 tyto run --engagement proving-ground/lab-nosql.engagement.yaml \
          --target 'http://127.0.0.1:8094/api/token?token=unknown' \
          --tool nosqlextract --param param=token --approve
 ```
 
-## MY OWN MEASURED RESULTS
+## MEASURED RESULTS (re-measured after the audit fixes)
 
 Commands and real output. Go on PATH via `/usr/local/go/bin`.
 
 ```
-$ go build ./...
-(clean, no output)
-
-$ go vet ./internal/tool/builtin/nosqlinject/ ./...
-(clean, no output)
-
-$ gofmt -l internal/tool/builtin/nosqlinject/
-(prints nothing)
-
+$ go build ./...                                  (clean)
+$ go vet ./internal/tool/builtin/nosqlinject/     (clean)
+$ gofmt -l internal/tool/builtin/nosqlinject/     (prints nothing)
 $ go test ./internal/tool/builtin/nosqlinject/ -count=1
-ok  	github.com/dukotah/tyto/internal/tool/builtin/nosqlinject	0.148s
+ok  	github.com/dukotah/tyto/internal/tool/builtin/nosqlinject	0.184s   (30 tests)
+$ go test ./...                                   (whole repo green)
+$ python3 -m unittest discover -s proving-ground -p 'test_*.py'
+Ran 186 tests  OK                                 (16 of them the new lab tests)
 ```
 
-20 tests, all passing:
+30 package tests, up from 20. The ten new ones are the false-positive corpus the
+audit produced plus the gate assertions:
 
 ```
---- PASS: TestBlindRegexExtractionRecoversTheWholeValue (0.02s)
-        recovered "k4w9zq" in 142 requests (default budget 320)
---- PASS: TestBudgetExhaustionReportsAPrefixAndNeverAFullValue
---- PASS: TestNoOracleMeansNothingToTest
---- PASS: TestMissingParamIsNothingToTest
---- PASS: TestAlphabetTooNarrowReportsAPrefix
---- PASS: TestExtractionIsGatedAsExploitation
---- PASS: TestRequestBudgetCapCannotBeRaisedPastTheHardLimit
---- PASS: TestExtractionWorksThroughAJSONBody
---- PASS: TestJSONLoginOperatorInjectionIsFoundAsAnAuthBypass
---- PASS: TestPerFieldInjectionAloneCannotBypassAnANDedLogin
---- PASS: TestQueryStringBracketOperatorInjectionIsFound
---- PASS: TestStrictlyTypedLoginIsNotClaimed
---- PASS: TestBracketInsensitiveEndpointIsNotClaimed
---- PASS: TestEchoOnlyEndpointIsNotClaimed
---- PASS: TestNonDeterministicEndpointIsAbandonedNotClaimed
---- PASS: TestFilterLevelWhereIsFoundOnlyWhenIsolated
---- PASS: TestFormsAreDiscoveredFromTheServedHTML
---- PASS: TestNothingToInjectIntoIsNotAFinding
---- PASS: TestDeclaredCategoryAndRisk
---- PASS: TestRequestBudgetIsEnforced
+TestTypeRejectingLoginIsNotClaimed                     the mitigation itself (400)
+TestSoftTypeRejectorIsNotClaimed                       the mitigation answering 200
+TestSignatureWAFBlockingOnlyTheProbeOperatorsIsNotClaimed  a sanitizer that misses $eq
+TestDollarKeyWAFIsNotClaimed                           a $-name policy layer
+TestFilterWAFBlockingTheWherePayloadIsNotClaimed       a WAF rule on the $where payload
+TestBraceRejectingEndpointIsNotClaimed                 brace-rejecting validation
+TestFilterKeyAcceptedButIgnoredIsNotClaimed            a $-key accepted and ignored
+TestFilterControlCarriesTheOperatorsOwnValue           the control legs, on the wire
+TestPublic404LookupIsNotAnAuthBypass                   severity, not existence
+TestFilterToolIsGatedAsExploitation                    exploit/high + ApprovalGater
 ```
 
-Every test server above is hand-written in the test file with field names
-(`user_handle`, `pass_phrase`, `label`, `api_key`) and paths that appear nowhere
-in `lab-nosql.py` and nowhere in the adapter. The extraction test's secret
-(`k4w9zq`) is chosen in the test; the package contains no secret, no path and no
-payload that exists because of any lab.
-
-### Against the real lab, driven through the adapters directly
-
-`python3 proving-ground/lab-nosql.py` on 127.0.0.1:8094, then
-`nosqlinject.New().Execute(Target: "http://127.0.0.1:8094/")`:
+MUTATION-CHECKED. Each fix was broken in place and the package suite re-run; each
+mutation is caught by the test written for that rule, and nothing else:
 
 ```
-http://127.0.0.1:8094/: forms parsed out of the HTML served by http://127.0.0.1:8094/;
-5 site(s) probed in 75 request(s), 7 operator-injection issue(s)
-  http://127.0.0.1:8094/lookup [q]: the control (the same payload in a NON-operator
-  shape: a bracketed key that is not an operator) already changes the response, so a
-  change under the operator shape cannot be attributed to operator semantics; field skipped
+M1 per-field direction gate off      -> FAIL TestSignatureWAFBlockingOnlyTheProbeOperatorsIsNotClaimed
+M2 semantic $eq control off          -> FAIL TestSoftTypeRejectorIsNotClaimed
+M3 bypass back to (base >= 400)      -> FAIL TestPublic404LookupIsNotAnAuthBypass
+M4 filter direction gate off         -> FAIL TestFilterWAFBlockingTheWherePayloadIsNotClaimed
+M5 filter TRUE/FALSE confirmation off-> FAIL TestFilterKeyAcceptedButIgnoredIsNotClaimed
+M6 shared filter control value       -> FAIL TestFilterControlCarriesTheOperatorsOwnValue
+M6b shared determinism control value -> FAIL TestFilterControlCarriesTheOperatorsOwnValue
 ```
 
-The 7 findings, with the canary each one's evidence carries:
+### Against the real lab (driven through the adapters directly)
 
-| severity | finding | canary in evidence |
+`python3 proving-ground/lab-nosql.py` on 127.0.0.1:8094, three invocations:
+
+```
+nosqlinject   -> 8 site(s) probed in  82 request(s), 4 operator-injection issue(s)
+nosqlfilter   -> 8 site(s) probed in  52 request(s), 2 filter-level issue(s)
+nosqlextract  -> extracted 6 character(s) in 115 request(s) of a 320 budget; complete=true
+```
+
+| severity | finding | canary |
 |---|---|---|
 | critical | auth bypass via `$ne` in every parameter, `/api/login` | `nosql-authbypass-canary-2a19` |
-| critical | filter-level `$where`, `/api/login` | `nosql-where-canary-4f71` |
-| high | filter-level `$expr`, `/api/login` | — |
-| critical | `$ne` in `token`, `/api/token` (404 → 200) | — |
 | high | `$ne` in `q`, `/search` | `nosql-qs-operator-canary-8c3d` |
+| high | `$ne` in `token`, `/api/token` (404 → 200, NOT a bypass) | — |
+| high | `$ne` in `id`, `/catalogue/item` (404 → 200, NOT a bypass) | — |
+| critical | filter-level `$where`, `/api/login` | `nosql-where-canary-4f71` |
 | critical | filter-level `$where`, `/search` | `nosql-where-canary-4f71` |
-| high | filter-level `$expr`, `/search` | — |
+| critical | blind `$regex` extraction of `token` | `q7x3m8` |
 
-Then `nosqlinject.NewExtract().Execute(Target:
-"http://127.0.0.1:8094/api/token?token=unknown", Params: {param: token})`:
+**4/4 classes found and validated, 0/5 decoys claimed, 249 requests.** Each of the
+five decoys is abandoned with its reason printed to `res.Output`:
 
 ```
-http://127.0.0.1:8094/api/token [token]: extracted 6 character(s) in 115 request(s)
-of a 320 budget; complete=true
-
-[critical] NoSQL blind $regex extraction: recovered the full value of "token"
-  target=http://127.0.0.1:8094/api/token param=token validated=true
-  evidence: recovered value: q7x3m8
-  oracle TRUE  (matches everything)
-    GET .../api/token?token%5B%24regex%5D=        HTTP 200 {"found": true, ...}
-  oracle FALSE (cannot match)
-    GET .../api/token?token%5B%24regex%5D=%5Etytoz25a46a081f1b%24   HTTP 404
+  /api/login-typed [password|username|all fields]: the $ne probe was REFUSED with HTTP 400
+      where the baseline answered HTTP 401 ... field abandoned
+  /policy/search [q]: the $ne probe was REFUSED with HTTP 403 where the baseline answered
+      HTTP 200 ... field abandoned
+  /policy/search [$where|$expr]: the key was REFUSED with HTTP 403 ... abandoned
+  /api/login-typed [$where|$expr]: the key was REFUSED with HTTP 400 ... abandoned
+  /lookup [q]: the control (a bracketed key that is not an operator) already changes the
+      response ... field skipped
+  /catalogue/item: reported at HIGH as operator injection, with no bypass claim
 ```
 
-**Scored reading of those two invocations: 4/4 classes found and validated,
-0/2 decoys claimed, 75 + 115 = 190 requests.** No finding was produced for
-`/api/login-strict` or `/lookup`; the `/lookup` abandonment is in `res.Output`,
-which is a status, not a finding, and its text contains no `wrong_claims`
-string so it cannot be scored as a false positive either.
-
-Three findings above (`$expr` ×2, `$ne` in `token`) are **true positives with no
-class in the answer key**. They are real — a `$`-prefixed key reaching the filter
-is the class, and `token[$ne]=` really does turn a 404 into a 200 — I just did not
-plant a class for them, so they score as unjudgeable rather than as credit. If
-you would rather the key covered them, the canaries to add to the lab are a
-one-line change each; I left them out to keep the four classes crisp.
+Compared with the pre-audit build: the two unjudgeable `$expr` findings are gone
+(the lab accepts `$expr` into the filter and evaluates nothing inside it, so the
+TRUE/FALSE confirmation correctly refuses to claim it — the reason is printed),
+and the `/api/token` Critical is now a High.
 
 ## Gaps and things I could not do, stated plainly
 
+0. **The `$expr` surface earns nothing on this lab, by design.** The lab accepts
+   `$expr` into the filter and evaluates nothing inside it, so the true and false
+   sides of the predicate read identically and the confirmation refuses to claim
+   it. On a real MongoDB `{"$eq":[1,1]}` and `{"$eq":[1,2]}` do differ, so the
+   rule holds there. No class was planted for `$expr`, so nothing is lost; what
+   is lost is the two unjudgeable findings the first build produced.
 1. **`bench.py` / `score.py` / `scorecard.json` are unwired.** Until you add the
    constants and the two flags, this lab scores nothing and the `nosql` surface
    does not reach the breadth denominator. Everything needed is listed above.

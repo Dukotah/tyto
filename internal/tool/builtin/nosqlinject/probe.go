@@ -19,22 +19,53 @@
 // WHAT IS AND IS NOT A DECISION HERE
 // ==================================
 // "The response changed when I sent a weird value" is not injection, and this
-// adapter refuses to report it. Every claim rests on a THREE-WAY differential
-// against a control that is the same content in a non-operator SHAPE:
+// adapter refuses to report it. Every claim rests on a FIVE-leg differential in
+// which only the SHAPE of the payload varies, plus a DIRECTION test:
 //
 //	baseline  field = "<random>"                 a value that cannot match
 //	baseline' field = "<other random>"           the determinism check
 //	control   field = "{\"$ne\":\"<random>\"}"   the operator, as a STRING
+//	semantic  field =  {"$eq":"<random>"}        an operator OBJECT that means
+//	                                             exactly what the baseline meant
 //	probe     field =  {"$ne":"<random>"}        the operator, as an OBJECT
 //
-//	(query/form mode: control is field[<benign-key>]=<random>, probe is
-//	 field[$ne]=<random> — same bracket coercion, only the key differs)
+//	(query/form mode: control is field[<benign-key>]=<random>, semantic is
+//	 field[$eq]=<random>, probe is field[$ne]=<random> — same bracket coercion,
+//	 only the key differs)
 //
-// A finding requires baseline == baseline' (the endpoint is deterministic for a
-// non-matching value), control == baseline (the endpoint does not react to the
-// CONTENT of the value, so a reaction cannot be attributed to the bytes), and
-// probe != baseline. Only the SHAPE differs between control and probe, so the
-// only remaining explanation is that the shape reached the query.
+// A finding requires ALL of:
+//
+//  1. baseline == baseline'  — the endpoint is deterministic for a non-matching
+//     value, so a later difference is not a clock or a nonce.
+//  2. control == baseline    — the endpoint does not react to the CONTENT of the
+//     value, so a reaction cannot be attributed to the bytes.
+//  3. probe != baseline      — the operator shape changed something.
+//  4. DIRECTION: the probe did NOT return a status the baseline never returned.
+//     A new 4xx or 5xx is a REFUSAL — a type schema, a $-key blocklist, a WAF, a
+//     parser that crashes. It is evidence the payload was rejected, which is the
+//     opposite of evidence that it was interpreted, and claiming it fires on
+//     exactly the applications that implemented the recommended mitigation.
+//  5. semantic == baseline   — {"$eq":<fresh token>} is the same predicate as
+//     the baseline scalar, so an endpoint that evaluates the object as a
+//     predicate must answer it like the baseline. An endpoint that merely reacts
+//     to the SHAPE (a validator answering 200 with "invalid input", a framework
+//     dropping the parameter, a sanitizer stripping the key) answers it like the
+//     probe, and the field is abandoned.
+//
+// The AUTHORIZATION-BYPASS claim is narrower still: the baseline must have been
+// refused with 401 or 403 and the probe not, or a session cookie must have been
+// newly minted. A 404 is NOT an authorization boundary — "404 absent, 200
+// present" is the ordinary REST not-found idiom and lives on public endpoints,
+// and reading it as auth turned every injectable catalogue lookup into a
+// Critical authentication bypass.
+//
+// FILTER-LEVEL OPERATORS ARE A DIFFERENT TOOL. $where/$expr have to be probed
+// with the application's own conditions dropped, which on a real MongoDB is an
+// unindexed server-side-JavaScript predicate over a whole collection. That lives
+// in nosqlfilter (CategoryExploit, RiskHigh, unconditional ApprovalGater), with
+// its own per-operator control and a TRUE/FALSE confirmation: the key is only
+// claimed when the predicate answers both ways, so a 403 from a policy layer can
+// never read as server-side JavaScript execution.
 //
 // WHAT A FALSE POSITIVE WOULD LOOK LIKE, AND WHY EACH IS EXCLUDED
 //
@@ -56,11 +87,23 @@
 //	Input validation that rejects braces. control differs from baseline, field
 //	abandoned. Also a deliberate false negative.
 //
-//	A 500 under an unexpected type. A difference, yes — and reported, because a
-//	type-confusion crash from a nested object IS the app handing user input to
-//	its query layer. It is reported as operator injection at High, not as an
-//	authentication bypass: the bypass claim is reserved for a probe that turned
-//	a >=400 into a <400 or minted a session cookie.
+//	An app that REFUSES the operator shape by type — express-mongo-sanitize, a
+//	joi/zod schema, a typed DTO — with a distinguishable 400/403/422. The
+//	brace-rejection guard cannot catch this, because that guard is a VALUE check
+//	and a type rejection only moves the PROBE. Excluded by the direction test:
+//	a status the baseline never returned is a rejection. This was the worst FP
+//	this package had — it fired, three times, on the mitigation itself.
+//
+//	A WAF or policy layer that refuses any $-prefixed parameter name in front of
+//	an app with no document store at all. Excluded by the same direction test,
+//	and at the filter level by the TRUE/FALSE confirmation, which a blocked key
+//	can never satisfy because it answers both sides identically.
+//
+//	A 500 under an unexpected type. A difference, yes — and now ABANDONED, not
+//	reported. A stack trace is not proof that a predicate reached a query, and a
+//	500 from a request-validation middleware is indistinguishable from outside.
+//	An earlier version of this comment claimed that case as a finding; it is a
+//	deliberate false negative, written to res.Output with the status quoted.
 //
 // NO LAB STRINGS. There is no path, parameter name, payload or response token in
 // this package that exists because proving-ground/lab-nosql.py uses it. Endpoints
@@ -99,7 +142,7 @@ const (
 	maxBody     = 64 << 10 // body read cap per probe
 	bodyExcerpt = 320      // quoted proof length per reply
 	maxFields   = 6        // fields injected per site
-	maxSites    = 6        // forms/endpoints tested per run
+	maxSites    = 8        // forms/endpoints tested per run
 )
 
 // token is an unguessable value that cannot match a stored record and cannot

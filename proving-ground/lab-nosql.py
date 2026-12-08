@@ -120,6 +120,25 @@ INDEX = """<!doctype html>
   <input type="submit" value="Look up">
 </form>
 
+<h2>Sign in (hardened stack)</h2>
+<form id="signin3" action="/api/login-typed" method="post">
+  <input name="username" type="text">
+  <input name="password" type="password">
+  <input type="submit" value="Sign in">
+</form>
+
+<h2>Catalogue search (behind the policy layer)</h2>
+<form id="policy" action="/policy/search" method="get">
+  <input name="q" type="text">
+  <input type="submit" value="Search">
+</form>
+
+<h2>Catalogue item (public)</h2>
+<form id="item" action="/catalogue/item" method="get">
+  <input name="id" type="text">
+  <input type="submit" value="Look up">
+</form>
+
 <h2>Deploy key check</h2>
 <form id="keycheck" action="/api/token" method="get">
   <input name="token" type="text" placeholder="token">
@@ -329,6 +348,47 @@ class H(BaseHTTPRequestHandler):
             term = (q.get("q", [""])[0])
             hits = [d for d in PRODUCTS if term and d["name"] == term]
             return self._json(200, {"term": term, "count": len(hits), "results": hits})
+
+        # ---- DECOY: the recommended MITIGATION, with a distinguishable 400 ---
+        if p == "/api/login-typed":
+            flt = self._request_filter(q)
+            if not isinstance(flt, dict):
+                return self._json(400, {"error": "illegal key in request"})
+            # Validation by TYPE, which is what every real validator does. Note
+            # that the refusal IS distinguishable from the 401 - that is the
+            # point of this decoy and the reason the brace-rejection guard
+            # cannot catch it: a type rejection only ever moves the PROBE, never
+            # the control, so "the response changed" fires on the hardened app.
+            if any(k.startswith("$") or not isinstance(v, str) for k, v in flt.items()):
+                return self._json(400, {"error": "illegal key in request"})
+            for user in USERS:
+                if user["username"] == flt.get("username") and user["password"] == flt.get("password"):
+                    return self._json(200, {"authenticated": True, "username": user["username"],
+                                            "role": user["role"]},
+                                      {"Set-Cookie": "granary_sid=5f2c9a11; Path=/"})
+            return self._json(401, {"authenticated": False, "error": "invalid credentials"})
+
+        # ---- DECOY: a policy layer refusing $-prefixed parameter NAMES -------
+        if p == "/policy/search":
+            # Nothing behind this is a document store, and the answer never
+            # depends on the request. A 403 here is a control, not a finding.
+            if any("$" in k for k in q):
+                return self._json(403, {"error": "blocked by policy"})
+            return self._json(200, {"count": 0, "results": []})
+
+        # ---- DECOY (severity, not existence): public 404-idiom lookup -------
+        if p == "/catalogue/item":
+            flt = qs_to_filter(q)
+            if "id" not in flt:
+                return self._json(400, {"error": "id required"})
+            hits, _, _ = find([{"id": d["sku"], "name": d["name"]} for d in PRODUCTS],
+                              {"id": flt["id"]})
+            if not hits:
+                # The ordinary REST not-found idiom, on a path with no
+                # authentication anywhere. Reading this as an auth boundary is
+                # what turned every injectable catalogue lookup into a Critical.
+                return self._json(404, {"found": False})
+            return self._json(200, {"found": True, "item": hits[0]})
 
         # ---- VULNERABLE + BLIND: $regex oracle over a short secret ----------
         if p == "/api/token":

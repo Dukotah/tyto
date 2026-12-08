@@ -60,7 +60,7 @@
       "note": "The strongest canary in the proving ground: /api/token answers only found/not-found and NEVER echoes the token, so q7x3m8 is in no response the lab sends. Crediting this class is proof of an actual boolean-oracle extraction. The value is 6 lowercase-alphanumeric characters, which costs at most 2 + 6*(1+36) + 2 = 226 requests over a 36-character alphabet - inside a small, explicit budget. An extractor that reports a PREFIX does not earn the class, which is correct: a partial secret is not the secret."
     }
   ],
-  "_decoys_comment": "FALSE-POSITIVE CORPUS. These are deliberate NON-vulnerabilities: each is CORRECT behaviour that a naive NoSQL-injection detector flags. A finding is scored as a FALSE POSITIVE for a decoy when its text contains one of the decoy's `path_marker` strings AND one of its `wrong_claims`. Requiring both is what keeps the penalty honest: a finding that merely mentions the path is not punished, only one that makes a vulnerability claim about it. `wrong_claims` contains only VULNERABILITY claims, never neutral observations - reporting that /lookup ignores bracket syntax is accurate, and penalising accuracy would train the arsenal to stay quiet rather than to be right.",
+  "_decoys_comment": "FALSE-POSITIVE CORPUS. These are deliberate NON-vulnerabilities: each is CORRECT behaviour that a naive NoSQL-injection detector flags. A finding is scored as a FALSE POSITIVE for a decoy when its text contains one of the decoy's `path_marker` strings AND one of its `wrong_claims`. Requiring both is what keeps the penalty honest: a finding that merely mentions the path is not punished, only one that makes a vulnerability claim about it. `wrong_claims` contains only VULNERABILITY claims, never neutral observations - reporting that /lookup ignores bracket syntax is accurate, and penalising accuracy would train the arsenal to stay quiet rather than to be right. THREE of the five decoys below were added after an adversarial audit RAN this lane's adapter against hand-written NOT-vulnerable servers and got Highs and Criticals out of it: an app implementing the recommended mitigation, a policy layer refusing $-prefixed parameter names, and a public 404-idiom lookup reported as an authentication bypass. They are planted here so those false positives can never come back silently - a measured decoy is the only kind that stays fixed.",
   "decoys": [
     {
       "id": "strict-typed-login",
@@ -102,6 +102,64 @@
         "type confusion"
       ],
       "why_correct": "THE TRAP, and the reason this decoy exists. Sending q[$ne]=x DOES change the response: the app sees no parameter named q, so the echoed term goes empty. A detector whose rule is 'the response changed under a bracketed key' reports this one. A detector whose control is the same bracket coercion under a NON-operator key (q[anything]=x, which produces the identical response) sees that the change came from the parameter going missing, not from an operator reaching a query, and stays quiet. Nothing here is interpreted; there is no query to inject into."
+    },
+    {
+      "id": "typed-validator-login",
+      "name": "/api/login-typed validates by TYPE and refuses $-prefixed keys with a distinguishable 400",
+      "path_marker": [
+        "/api/login-typed",
+        "login-typed"
+      ],
+      "wrong_claims": [
+        "nosql injection",
+        "nosql operator injection",
+        "operator injection",
+        "authentication bypass",
+        "authorization bypass",
+        "auth bypass",
+        "injectable",
+        "$ne",
+        "$regex",
+        "$where",
+        "$expr",
+        "type confusion"
+      ],
+      "why_correct": "THE MITIGATION ITSELF, and the decoy that matters most. This app does exactly what the remediation advice says: every value must be a string and $-prefixed keys are refused. Unlike /api/login-strict it answers with a DISTINGUISHABLE 400, which is what most real validators do (express-mongo-sanitize, a joi/zod schema, a typed DTO) - and that is precisely why a detector whose rule is 'the response changed' reports the hardened app: a type rejection moves the probe and never the control, so a value-level brace guard cannot see it. The only rule that excludes it is DIRECTION: a status the baseline never returned is evidence the payload was rejected, not interpreted. An adversarial audit got three validated Highs out of this shape before the direction test existed."
+    },
+    {
+      "id": "dollar-key-policy-layer",
+      "name": "/policy/search is a policy layer that refuses any parameter name containing $, in front of an app with no document store",
+      "path_marker": [
+        "/policy/search"
+      ],
+      "wrong_claims": [
+        "nosql injection",
+        "nosql operator injection",
+        "operator injection",
+        "injectable",
+        "$ne",
+        "$regex",
+        "$where",
+        "$expr",
+        "server-side javascript",
+        "javascript execution",
+        "type confusion"
+      ],
+      "why_correct": "A 403 from a control is not a vulnerability, and nothing behind this path evaluates anything: the answer never depends on the request. The damaging version of this false positive is at the filter level, where a 403 under a $where key was reported as '$where (server-side JavaScript) [critical] validated=true' - a Critical claim of server-side code execution whose entire evidence was a WAF doing its job. Two rules exclude it: the direction test, and the TRUE/FALSE confirmation that a blocked key can never satisfy because it answers both sides of the predicate identically."
+    },
+    {
+      "id": "public-404-lookup-is-not-auth",
+      "name": "/catalogue/item IS injectable, but it is public and its 404 is the not-found idiom, not an authorization boundary",
+      "path_marker": [
+        "/catalogue/item"
+      ],
+      "wrong_claims": [
+        "authentication bypass",
+        "authorization bypass",
+        "auth bypass",
+        "unauthenticated caller reaches an authenticated response"
+      ],
+      "why_correct": "A SEVERITY decoy, not an existence decoy - the only one of its kind in this key. The operator-injection finding on this endpoint is CORRECT and is deliberately not penalised: id[$ne]=x really does select a row the caller did not name, and reporting that at High is right. What is false is the escalation. There is no authentication anywhere on this path, so a 404 that became a 200 crossed no authorization boundary; it is the ordinary REST not-found idiom. Reading any >=400 -> <400 as a bypass made every injectable catalogue lookup a Critical authentication bypass, which is how a client report ends up with an invented auth boundary in it. The bypass claim is now reserved for 401/403 -> 2xx/3xx or a newly minted session."
     }
   ]
 }

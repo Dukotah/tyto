@@ -19,11 +19,19 @@ import (
 // is CategoryExploit, RiskHigh and approval-gated.
 //
 // CategoryScan / RiskMedium: the probes are a handful of GETs and POSTs with
-// odd-shaped values. They are not read-only in the strictest sense — a POST to
-// a login endpoint is a login attempt, and an injectable endpoint may return
-// records it should not have — but they change no state the client can see and
-// write nothing. The authentication-bypass probe does mint a session on a
-// vulnerable target; that session is never used for anything and never stored.
+// odd-shaped values, each a per-field predicate the application's own filter
+// still ANDs with everything else. They are not read-only in the strictest sense
+// — a POST to a login endpoint is a login attempt, and an injectable endpoint
+// may return records it should not have — but they change no state the client
+// can see and write nothing. The authentication-bypass probe does mint a session
+// on a vulnerable target; that session is never used for anything and never
+// stored.
+//
+// Everything whose blast radius is bigger than that was moved OUT of this
+// declaration rather than tolerated inside it: filter-level $where/$expr (which
+// needs the app's own conditions dropped) is nosqlfilter at
+// CategoryExploit/RiskHigh behind an unconditional approval gate, and
+// character-by-character recovery is nosqlextract on the same footing.
 type Tool struct {
 	http *http.Client
 	// budget is the hard request ceiling for one Execute. Overridable by the
@@ -47,13 +55,14 @@ func (t *Tool) Category() action.Category { return action.CategoryScan }
 func (t *Tool) MaxRisk() action.RiskLevel { return action.RiskMedium }
 
 const (
-	// detectBudget bounds one detection run. Worst case per site is
-	// 2 baselines + 1 control + len(operators) probes per field, plus the
-	// all-fields pass and the three isolated filter-operator requests:
-	// 6 fields x 7 + 7 + 3 = 52. Six sites fit inside 400 with room for the
-	// discovery fetch.
-	detectBudget    = 400
-	detectBudgetMax = 1200
+	// detectBudget bounds one detection run. Worst case per field is
+	// 2 baselines + 1 control + 4 operator probes + 1 semantic control = 8, so
+	// per site that is 6 fields x 8 + an 8-request all-fields pass + the
+	// reachability probe = 57. Eight sites fit inside 600 with room for the
+	// discovery fetch. The filter-level requests are no longer counted here:
+	// they are nosqlfilter, with its own budget.
+	detectBudget    = 600
+	detectBudgetMax = 1500
 
 	bypassCVSS = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
 	opCVSS     = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N"
@@ -87,24 +96,20 @@ var operators = []struct {
 		"", nil},
 }
 
-// filterOperators are operators that live at the FILTER level rather than
-// inside one field's predicate. $where is the dangerous one: its argument is
-// server-side JavaScript.
+// semanticControlJSON and semanticControlSuffix spell the SEMANTIC control: an
+// operator object that means exactly what the baseline scalar meant. {"$eq":tok}
+// is the same predicate as tok, so on an endpoint that really evaluates the
+// object as a predicate it must read like the baseline. On an endpoint that
+// merely REACTS to the shape — a type validator, a $-key blocklist, a parser
+// that 500s on a nested object, a framework that drops the parameter — it reads
+// like the probe instead, and the field is abandoned.
 //
-// They are probed in ISOLATION — the app's own conditions are dropped and only
-// the operator is sent. A filter-level operator is ANDed with whatever else is
-// in the filter, so sending it alongside a deliberately non-matching value
-// would guarantee a non-match and hide the class. Dropping the fields is what
-// makes the probe answer the question actually being asked: does an extra
-// top-level key reach the filter at all.
-var filterOperators = []struct {
-	key   string
-	value string
-	label string
-}{
-	{"$where", "return true", "$where (server-side JavaScript)"},
-	{"$expr", `{"$eq":[1,1]}`, "$expr"},
-}
+// This is the leg the first version of this adapter did not have, and its
+// absence is why an application implementing the recommended mitigation was
+// reported as injectable three times.
+const semanticControlSuffix = "[$eq]"
+
+func semanticControlJSON(tok string) string { return `{"$eq":` + strconv.Quote(tok) + `}` }
 
 func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, error) {
 	res := action.Result{ActionID: a.ID, Tool: t.Name(), StartedAt: time.Now().UTC()}
@@ -172,7 +177,9 @@ func (t *Tool) probeSite(ctx context.Context, cl *client, s *site, aID string) (
 			notes = append(notes, "  "+s.endpoint+" ["+f+"]: "+why)
 			continue
 		}
-		if fnd, ok := t.injectOperators(ctx, cl, *s, f, false, d, aID, len(fs)+1); ok {
+		fnd, ok, ns := t.injectOperators(ctx, cl, *s, f, false, d, aID, len(fs)+1)
+		notes = append(notes, ns...)
+		if ok {
 			fs = append(fs, fnd)
 			if fnd.Severity == state.SeverityCritical {
 				bypassFound = true
@@ -188,17 +195,22 @@ func (t *Tool) probeSite(ctx context.Context, cl *client, s *site, aID string) (
 		d, why := fieldControl(ctx, cl, *s, "", true)
 		if why != "" {
 			notes = append(notes, "  "+s.endpoint+" [all fields]: "+why)
-		} else if fnd, ok := t.injectOperators(ctx, cl, *s, "", true, d, aID, len(fs)+1); ok {
-			fs = append(fs, fnd)
+		} else {
+			fnd, ok, ns := t.injectOperators(ctx, cl, *s, "", true, d, aID, len(fs)+1)
+			notes = append(notes, ns...)
+			if ok {
+				fs = append(fs, fnd)
+			}
 		}
 	}
 
-	// Phase 3: filter-level operators, probed in isolation.
-	if !cl.exhausted() {
-		f, ns := t.injectFilterOperators(ctx, cl, *s, aID, len(fs)+1)
-		fs = append(fs, f...)
-		notes = append(notes, ns...)
-	}
+	// There is no filter-level phase here any more. Probing $where/$expr means
+	// sending a server-side-JavaScript predicate with the application's OWN
+	// conditions deliberately dropped — an unindexed full-collection evaluation
+	// on a real MongoDB, which is a denial-of-service primitive and not a
+	// medium-risk scan. It lives in nosqlfilter (CategoryExploit, RiskHigh,
+	// ApprovalGater), so the declaration matches the blast radius instead of the
+	// gate being sized to fit the probe.
 	return fs, notes
 }
 
@@ -267,16 +279,37 @@ func controlDescription(mode string) string {
 	return "a bracketed key that is not an operator"
 }
 
+// newRejection reports whether the probe's response is a REFUSAL the baseline
+// did not have. It is the direction test: validation, a type schema, a $-key
+// blocklist and a WAF all answer an operator-shaped payload with a status the
+// baseline never saw, and that is evidence the payload was REJECTED — the
+// opposite of evidence that it was interpreted. Claiming injection from it fires
+// on exactly the applications that did the right thing.
+//
+// A 5xx is included. A type-confusion crash is interesting, but a stack trace is
+// not proof that the predicate reached a query, and a 500 from a WAF or a
+// request-validation middleware looks identical from outside. The old package
+// comment claimed the 500 case as a finding; it is now a deliberate false
+// negative, reported in res.Output.
+func newRejection(baseCode, probeCode int) bool {
+	return probeCode >= 400 && probeCode != baseCode
+}
+
 // injectOperators tries each operator against a field (or all fields) and
 // returns at most one finding — the first operator that produces the
 // differential. One injectable field is one finding however many operators
-// reach it.
+// reach it. Abandonment reasons are returned as notes, never swallowed.
 func (t *Tool) injectOperators(ctx context.Context, cl *client, s site, field string, all bool,
-	d control, aID string, n int) (state.Finding, bool) {
+	d control, aID string, n int) (state.Finding, bool, []string) {
 
+	var notes []string
+	label := "[" + field + "]"
+	if all {
+		label = "[all fields]"
+	}
 	for _, op := range operators {
 		if cl.exhausted() {
-			return state.Finding{}, false
+			return state.Finding{}, false, notes
 		}
 		tok := token()
 		var spec probeSpec
@@ -290,11 +323,49 @@ func (t *Tool) injectOperators(ctx context.Context, cl *client, s site, field st
 		}
 		probe, err := cl.do(ctx, s, spec)
 		if err != nil {
-			return state.Finding{}, false
+			return state.Finding{}, false, notes
 		}
 		sent := append(append([]string{}, d.sent...), tok)
 		if probe.sig(sent) == d.base.sig(sent) {
 			continue // the operator shape changed nothing
+		}
+
+		// DIRECTION, test 1. A new refusal is a rejection of the payload.
+		if newRejection(d.base.code, probe.code) {
+			notes = append(notes, fmt.Sprintf("  %s %s: the %s probe was REFUSED with HTTP %d "+
+				"where the baseline answered HTTP %d (%s). A status the baseline never returned is "+
+				"evidence the payload was validated and rejected, not interpreted as a query; "+
+				"field abandoned", s.endpoint, label, op.label, probe.code, d.base.code,
+				strings.TrimSpace(probe.excerpt())))
+			break
+		}
+
+		// DIRECTION, test 2: the SEMANTIC control. {"$eq":<fresh token>} is an
+		// operator object that means exactly what the baseline scalar meant, so
+		// an endpoint that truly evaluates the object as a predicate must answer
+		// it like the baseline. If it does not, the endpoint is reacting to the
+		// SHAPE (a type rejection with a 2xx body, a parser that drops the
+		// parameter, a sanitizer that strips the key) and no operator semantics
+		// have been demonstrated.
+		eqTok := token()
+		var eqSpec probeSpec
+		if s.mode == modeJSON {
+			eqSpec = probeSpec{field: field, all: all, raw: semanticControlJSON(eqTok)}
+		} else {
+			eqSpec = probeSpec{field: field, all: all, suffix: semanticControlSuffix, value: eqTok}
+		}
+		eq, err := cl.do(ctx, s, eqSpec)
+		if err != nil {
+			return state.Finding{}, false, notes
+		}
+		sentEq := append(append([]string{}, sent...), eqTok)
+		if eq.sig(sentEq) != d.base.sig(sentEq) {
+			notes = append(notes, fmt.Sprintf("  %s %s: the semantic control ($eq with an "+
+				"unguessable value — an operator object that means exactly what the baseline "+
+				"scalar meant) did NOT read like the baseline (HTTP %d vs HTTP %d), so this "+
+				"endpoint reacts to the SHAPE of a nested object rather than evaluating it as a "+
+				"predicate; field abandoned", s.endpoint, label, eq.code, d.base.code))
+			break
 		}
 
 		where := "parameter " + field
@@ -303,11 +374,19 @@ func (t *Tool) injectOperators(ctx context.Context, cl *client, s site, field st
 			where = "every parameter (" + strings.Join(s.fields, ", ") + ")"
 			param = strings.Join(s.fields, ",")
 		}
-		// The bypass claim is reserved for a probe that visibly succeeded where
-		// the baseline was refused: a >=400 became a <400, or a session was
-		// minted. Anything else is operator injection without a demonstrated
-		// authorization consequence, and is reported as exactly that.
-		bypass := (d.base.code >= 400 && probe.code < 400) || (!d.base.setCookie && probe.setCookie)
+		// The bypass claim is reserved for a probe that crossed an AUTHORIZATION
+		// boundary: the baseline was refused with 401 or 403 and the probe was
+		// not, or a session cookie was newly minted.
+		//
+		// 404 is deliberately excluded. "404 when the row is absent, 200 when it
+		// is present" is the ordinary REST not-found idiom and exists on public,
+		// unauthenticated endpoints; treating it as an auth boundary turned every
+		// injectable catalogue lookup into a Critical authentication bypass. Same
+		// for 410 and anything else that is not 401/403: without a refusal that
+		// means "you are not allowed", there is no authorization to bypass.
+		authRefused := d.base.code == http.StatusUnauthorized || d.base.code == http.StatusForbidden
+		bypass := (authRefused && probe.code >= 200 && probe.code < 400) ||
+			(!d.base.setCookie && probe.setCookie)
 
 		title := fmt.Sprintf("NoSQL operator injection (%s) in %s", op.label, where)
 		sev, cvss := state.SeverityHigh, opCVSS
@@ -333,96 +412,29 @@ func (t *Tool) injectOperators(ctx context.Context, cl *client, s site, field st
 					"sent as %s, produced a different response from an unguessable non-matching "+
 					"value — while the SAME payload in a non-operator shape (%s) produced a "+
 					"response identical to the baseline, and two different non-matching values "+
-					"produced identical responses. Content and determinism are therefore excluded; "+
-					"the only difference that mattered was the SHAPE, which means the shape reached "+
-					"the query.",
-				s.endpoint, op.label, encodingName(s.mode), controlDescription(s.mode)),
+					"produced identical responses. The probe was not refused: it returned HTTP %d "+
+					"where the baseline returned HTTP %d, so this is not a validator rejecting an "+
+					"odd type. And the semantic control — $eq with an unguessable value, which is "+
+					"an operator OBJECT that means exactly what the baseline scalar meant — read "+
+					"identically to the baseline, so the endpoint evaluates the object as a "+
+					"predicate rather than reacting to its shape. Content, determinism, rejection "+
+					"and shape-sensitivity are therefore all excluded; what remains is that the "+
+					"operator reached the query.",
+				s.endpoint, op.label, encodingName(s.mode), controlDescription(s.mode),
+				probe.code, d.base.code),
 			Evidence: fmt.Sprintf(
-				"baseline (non-matching value)\n  %s\n  %s\n\ncontrol (%s, same content, no operator)\n  %s\n  %s\n\nprobe (%s as a query operator)\n  %s\n  %s",
+				"baseline (non-matching value)\n  %s\n  %s\n\ncontrol (%s, same content, no operator)\n  %s\n  %s\n\nsemantic control ($eq — an operator object meaning the same as the baseline value)\n  %s\n  %s\n\nprobe (%s as a query operator)\n  %s\n  %s",
 				d.base.desc, d.base.excerpt(), controlDescription(s.mode), d.ctrl.desc, d.ctrl.excerpt(),
-				op.label, probe.desc, probe.excerpt()),
+				eq.desc, eq.excerpt(), op.label, probe.desc, probe.excerpt()),
 			Repro:     probe.desc,
 			Impact:    impact,
 			Tool:      t.Name(),
 			Validated: true,
 			CVSS:      cvss,
 			FoundAt:   time.Now().UTC(),
-		}, true
+		}, true, notes
 	}
-	return state.Finding{}, false
-}
-
-// injectFilterOperators probes the filter-level operators in isolation. The
-// control is the same value under a key that is NOT an operator, so a finding
-// requires that the DOLLAR-PREFIXED key specifically reached the filter.
-func (t *Tool) injectFilterOperators(ctx context.Context, cl *client, s site, aID string, n int) ([]state.Finding, []string) {
-	var fs []state.Finding
-	var notes []string
-
-	tok := token()
-	ctlKey := "tytoctl" + tok
-	base, err := cl.do(ctx, s, probeSpec{isolate: true, extra: map[string]string{ctlKey: "return true"}})
-	if err != nil {
-		return nil, []string{"  " + s.endpoint + " [filter operators]: " + err.Error()}
-	}
-	tok2 := token()
-	base2, err := cl.do(ctx, s, probeSpec{isolate: true, extra: map[string]string{"tytoctl" + tok2: "return true"}})
-	if err != nil {
-		return nil, []string{"  " + s.endpoint + " [filter operators]: " + err.Error()}
-	}
-	sent := []string{tok, tok2}
-	if base.sig(sent) != base2.sig(sent) {
-		return nil, []string{"  " + s.endpoint + " [filter operators]: response not deterministic " +
-			"for two different benign extra keys; skipped"}
-	}
-
-	for _, fo := range filterOperators {
-		if cl.exhausted() {
-			break
-		}
-		probe, err := cl.do(ctx, s, probeSpec{isolate: true, extra: map[string]string{fo.key: fo.value}})
-		if err != nil {
-			break
-		}
-		if probe.sig(sent) == base.sig(sent) {
-			continue
-		}
-		sev, cvss := state.SeverityHigh, opCVSS
-		impact := "a caller injects a condition into the query filter itself, outside any field " +
-			"the application exposes"
-		if fo.key == "$where" {
-			sev, cvss = state.SeverityCritical, bypassCVSS
-			impact = "the argument of $where is evaluated as server-side JavaScript by the " +
-				"database, so a caller who reaches it controls a predicate the database runs — " +
-				"which is both an authorization bypass and a denial-of-service primitive"
-		}
-		fs = append(fs, state.Finding{
-			ID:       fmt.Sprintf("NOSQLI-%s-%d", aID, n+len(fs)),
-			Title:    "Filter-level NoSQL operator injection (" + fo.label + ") at " + s.endpoint,
-			Severity: sev,
-			Target:   s.endpoint,
-			Param:    fo.key,
-			Description: fmt.Sprintf(
-				"%s merges caller-supplied keys straight into the query filter. The key %q changed "+
-					"the response, while the SAME value under a non-operator key (%s) returned the "+
-					"baseline response, and two different non-operator keys returned identical "+
-					"responses. The dollar-prefixed key is therefore reaching the filter, not being "+
-					"treated as data. The application's own parameters were omitted from this probe "+
-					"on purpose: a filter-level operator is ANDed with the rest of the filter, so a "+
-					"deliberately non-matching value beside it would mask the class.",
-				s.endpoint, fo.key, ctlKey),
-			Evidence: fmt.Sprintf(
-				"baseline (benign extra key)\n  %s\n  %s\n\nprobe (%s)\n  %s\n  %s",
-				base.desc, base.excerpt(), fo.key, probe.desc, probe.excerpt()),
-			Repro:     probe.desc,
-			Impact:    impact,
-			Tool:      t.Name(),
-			Validated: true,
-			CVSS:      cvss,
-			FoundAt:   time.Now().UTC(),
-		})
-	}
-	return fs, notes
+	return state.Finding{}, false, notes
 }
 
 func encodingName(mode string) string {
