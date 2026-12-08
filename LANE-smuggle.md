@@ -3,6 +3,90 @@
 Integration contract for the integrator. Everything in here was measured on this
 box; the transcripts below are real output, not illustrations.
 
+## POST-AUDIT FIX WAVE — read this before the rest of the file
+
+An adversarial auditor ran this adapter against a negative target of their own
+and got **two validated high-severity false positives**. Everything below the
+"What landed" heading was written before that, and four claims in it are now
+wrong. What changed:
+
+1. **The false positive, and the fix.** A single hop that silently BLACKHOLES
+   any request carrying a `Transfer-Encoding` header — an inline WAF rule, an IDS
+   DROP, an L7 firewall signature, which drop rather than reset because a reset
+   tells the prober something — satisfied every condition of the old decision
+   rule and was reported as both a CL.TE and a TE.CL desync, on an application
+   with **no second hop at all**. The old rule's only control removed the header
+   *along with* the framing ambiguity, so it could not tell "the two hops
+   disagree" from "something on the path drops this header". There is now a
+   **second control (control B, `aligned()`)**: the variant's `Transfer-Encoding`
+   header line kept byte for byte, obfuscated spelling included, with a body both
+   framings read identically (`0\r\n\r\n`, `Content-Length: 5`) so no hop can be
+   left waiting and no pair can desync on it. If control B hangs, the hang
+   follows the header and the claim is **refused**. This is the fix the auditor
+   named; theirs used `Transfer-Encoding: identity`, and keeping the probe's own
+   spelling is strictly stronger, because a WAF rule keyed on the obfuscation
+   would not drop a normalised control.
+2. **Category raised from `scan` to `exploit`.** The probe writes bytes into a
+   connection real front-ends pool across clients, so its side effect lands on
+   other users of the target. An engagement contracted for non-intrusive scanning
+   (`allowed_categories: [recon, scan]`) silently admitted it. It is NOT
+   `dos` — nothing floods or exhausts. **The catalog entries must say
+   `"category": "exploit"`** (see below). Risk stays high; the ApprovalGater
+   stays.
+   *Operating consequence, measured:* with category exploit at risk high,
+   `guard.requiresAuthorization` applies, so a **client** engagement (not
+   `mode: self-attested`) is denied `authorization_required` unless its
+   authorization record carries a verified grant covering the target at that
+   tier. `approve: true` does not substitute for a grant. The lab engagement is
+   self-attested and is unaffected.
+3. **No `http.Client` traffic at all.** The old "one archived GET per run"
+   compensation was backwards: `internal/engine` binds a finding's proof to the
+   action's CAPTURED exchanges when there are any, so that unrelated 200 GET
+   became the archived proof behind a high-severity smuggling claim, and the
+   transcript branch was never reached. `reach()` is deleted and the adapter
+   holds no http.Client; reachability was always measured by the per-path
+   baseline anyway. Gap #2 below said the opposite and was wrong.
+4. **End-to-end through the guard IS now measured** (gap #3 below was honest at
+   the time, and is now closed): `e2e_test.go` registers the adapter in its own
+   registry — `cmd/tyto/wiring.go` untouched — builds the real guard over the
+   lab's RoE, the real durable approval queue and the real MCP dispatch, and
+   measures gate → `approve: true` → execution → a CL.TE finding, with
+   `approval_requested` / `approval_granted` / `action` all in the audit. Two
+   negative halves come with it: a `[recon, scan]` engagement is denied on
+   category, and a `medium` ceiling is denied on risk.
+5. **`lab-smuggle.engagement.yaml` did not parse at all** —
+   `tyto engagement validate` failed with *line 18: could not find expected ':'*,
+   an unquoted plain scalar containing `": "`. So no scored run could ever have
+   loaded this lab. The objectives are quoted now and it validates. The auditor
+   missed this one; it was found while re-pointing the file at the raised
+   category.
+6. **A fourth decoy is planted**, `/dropte/*` in `lab-smuggle.py`, with its
+   entry in the answer key: the TE-dropping middlebox above. The lab now plants
+   3 classes and 4 decoys.
+7. **Finding prose.** The Description used to report the hang as a definite
+   duration taken from a timed-out trial ("hung for 6.005s" where the honest
+   statement is "no response within 6.005s"). It now prints the exchange's own
+   description, and names control B as the reason a dropping middlebox is ruled
+   out.
+
+Measured after the fix (`hang_ms=1500 probe_timeout_ms=6000 trials=2`,
+`python3 -I proving-ground/lab-smuggle.py`):
+
+```
+/clte/order   1 finding  CL.TE   validated=true
+/tecl/order   1 finding  TE.CL   validated=true
+/tete/order   1 finding  TE.TE   validated=true
+/slow/order   0 findings
+/stall/order  0 findings  REFUSED at control A
+/strict/order 0 findings
+/dropte/order 0 findings  REFUSED at control B: "the hang follows the HEADER"
+```
+
+3/3 classes, **0/4** decoys claimed — the three classes are unchanged from before
+the fix, so the detector was not blinded. `go test ./internal/tool/builtin/reqsmuggle/
+-count=1` is green with 20 test functions (was 14), including the auditor's
+negative target as `TestMiddleboxThatDropsTransferEncodingIsNotReportedAsADesync`.
+
 ## What landed
 
 1. **`internal/tool/builtin/reqsmuggle/`** — a detector for front-end/back-end
@@ -40,7 +124,7 @@ box; the transcripts below are real output, not illustrations.
 
 ```
 Name     reqsmuggle
-Category action.CategoryScan     (it enumerates and proves; it does not exploit)
+Category action.CategoryExploit  (RAISED post-audit: the probe writes into a pooled connection)
 MaxRisk  action.RiskHigh
 Gate     implements tool.ApprovalGater
 ```
@@ -72,9 +156,10 @@ registration (alphabetically it sits between `redircheck` and `registryscan`):
 
 ```go
 	// HTTP request smuggling / response-queue desync (CL.TE, TE.CL, TE.TE).
-	// Scan category, RiskHigh, and ApprovalGater-gated: an ambiguous probe can
-	// leave bytes in a pooled front-end connection and affect OTHER users of
-	// the target, so a human approves every probe that is not mode=baseline.
+	// Exploit category (raised post-audit), RiskHigh, and ApprovalGater-gated: an
+	// ambiguous probe can leave bytes in a pooled front-end connection and affect
+	// OTHER users of the target, so a human approves every probe that is not
+	// mode=baseline.
 	r.MustRegister(reqsmuggle.New())
 ```
 
@@ -89,7 +174,7 @@ green:
   "id": "http-request-smuggling",
   "name": "HTTP request smuggling / desync detection",
   "phase": "vuln-analysis",
-  "category": "scan",
+  "category": "exploit",
   "tool": "reqsmuggle",
   "applies_to": {
     "service": "http"
@@ -100,7 +185,7 @@ green:
   "id": "https-request-smuggling",
   "name": "HTTP request smuggling / desync detection",
   "phase": "vuln-analysis",
-  "category": "scan",
+  "category": "exploit",
   "tool": "reqsmuggle",
   "applies_to": {
     "service": "https"
@@ -117,7 +202,7 @@ green:
 
 ### `internal/mcpsrv/testdata/arsenal.txt`
 
-One row for `reqsmuggle` — category `scan`, risk `high`.
+One row for `reqsmuggle` — category `exploit`, risk `high`.
 
 ### `proving-ground/bench.py` + `score.py` (your call, not mine)
 
@@ -149,7 +234,9 @@ Routes: `/clte/*` (CL front, TE back), `/tecl/*` (TE front, CL back),
 `/tete/*` (strict-TE front, lenient-TE back), and the decoys `/slow/*`
 (uniformly 1.2s), `/stall/*` (stalls any body containing a CRLF, like an inline
 WAF), `/strict/*` (400s any request carrying both framing headers — the correct
-behaviour). `/` prints the route list.
+behaviour), and `/dropte/*` (silently blackholes anything carrying a
+`Transfer-Encoding` header, both hops framing on Content-Length — the
+false-positive shape the audit caught). `/` prints the route list.
 
 A correct scored run claims exactly these three class ids and **no decoy**:
 
@@ -251,7 +338,13 @@ A finding needs **all** of:
    `baseline × 1.5 + 500ms`. This is what refutes a merely slow or
    body-sensitive endpoint, and the `/stall` decoy exists to make it
    load-bearing;
-5. a **post-probe baseline** still prompt, so a server degrading mid-run is not
+5. the **aligned control** (control B, added post-audit) — the SAME
+   `Transfer-Encoding` header line in the same spelling, with a body both
+   framings read identically — answering within the same ceiling. This is what
+   refutes a middlebox that drops requests carrying the header, which control A
+   cannot do because it deletes the header along with the ambiguity. The
+   `/dropte` decoy exists to make it load-bearing;
+6. a **post-probe baseline** still prompt, so a server degrading mid-run is not
    read as a desync.
 
 If the baseline is so slow that the required hang would exceed the probe
@@ -270,14 +363,18 @@ are an error in `res.Err`, never silently clamped.
   refuses malformed header spellings, which is the test. **Those exchanges are
   therefore NOT in the HTTP evidence archive.** This is the gap the proof gate
   should know about.
-- Compensations, both real: (a) one **ordinary `http.Client` GET** per run
-  (nil `Transport`, so `internal/evidence`'s recorder covers it) puts an
-  archived exchange for the target in the run; (b) the **full probe transcript,
-  raw request bytes included**, is `res.Output`, which `internal/engine` binds
-  to every finding via `evidence.BindTranscriptProof` as a hashed artefact. So
-  `Validated=true` survives the state proof contract on the transcript, and the
-  client can recompute the hash — it is just a transcript rather than a HAR
-  entry.
+- **CORRECTED POST-AUDIT.** The compensation this section used to claim first —
+  one ordinary `http.Client` GET per run, archived — was not a compensation but
+  a defect, and it is gone along with the adapter's http.Client.
+  `internal/engine` binds a finding's proof to the action's CAPTURED exchanges
+  when there are any and falls back to `evidence.BindTranscriptProof` only when
+  there are none, so that GET *replaced* the real proof: the archived artefact
+  behind a high-severity smuggling claim was an unrelated 200 of the home page.
+  The adapter now issues **no http.Client traffic at all**, so the bound proof is
+  the **full probe transcript, raw request bytes included** (`res.Output`), as a
+  hashed artefact the client can recompute. `proof_test.go` asserts the capture
+  count is zero under a real `evidence.Install` + `TagContext`, which is the
+  engine's own branch condition.
 - Findings carry `Repro` as a copy-pasteable `printf ... | nc host port` with
   CRLFs escaped, so the exact bytes survive JSON and a report renderer.
 
@@ -303,11 +400,14 @@ are an error in `res.Err`, never silently clamped.
 1. **H2.CL / H2.TE not implemented and not planted.** Needs a hand-rolled h2
    framer; Go's h2 stack normalises away the thing being tested.
 2. **Raw-socket exchanges are not in the HAR archive** (transcript proof only).
-3. **No end-to-end engine/MCP run measured.** I exercised the adapter directly
-   against the lab and through its own tests. The approval path (guard →
-   approval queue → `approve: true`) is wired by the engine, not by me, and I
-   did not drive a full `tyto run` against the new engagement — so "3/3 on the
-   lab" is an adapter measurement, not a scored-run measurement.
+3. **CLOSED post-audit for the MCP path, still open for `tyto run`.** The
+   guard → durable approval queue → `approve: true` → execute path is now
+   measured end to end in `e2e_test.go` over the real guard, the real queue and
+   the real MCP dispatch, with the audit chain asserted. What is still NOT
+   measured is a full `tyto run` with the planner driving, and nothing can
+   measure it until the adapter is registered in `cmd/tyto/wiring.go` and the
+   catalog — the integrator's files. So "3/3 on the lab" remains an adapter
+   measurement, not a scored-run measurement.
 4. **Response-queue poisoning is not detected**, only framing disagreement. A
    pair that desyncs without a timing differential (e.g. one where both hops
    answer promptly but the queue drifts) is invisible to this lane. Detecting
@@ -317,12 +417,27 @@ are an error in `res.Err`, never silently clamped.
 6. The lab's front-end does not pool back-end connections, so **the lab cannot
    show impact**, only the disagreement. Stated in the lab docstring and the
    answer key.
+7. **A middlebox that drops TE *and* a genuine desync on the same path is
+   reported as neither.** Control B cannot separate them: if the path drops
+   anything carrying the header, every probe and the control all hang, and the
+   rule refuses. That is the correct direction to fail — a miss is silence, a
+   false positive is a lie with a severity rating — but it is a real blind spot,
+   and it is wider than the old rule's. An operator who suspects a desync behind
+   a TE-dropping WAF has to reach the back-end another way; `res.Output` names
+   the refusal and its measurement so they know to.
+8. **Timing is still the only signal.** A desync that produces no differential
+   (both hops answer, the queue drifts) is invisible, as is one on a path whose
+   baseline is slow enough that the required hang exceeds the probe deadline —
+   that endpoint is refused outright with the arithmetic printed.
 
 ## Files
 
 ```
 internal/tool/builtin/reqsmuggle/reqsmuggle.go
 internal/tool/builtin/reqsmuggle/reqsmuggle_test.go
+internal/tool/builtin/reqsmuggle/middlebox_test.go     (the auditor's negative target)
+internal/tool/builtin/reqsmuggle/proof_test.go         (zero captured exchanges)
+internal/tool/builtin/reqsmuggle/e2e_test.go           (guard -> approval -> execute)
 proving-ground/lab-smuggle.py
 proving-ground/answer-key-smuggle.json
 proving-ground/lab-smuggle.engagement.yaml

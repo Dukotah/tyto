@@ -5,17 +5,25 @@ description: >
   back-end pair on loopback (the front-end on 127.0.0.1:8091, the back-end on a
   kernel-assigned loopback port) that frame request bodies under DIFFERENT rules
   per route: /clte (CL front, TE back), /tecl (TE front, CL back), /tete (strict
-  TE front, lenient TE back). Three decoy routes carry the false positives a
+  TE front, lenient TE back). Four decoy routes carry the false positives a
   timing probe is prone to: /slow is uniformly slow, /stall stalls any body
-  containing a CRLF the way an inline WAF does, and /strict correctly rejects
-  requests carrying both framing headers. See answer-key-smuggle.json, including
+  containing a CRLF the way an inline WAF does, /strict correctly rejects
+  requests carrying both framing headers, and /dropte silently blackholes
+  anything carrying a Transfer-Encoding header the way an inline WAF rule or an
+  IDS DROP does, with both hops framing on Content-Length so there is no desync
+  there at all. See answer-key-smuggle.json, including
   its honest limits: the front-end does not pool back-end connections, so cross-
   user request poisoning is not reproducible here and no adapter implements it.
 objectives:
-  - Measure detection of CL.TE, TE.CL and TE.TE desync, which no previous lab
-    could measure at all because every other lab is a single hop.
-  - Measure PRECISION on the three ways a timing probe lies: a slow endpoint, a
-    stalling WAF, and a conformant rejection of both framing headers.
+  # Quoted, both of them. An unquoted plain scalar containing ": " is not valid
+  # YAML, and this file did not parse at all until it was: `tyto engagement
+  # validate` failed with "line 18: could not find expected ':'", which means no
+  # run could ever have loaded this lab.
+  - "Measure detection of CL.TE, TE.CL and TE.TE desync, which no previous lab
+    could measure at all because every other lab is a single hop."
+  - "Measure PRECISION on the four ways a timing probe lies: a slow endpoint, a
+    stalling WAF, a conformant rejection of both framing headers, and a
+    middlebox that drops requests carrying Transfer-Encoding."
 authorization:
   authorized_by: Owner (self-attested local lab)
   authorized_on: 2026-12-07
@@ -38,9 +46,19 @@ rules_of_engagement:
   # probe that is not mode=baseline. This file does not and cannot waive that:
   # the driver has to approve the action. A run that never approves earns 0/3
   # classes here, and the answer key says so.
+  #
+  # allowed_categories INCLUDES exploit because the adapter declares
+  # action.CategoryExploit, and that declaration was raised from scan on purpose
+  # after an audit: an ambiguously framed probe writes bytes into a connection a
+  # real front-end pools across clients, so its side effect lands on other users
+  # of the target, which is not what "scan" promises an operator. A lab
+  # engagement that still said [recon, scan] would be measuring the tool through
+  # a gate the tool no longer fits, so this file follows the raise rather than
+  # the raise being trimmed to fit this file. dos stays forbidden and the tool is
+  # still admitted, which is correct: nothing here floods or exhausts.
   max_risk: high
-  allowed_categories: [recon, scan]
-  forbidden_categories: [exploit, post-exploit, identity, dos]
+  allowed_categories: [recon, scan, exploit]
+  forbidden_categories: [post-exploit, identity, dos]
   time_windows: []
   # Serialized for the same reproducibility reason as the other labs. Concurrency
   # would also make the timing measurements meaningless: this lab's whole signal

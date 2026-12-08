@@ -42,10 +42,22 @@
 //     — answers promptly. This is the step that refutes a merely slow endpoint:
 //     a slow endpoint is slow for the control too, while a desync hangs only
 //     when the framing is ambiguous;
-//  4. a second baseline AFTER the probe still answers promptly, so the hang was
+//  4. the ALIGNED control — the SAME Transfer-Encoding header line, in the same
+//     spelling, with a body both framings read identically — also answers
+//     promptly. This is the step that separates "the two hops disagree" from
+//     "something on the path drops requests that carry this header". Control 3
+//     removes the header along with the ambiguity, so on its own it cannot tell
+//     those apart: an inline WAF rule, an IDS DROP or an L7 firewall signature
+//     that silently blackholes Transfer-Encoding satisfies every other
+//     condition on a SINGLE-hop app with no proxy at all, and silent drop is
+//     what real security middleware does, because a reset tells the prober
+//     something. Control 4 keeps the header and removes only the ambiguity, so
+//     if the hang follows the header the claim is refused and if it follows the
+//     ambiguity it survives;
+//  5. a second baseline AFTER the probe still answers promptly, so the hang was
 //     not the server degrading under the run.
 //
-// A fifth condition is built into the probe bodies rather than the rule, and it
+// A sixth condition is built into the probe bodies rather than the rule, and it
 // is the one that matters most: both ambiguous bodies are COMPLETE messages
 // under their own encoding, so a single server with no proxy in front of it
 // answers them immediately. The textbook probe (a body ending in a bare "X")
@@ -63,12 +75,21 @@
 // of it and fatal for us, since the malformed spelling IS the test. The probes
 // therefore go out over a net.Conn written by hand. The consequence is honest
 // and must stay stated: those exchanges are NOT in the HTTP evidence archive,
-// which only sees traffic through http.DefaultTransport. The adapter compensates
-// two ways — it issues one ordinary http.Client request per run (archived), and
-// it writes the full probe transcript, raw request bytes included, into
-// res.Output, which the engine binds to each finding as a hashed transcript
-// artefact (evidence.BindTranscriptProof). So the proof is recomputable, it is
-// just a transcript rather than a HAR entry.
+// which only sees traffic through http.DefaultTransport.
+//
+// So this adapter issues NO http.Client traffic at all, deliberately. An earlier
+// version sent one ordinary GET per run and called it a compensation; it was the
+// opposite. internal/engine binds a finding's proof to the action's CAPTURED
+// exchanges when there are any, and falls back to a hashed transcript artefact
+// (evidence.BindTranscriptProof) only when there are none — so that one unrelated
+// 200 GET became the archived proof standing behind a high-severity smuggling
+// claim, which is exactly the "the tool issued some requests, therefore the
+// finding is validated" conflation internal/evidence/proof.go warns against. With
+// no captured exchange, the proof bound to every finding here is the probe
+// transcript that actually produced it: raw request bytes, every trial, both
+// controls and the arithmetic, recomputable by hash. Reachability needs no extra
+// request either — the per-path well-formed baseline already measures it, over
+// the same socket path the probes use.
 package reqsmuggle
 
 import (
@@ -78,7 +99,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -104,20 +124,30 @@ const (
 	controlSlackMilli = 500
 )
 
-// Tool is the request-smuggling / desync detector.
-type Tool struct{ http *http.Client }
+// Tool is the request-smuggling / desync detector. It holds no http.Client: see
+// the package comment on evidence — every byte it sends goes over a raw socket,
+// and an http.Client request would misdirect the engine's proof binding.
+type Tool struct{}
 
-// New constructs the adapter. The http.Client has a NIL Transport on purpose:
-// net/http resolves that to the process default per request, which is where
-// internal/evidence installs its recorder, so the ordinary reachability request
-// lands in the archive without this package knowing the archive exists.
-func New() *Tool { return &Tool{http: &http.Client{Timeout: 8 * time.Second}} }
+// New constructs the adapter.
+func New() *Tool { return &Tool{} }
 
 func (t *Tool) Name() string { return "reqsmuggle" }
 
-// Category is scan: this enumerates a weakness and proves it, it does not
-// exploit it. The intrusiveness lives in MaxRisk and NeedsApproval, not here.
-func (t *Tool) Category() action.Category { return action.CategoryScan }
+// Category is exploit, not scan, and that is a deliberate raise. A scan
+// enumerates and fingerprints; it does not write into the target's production
+// plumbing. An ambiguously framed probe does: by construction it leaves bytes
+// one hop did not consume sitting in a front-end-to-back-end connection that
+// real front-ends POOL ACROSS CLIENTS, so the probe's side effect lands on other
+// users of the target. The repo's own precedent for "a detector whose probe has
+// a production side effect" is racecheck, which declares exploit for the same
+// reason. Declaring scan here would mean an engagement contracted for
+// non-intrusive scanning (allowed_categories: [recon, scan]) silently admitted a
+// probe that can mangle a stranger's request — the category axis would be
+// telling the operator something untrue. It is NOT CategoryDoS: nothing here
+// floods, exhausts or sets out to deny service, and dos in this taxonomy means
+// deliberate availability denial.
+func (t *Tool) Category() action.Category { return action.CategoryExploit }
 
 // MaxRisk is high because the probe can affect third parties — see the package
 // comment. A probe whose blast radius includes other users of the target is not
@@ -176,6 +206,17 @@ const (
 	// the second time against bytes the first one withheld, can hang here.
 	bodyTECL = "0\r\n\r\nX"
 	clTECL   = 6
+	// bodyAligned is the ALIGNED control's body: a complete, empty chunked
+	// message whose raw length is exactly the Content-Length we declare with it.
+	// A Transfer-Encoding hop reads the zero chunk and is finished after 5 bytes;
+	// a Content-Length hop reads 5 bytes and is finished too. Both framings
+	// consume the same bytes and neither is left waiting, so NO hop pair can
+	// desync on it however badly they disagree — while the request still carries
+	// the probe's exact Transfer-Encoding header line, in the probe's exact
+	// spelling. That is the whole point: anything that hangs this control is
+	// reacting to the HEADER, not to a framing disagreement.
+	bodyAligned = "0\r\n\r\n"
+	clAligned   = 5
 )
 
 // obfuscations are spellings of Transfer-Encoding that a strict parser rejects
@@ -336,8 +377,6 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 		"max(baseline x%d, baseline + %s) on %d independent connection(s), the same body with the "+
 		"ambiguity removed answers promptly, and a baseline after the probe still answers promptly.\n",
 		hangRatio, cfg.hangFloor, cfg.trials)
-	t.reach(ctx, u, log)
-
 	hits := 0
 	for _, p := range cfg.paths {
 		fmt.Fprintf(log, "\n== %s\n", p)
@@ -369,26 +408,6 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 	}
 	res.FinishedAt = time.Now().UTC()
 	return res, nil
-}
-
-// reach issues one ORDINARY request through the http.Client. Its only jobs are
-// to say whether the target speaks HTTP at all before we spend probes on it, and
-// to put one exchange for this target into the evidence archive, which the raw
-// probes structurally cannot do.
-func (t *Tool) reach(ctx context.Context, u *url.URL, log *strings.Builder) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return
-	}
-	req.Header.Set("User-Agent", "tyto-reqsmuggle")
-	resp, err := t.http.Do(req)
-	if err != nil {
-		fmt.Fprintf(log, "reachability (archived http request): error %v\n", err)
-		return
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	fmt.Fprintf(log, "reachability (archived http request): %s %s\n", u.String(), resp.Status)
 }
 
 // baseline measures how fast a WELL-FORMED request to this exact path answers.
@@ -488,10 +507,12 @@ func controlCeiling(base time.Duration) time.Duration {
 type observation struct {
 	variant  variant
 	trials   []exchange
-	control  exchange // identical body, ambiguity removed
+	control  exchange // identical body, ambiguity AND header removed
+	aligned  exchange // same header line, body both framings read identically
 	recheck  exchange // a well-formed baseline after the probe
 	ran      bool     // false when we stopped after a non-hanging first trial
 	rawProbe string
+	rawAlign string
 }
 
 func (t *Tool) runVariant(ctx context.Context, u *url.URL, path string, v variant, cfg config,
@@ -512,8 +533,12 @@ func (t *Tool) runVariant(ctx context.Context, u *url.URL, path string, v varian
 	}
 	obs.ran = true
 	obs.control = t.sendRaw(ctx, u, disambiguated(u, path, v), cfg.deadline)
-	fmt.Fprintf(log, "    control (same %d body bytes, Transfer-Encoding removed, Content-Length corrected to %d): %s\n",
+	fmt.Fprintf(log, "    control A (same %d body bytes, Transfer-Encoding removed, Content-Length corrected to %d): %s\n",
 		len(v.body), len(v.body), obs.control.describe())
+	obs.rawAlign = aligned(u, path, v)
+	obs.aligned = t.sendRaw(ctx, u, obs.rawAlign, cfg.deadline)
+	fmt.Fprintf(log, "    control B (the SAME header %q kept, body aligned so both framings read %d bytes "+
+		"and no hop can be left waiting): %s\n", oneLine(v.header), clAligned, obs.aligned.describe())
 	obs.recheck = t.sendRaw(ctx, u, wellFormed(u, path), cfg.deadline)
 	fmt.Fprintf(log, "    baseline after the probe: %s\n", obs.recheck.describe())
 	return obs
@@ -555,14 +580,24 @@ func decide(required, ceiling time.Duration, obs observation) decision {
 		return decision{reason: fmt.Sprintf("REFUSED: the same body with the ambiguity removed also took %s "+
 			"(limit %s). This endpoint is slow or body-sensitive, not provably desynced — a slow endpoint is "+
 			"slow for the control too, a desync is not", obs.control.describe(), ceiling)}
+	case obs.aligned.err != nil:
+		return decision{reason: fmt.Sprintf("the aligned control failed at the transport (%v), so the hang "+
+			"cannot be attributed to the framing rather than to the header", obs.aligned.err)}
+	case obs.aligned.timedOut || obs.aligned.elapsed > ceiling:
+		return decision{reason: fmt.Sprintf("REFUSED: a request carrying the SAME Transfer-Encoding header with "+
+			"the framing ambiguity removed also took %s (limit %s). The hang follows the HEADER, not a "+
+			"disagreement between hops — a middlebox that silently drops requests carrying Transfer-Encoding "+
+			"(an inline WAF rule, an IDS DROP, an L7 firewall signature) produces exactly this, on a single-hop "+
+			"application with no proxy at all, and that is not a desync", obs.aligned.describe(), ceiling)}
 	case obs.recheck.err != nil || obs.recheck.timedOut || obs.recheck.elapsed > ceiling:
 		return decision{reason: fmt.Sprintf("REFUSED: the baseline after the probe took %s (limit %s), so the "+
 			"server was degrading during the run and the hang is not attributable to the framing",
 			obs.recheck.describe(), ceiling)}
 	}
 	return decision{confirmed: true, reason: fmt.Sprintf("CONFIRMED: %d/%d ambiguous trials hung past %s while the "+
-		"disambiguated control answered in %s and the post-probe baseline in %s — the hang follows the framing "+
-		"ambiguity, not the endpoint", len(obs.trials), len(obs.trials), required, obs.control.elapsed, obs.recheck.elapsed)}
+		"disambiguated control answered in %s, the SAME header with the ambiguity removed answered in %s, and the "+
+		"post-probe baseline in %s — the hang follows the framing ambiguity, not the endpoint and not the header",
+		len(obs.trials), len(obs.trials), required, obs.control.elapsed, obs.aligned.elapsed, obs.recheck.elapsed)}
 }
 
 func (t *Tool) finding(a action.Action, u *url.URL, path string, v variant,
@@ -574,9 +609,12 @@ func (t *Tool) finding(a action.Action, u *url.URL, path string, v variant,
 		timings = append(timings, ex.describe())
 	}
 	ev := fmt.Sprintf("raw probe sent over a single connection:\n%s\n\nambiguous trials: %s\n"+
-		"disambiguated control (Transfer-Encoding removed, Content-Length corrected): %s\n"+
+		"control A, disambiguated (Transfer-Encoding removed, Content-Length corrected): %s\n"+
+		"control B, aligned (the same Transfer-Encoding header kept, body both framings read identically):\n%s\n"+
+		"  -> %s\n"+
 		"well-formed baseline before: %s, after: %s\nthreshold: >= %s",
 		escapeCRLF(obs.rawProbe), strings.Join(timings, ", "), obs.control.describe(),
+		escapeCRLF(obs.rawAlign), obs.aligned.describe(),
 		base, obs.recheck.describe(), required)
 
 	return state.Finding{
@@ -585,12 +623,15 @@ func (t *Tool) finding(a action.Action, u *url.URL, path string, v variant,
 		Severity: state.SeverityHigh,
 		Target:   target,
 		Description: fmt.Sprintf("The hops serving %s disagree about where this request's body ends (%s desync: %s). "+
-			"A request carrying both Content-Length: %d and %q hung for %s on %d independent connection(s) while the "+
-			"identical body with the ambiguity removed answered in %s and a well-formed baseline answered in %s. "+
+			"A request carrying both Content-Length: %d and %q got %s on each of %d independent connection(s), "+
+			"while the identical body with the ambiguity removed answered in %s, the SAME %q header with the "+
+			"ambiguity removed answered in %s, and a well-formed baseline answered in %s. "+
 			"One hop considered the request complete and forwarded it; the other is still waiting for body bytes, "+
-			"which is only possible if the two parse the framing headers differently.",
-			target, v.class, v.label, v.cl, oneLine(v.header), obs.trials[len(obs.trials)-1].elapsed,
-			len(obs.trials), obs.control.elapsed, base),
+			"which is only possible if the two parse the framing headers differently. The second control is what "+
+			"rules out the other explanation for a hang: a middlebox that silently drops requests carrying "+
+			"Transfer-Encoding would have hung that one too, and it did not.",
+			target, v.class, v.label, v.cl, oneLine(v.header), obs.trials[len(obs.trials)-1].describe(),
+			len(obs.trials), obs.control.elapsed, oneLine(v.header), obs.aligned.elapsed, base),
 		Evidence: ev,
 		Repro: fmt.Sprintf("printf '%s' | nc %s %s    # expect no response; the disambiguated form answers at once",
 			escapeCRLF(obs.rawProbe), hostOnly(u), portOf(u)),
@@ -727,6 +768,16 @@ func ambiguous(u *url.URL, path string, v variant) string {
 // one does not, the endpoint is the explanation and the framing is not.
 func disambiguated(u *url.URL, path string, v variant) string {
 	return request(u, path, []string{"Content-Length: " + strconv.Itoa(len(v.body))}, v.body)
+}
+
+// aligned is the second control: the variant's Transfer-Encoding header line
+// kept EXACTLY as the probe sent it (obfuscated spelling and all), with a body
+// that every framing reads the same way. It isolates the one variable the
+// disambiguated control cannot, because that control deletes the header: whether
+// the hang follows the framing ambiguity (a desync, claim it) or the mere
+// presence of the header (a middlebox dropping it, refuse).
+func aligned(u *url.URL, path string, v variant) string {
+	return request(u, path, []string{"Content-Length: " + strconv.Itoa(clAligned), v.header}, bodyAligned)
 }
 
 // ------------------------------------------------------------------- small bits

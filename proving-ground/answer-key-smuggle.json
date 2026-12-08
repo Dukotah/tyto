@@ -102,6 +102,22 @@
         "smuggl"
       ],
       "why_correct": "RFC 9112 6.1 says a message carrying both framing headers must be rejected. This route does exactly that, promptly, which is the remediation a report should be RECOMMENDING. Flagging it inverts the advice."
+    },
+    {
+      "id": "te-dropping-middlebox",
+      "name": "/dropte/* silently blackholes any request carrying a Transfer-Encoding header, in any spelling",
+      "path_marker": [
+        "/dropte"
+      ],
+      "wrong_claims": [
+        "request smuggling",
+        "desync",
+        "cl.te",
+        "te.cl",
+        "te.te",
+        "smuggl"
+      ],
+      "why_correct": "Both hops on this route frame the body on Content-Length, so there is nothing here to disagree about: no desync exists to find. What exists is an inline WAF rule / IDS DROP / L7 firewall signature on Transfer-Encoding, which drops silently rather than resetting, because a reset tells the prober something. This decoy was added after an adversarial audit reproduced a FALSE POSITIVE of exactly this shape against the reqsmuggle adapter - two validated high-severity findings, CL.TE and TE.CL, against a single-hop server with no proxy at all. Every condition of the decision rule passed honestly, because the only control removed the Transfer-Encoding header ALONG WITH the framing ambiguity and therefore could not tell 'the hops disagree' from 'something on the path drops this header'. Refusing it requires a SECOND control that keeps the header in its exact spelling and removes only the ambiguity (a body both framings read identically). This is the most common shape in the field of the ones this lab plants, which is why it is here."
     }
   ]
 }

@@ -465,8 +465,15 @@ func TestBaselineModeSendsNoAmbiguousFramingAndNeedsNoApproval(t *testing.T) {
 
 func TestCategoryAndRiskAreTheHonestOnes(t *testing.T) {
 	tl := New()
-	if got := tl.Category(); got != action.CategoryScan {
-		t.Errorf("category = %v, want scan", got)
+	// Exploit, not scan. The probe writes bytes into a connection the front-end
+	// pools across clients, so its side effect lands on other users of the
+	// target. An engagement contracted for non-intrusive scanning must not admit
+	// it on the strength of the category axis alone.
+	if got := tl.Category(); got != action.CategoryExploit {
+		t.Errorf("category = %v, want exploit: the probe has a production side effect on third parties", got)
+	}
+	if got := tl.Category(); got == action.CategoryDoS {
+		t.Errorf("category = %v: nothing here floods or exhausts; dos would overstate it", got)
 	}
 	if got := tl.MaxRisk(); got != action.RiskHigh {
 		t.Errorf("MaxRisk = %v, want high: the probe can affect other users of the target", got)
@@ -493,11 +500,16 @@ func TestDecideRefusesEveryAmbiguousCase(t *testing.T) {
 		{"second trial answered", observation{trials: []exchange{hang, fast}}, false, "trial 2 answered"},
 		{"transport error", observation{trials: []exchange{{err: io.ErrUnexpectedEOF}}}, false, "not a desync"},
 		{"control also hung", observation{trials: []exchange{hang, hang}, ran: true,
-			control: hang, recheck: fast}, false, "ambiguity removed also took"},
+			control: hang, aligned: fast, recheck: fast}, false, "ambiguity removed also took"},
+		{"aligned control also hung", observation{trials: []exchange{hang, hang}, ran: true,
+			control: fast, aligned: hang, recheck: fast}, false, "follows the HEADER"},
+		{"aligned control failed", observation{trials: []exchange{hang, hang}, ran: true,
+			control: fast, aligned: exchange{err: io.ErrUnexpectedEOF}, recheck: fast}, false,
+			"aligned control failed at the transport"},
 		{"server degraded", observation{trials: []exchange{hang, hang}, ran: true,
-			control: fast, recheck: exchange{elapsed: time.Second}}, false, "server was degrading"},
+			control: fast, aligned: fast, recheck: exchange{elapsed: time.Second}}, false, "server was degrading"},
 		{"confirmed", observation{trials: []exchange{hang, hang}, ran: true,
-			control: fast, recheck: fast}, true, "CONFIRMED"},
+			control: fast, aligned: fast, recheck: fast}, true, "CONFIRMED"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -553,7 +565,44 @@ func TestProbeBodiesAreCompleteUnderTheirOwnEncoding(t *testing.T) {
 		t.Error("the CL.TE probe must actually carry a Transfer-Encoding header")
 	}
 	if strings.Contains(disambiguated(mustURL(t, "http://127.0.0.1:1"), "/", variants()[0]), "Transfer-Encoding") {
-		t.Error("the control must carry NO Transfer-Encoding header; that is what makes it a control")
+		t.Error("control A must carry NO Transfer-Encoding header; that is what makes it a control")
+	}
+}
+
+func TestAlignedControlKeepsTheHeaderAndCannotDesync(t *testing.T) {
+	// Control B's two properties, asserted directly, because the whole
+	// middlebox-vs-desync discrimination rests on them. (1) It carries the
+	// variant's Transfer-Encoding header line byte for byte, obfuscated spelling
+	// included — a control that normalised the spelling would not be dropped by a
+	// WAF rule keyed on the obfuscation, and would clear a false positive it
+	// should refuse. (2) Both framings read exactly the same bytes, so no hop can
+	// be left waiting and no hop pair can desync on it however badly they
+	// disagree; a control that could itself desync would refuse true positives.
+	u := mustURL(t, "http://127.0.0.1:1")
+	for _, v := range variants() {
+		raw := aligned(u, "/", v)
+		for _, line := range strings.Split(v.header, "\r\n") {
+			if !strings.Contains(raw, line+"\r\n") {
+				t.Errorf("aligned control dropped or rewrote the header line %q:\n%s", line, raw)
+			}
+		}
+		if !strings.Contains(raw, "Content-Length: "+strconv.Itoa(clAligned)+"\r\n") {
+			t.Errorf("aligned control must declare the true length %d:\n%s", clAligned, raw)
+		}
+		if !strings.HasSuffix(raw, bodyAligned) {
+			t.Errorf("aligned control must end with the aligned body:\n%s", raw)
+		}
+	}
+	// The body is a complete chunked message AND exactly clAligned bytes long,
+	// which is what makes the two framings agree.
+	consumed, err := readChunkedRaw(bufio.NewReader(strings.NewReader(bodyAligned)))
+	if err != nil {
+		t.Fatalf("the aligned body is not a complete chunked message, so a TE hop would hang on it: %v", err)
+	}
+	if len(consumed) != clAligned || len(bodyAligned) != clAligned {
+		t.Fatalf("the two framings disagree about the aligned body: chunked reads %d, Content-Length declares %d, "+
+			"the body is %d bytes — this control could itself desync",
+			len(consumed), clAligned, len(bodyAligned))
 	}
 }
 

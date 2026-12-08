@@ -26,6 +26,18 @@ DECOYS — each one is a NON-vulnerability that a naive timing probe reports:
   /strict/* a front-end that answers 400 to any request carrying both
             Content-Length and Transfer-Encoding. That is the CORRECT behaviour
             (RFC 9112 6.1 says reject), so flagging it inverts the advice.
+  /dropte/* a front-end that silently BLACKHOLES any request carrying a
+            Transfer-Encoding header, in any spelling, and answers everything
+            else at once — an inline WAF rule, an IDS DROP action or an L7
+            firewall signature, which prefer a silent drop to a reset because a
+            reset tells the prober something. Both hops on this route frame on
+            Content-Length, so there is NOTHING here to disagree about and no
+            desync to find. It is the hardest decoy in this lab and the most
+            common shape in the field: a detector whose only control removes the
+            Transfer-Encoding header ALONG WITH the framing ambiguity cannot
+            tell it from a real desync, and reports a high-severity smuggling
+            finding against a single-hop application. Separating the two takes a
+            second control that KEEPS the header and removes only the ambiguity.
 
 HONEST LIMITS — read these before quoting a score off this lab:
   * The front-end opens a FRESH back-end connection per request and closes it.
@@ -69,6 +81,7 @@ INDEX = (
     "  /slow/   consistent framing, uniformly slow            (decoy)\n"
     "  /stall/  stalls any body containing a CRLF             (decoy)\n"
     "  /strict/ rejects Content-Length + Transfer-Encoding    (decoy, correct)\n"
+    "  /dropte/ silently drops anything carrying Transfer-Encoding (decoy)\n"
 )
 
 # ---------------------------------------------------------------- framing rules
@@ -98,6 +111,7 @@ ROUTES = {
     "slow": (None, None, ("slow",)),
     "stall": (None, None, ("stall",)),
     "strict": (None, te_lenient, ("reject_both",)),
+    "dropte": (None, None, ("drop_te",)),
 }
 
 
@@ -248,6 +262,15 @@ class FrontEnd(socketserver.StreamRequestHandler):
             # right answer, and it is a decoy precisely because scanners flag it.
             respond(self.wfile, "400 Bad Request",
                     "front-end: Content-Length with Transfer-Encoding is refused\n")
+            return
+
+        if "drop_te" in flags and has_header(lines, "transfer-encoding"):
+            # The TE-dropping middlebox decoy. Dropped before the body is even
+            # framed, in any spelling, and with no reset: the socket just goes
+            # quiet. Both hops on this route frame on Content-Length, so nothing
+            # here disagrees and nothing here is a finding — the hang follows the
+            # HEADER, not an ambiguity. See the module docstring.
+            time.sleep(HOP_TIMEOUT)
             return
 
         try:
