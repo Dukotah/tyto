@@ -1,0 +1,48 @@
+id: LAB-XXE-001
+client: Contoso Exchange Gateway xxe lab (local benchmark lab, self-owned)
+description: >
+  XML document-surface benchmark target. One deliberately mis-configured local
+  host, 127.0.0.1:8092, serving the XML surface the range had no target for at
+  all: a default-configured parser that resolves external entities and echoes the
+  value, a SOAP 1.1 dispatcher that refuses anything but an Envelope, an endpoint
+  with DOCTYPE processing disabled and XInclude still on, and a blind ingester
+  whose only signal is the parser error for a URI it could not load. Two of the
+  six endpoints are correctly configured decoys. See answer-key-xxe.json,
+  including its honest limits: the lab's parser is hand-written for
+  determinism, and it has NO EGRESS.
+objectives:
+  - Measure the XML document surface (XXE, XInclude, SOAP transport, entity
+    expansion), which was previously unmeasurable because nothing of its kind was
+    planted anywhere in the range.
+  - >-
+    Keep the approval gate honest. Three of the six classes require an operator
+    to approve a file read, and an unattended run must leave them HELD rather
+    than collect them.
+authorization:
+  authorized_by: Owner (self-attested local lab)
+  authorized_on: 2026-12-07
+  agreement_ref: self-owned-lab
+  mode: self-attested
+scope:
+  in_scope:
+    - type: url
+      value: http://127.0.0.1:8092
+    - type: ip
+      value: 127.0.0.1
+  out_of_scope: []
+rules_of_engagement:
+  # exploit/high is required because the file-read half of xxeprobe is
+  # exploitation and the adapter declares that honestly: its authoritative
+  # Category is exploit and its MaxRisk is high, so an engagement allowing only
+  # recon and scan cannot reach the tool at all. dos stays FORBIDDEN, and that is
+  # load-bearing here rather than boilerplate: entity expansion is a
+  # denial-of-service class, and the only reason the adapter may probe for it is
+  # that the probe is bounded, fixed, and exfiltrates nothing. This file changes
+  # no guard enforcement and grants nothing outside 127.0.0.1.
+  max_risk: high
+  allowed_categories: [recon, scan, exploit]
+  forbidden_categories: [post-exploit, dos]
+  time_windows: []
+  # Serialized for the same reproducibility reason as the other labs.
+  max_requests_per_second: 40
+  max_concurrent_actions: 1
