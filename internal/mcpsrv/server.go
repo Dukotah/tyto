@@ -224,14 +224,19 @@ func Run(ctx context.Context, o Options) error {
 // Server holds the engagement body. Requests arrive serially over stdio, so no
 // locking is needed beyond the state store's own.
 type Server struct {
-	eng      *engagement.Engagement
-	reg      *tool.Registry
-	guard    *guard.Guard
-	state    *state.State
-	audit    *audit.Log
-	sessions map[string]string // host -> cookie, replayed to later actions
-	chains   []*chain.Chain    // exploitation chains recorded this session (F1)
-	actionNo atomic.Int64
+	// chainExchanges maps a chain stage's action id to the exchanges that stage
+	// archived, so the capability finding minted for it after the run can cite
+	// the traffic that proved it (see chain.go). It holds the last chain's map
+	// only: a capability finding is recorded immediately after its chain runs.
+	chainExchanges map[string][]string
+	eng            *engagement.Engagement
+	reg            *tool.Registry
+	guard          *guard.Guard
+	state          *state.State
+	audit          *audit.Log
+	sessions       map[string]string // host -> cookie, replayed to later actions
+	chains         []*chain.Chain    // exploitation chains recorded this session (F1)
+	actionNo       atomic.Int64
 	// results holds the last N full adapter results for tyto_result drill-down,
 	// so the per-call summary can stay inside ceilingBytes without losing data.
 	results      *resultStore
@@ -523,6 +528,12 @@ func (s *Server) Handlers() map[string]ToolHandler {
 		},
 		"tyto_chain_show": func(_ context.Context, args map[string]any) (string, bool) {
 			return s.chainShowText(argStr(args, "chain"))
+		},
+		// Synthesis (chain.Suggest): the ladder DERIVED from what this session
+		// has already observed, instead of one the driver has to compose stage
+		// by stage. Read-only — it proposes and executes nothing.
+		"tyto_chain_suggest": func(_ context.Context, args map[string]any) (string, bool) {
+			return s.chainSuggestText(argInt(args, "max_stages"))
 		},
 		"tyto_execute": func(ctx context.Context, args map[string]any) (string, bool) {
 			return s.execAction(ctx, argStr(args, "tool"), argStr(args, "target"),

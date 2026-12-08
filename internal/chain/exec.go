@@ -184,11 +184,42 @@ func (e *Executor) Execute(ctx context.Context, c *Chain) (*Chain, error) {
 		excerpt = 2048
 	}
 
+	// halted is set by a DENIAL or a HOLD: both are boundaries, and a chain does
+	// not resume around a boundary. A FAILURE is different — see failedStages.
 	halted := ""
+	// failedStages records the stages that RAN and did not succeed. A stage that
+	// needs what one of them would have granted is skipped; a stage that needs
+	// nothing from them is attempted.
+	//
+	// WHY THIS IS NOT THE SAME AS HALTING. For a hand-written ladder the two are
+	// indistinguishable: every rung depends on the one below it, so the first
+	// failure ends the chain either way. A SYNTHESISED chain is not a single
+	// ladder — it mixes an exploitation path with stages that depend on nothing
+	// — and the first real run of synthesis showed the cost: the foothold stage
+	// failed and took two independent "reach the disclosed service" stages with
+	// it, neither of which needed it. Those two were the cheapest, most likely
+	// rungs in the proposal, and the operator learned nothing about them.
+	//
+	// A denial still halts everything, deliberately: a denial means the chain
+	// asked for something out of bounds, and the honest response to being out of
+	// bounds is to stop, not to try the next thing.
+	failedStages := map[string]bool{}
+	deadKinds := map[Kind]bool{}
 	for _, s := range c.Stages {
 		if halted != "" {
 			s.Status = StatusSkipped
 			s.Reason = "chain halted at stage " + halted
+			continue
+		}
+		// A stage whose prerequisite stage failed cannot be attempted: the thing
+		// it needs was never granted. The word "halted" is kept in the reason
+		// because that is what it is, locally — the ladder it sits on stopped.
+		if dead := dependsOnFailure(s, deadKinds); dead != "" {
+			s.Status = StatusSkipped
+			s.Reason = "halted below a failed stage: this stage needs " + dead +
+				", which a stage that ran did not grant"
+			s.EndedAt = now()
+			e.record("chain_stage", c, s, nil)
 			continue
 		}
 		s.StartedAt = now()
@@ -299,7 +330,7 @@ func (e *Executor) Execute(ctx context.Context, c *Chain) (*Chain, error) {
 		s.EndedAt = now()
 		if err != nil {
 			s.Status, s.Reason = StatusFailed, err.Error()
-			halted = s.ID
+			markFailed(s, failedStages, deadKinds)
 			e.record("chain_stage", c, s, nil)
 			continue
 		}
@@ -327,7 +358,7 @@ func (e *Executor) Execute(ctx context.Context, c *Chain) (*Chain, error) {
 		s.Output = out
 		if res == nil || !res.Success {
 			s.Status, s.Reason = StatusFailed, "stage action did not succeed"
-			halted = s.ID
+			markFailed(s, failedStages, deadKinds)
 			e.record("chain_stage", c, s, nil)
 			continue
 		}
@@ -336,7 +367,7 @@ func (e *Executor) Execute(ctx context.Context, c *Chain) (*Chain, error) {
 			// capability it claims is absent. Nothing is granted.
 			s.Status, s.Reason = StatusFailed,
 				"stage ran but its proof pattern did not match the output: no capability granted"
-			halted = s.ID
+			markFailed(s, failedStages, deadKinds)
 			e.record("chain_stage", c, s, nil)
 			continue
 		}
@@ -388,4 +419,35 @@ func (e *Executor) record(kind string, c *Chain, s *Stage, extra map[string]any)
 		f[k] = v
 	}
 	_ = e.Audit(kind, f)
+}
+
+// markFailed records a stage that ran and did not succeed, and the capability
+// kinds it was going to grant and now never will.
+func markFailed(s *Stage, failed map[string]bool, dead map[Kind]bool) {
+	failed[s.ID] = true
+	for _, g := range s.Gains {
+		dead[g.Kind] = true
+	}
+}
+
+// dependsOnFailure reports the requirement that a failed stage was supposed to
+// satisfy, or "" when this stage needs nothing from anything that failed.
+//
+// It is deliberately coarse — by capability KIND, not by stage id. A stage that
+// needs command_exec does not care which stage would have granted it, and if
+// one path to it failed while another is still ahead in the chain, the
+// precondition check in front of every stage is what decides: the ledger is
+// consulted at execution time, so a capability granted later still unlocks a
+// later stage. This only skips a stage whose requirement NOTHING that already
+// ran produced.
+func dependsOnFailure(s *Stage, dead map[Kind]bool) string {
+	if len(dead) == 0 {
+		return ""
+	}
+	for _, r := range s.Requires {
+		if dead[r.Kind] {
+			return r.String()
+		}
+	}
+	return ""
 }

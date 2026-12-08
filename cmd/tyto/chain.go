@@ -35,6 +35,8 @@ import (
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/mcpsrv"
 	"github.com/dukotah/tyto/internal/report"
+	"github.com/dukotah/tyto/internal/run"
+	"github.com/dukotah/tyto/internal/state"
 	"github.com/dukotah/tyto/internal/tool/adapter"
 )
 
@@ -53,7 +55,7 @@ func newChainCmd() *cobra.Command {
 			"nothing, because a tool's success flag means the tool ran, not that the step\n" +
 			"worked.",
 	}
-	cmd.AddCommand(newChainRunCmd(), newChainShowCmd(), newChainListCmd())
+	cmd.AddCommand(newChainRunCmd(), newChainSuggestCmd(), newChainShowCmd(), newChainListCmd())
 	return cmd
 }
 
@@ -377,4 +379,161 @@ func newChainListCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// ---- chain suggest --------------------------------------------------------
+
+type chainSuggestOptions struct {
+	statePath string
+	ranChains []string
+	out       string
+	id        string
+	name      string
+	max       int
+	runNow    bool
+}
+
+func newChainSuggestCmd() *cobra.Command {
+	o := &chainSuggestOptions{}
+	cmd := &cobra.Command{
+		Use:   "suggest",
+		Short: "Derive a chain from what a run already observed, instead of writing one by hand",
+		Long: "Read a run's session file and propose the next rungs worth attempting: a typed\n" +
+			"chain with preconditions, proof patterns and declared gains, built from the\n" +
+			"assets that run discovered and the findings its adapters reported.\n\n" +
+			"WHY THIS EXISTS. Driven by a hand-written chain file the engine crosses five\n" +
+			"capability tiers. Running unattended the same arsenal stops at foothold — not\n" +
+			"because the executor is weak, but because nothing turned \"what this run saw\"\n" +
+			"into \"the next four rungs\". This is that step.\n\n" +
+			"IT PROPOSES, IT DOES NOT CLAIM. Nothing here grants a capability or writes a\n" +
+			"finding. A suggested stage is a hypothesis, and a wrong one is cheap: the Scope\n" +
+			"Guard rules on every stage when it would run, a gated stage still waits for a\n" +
+			"human, and a stage whose output does not match its proof pattern grants\n" +
+			"nothing. Read it, edit it, then run it.\n\n" +
+			"Synthesis cannot widen scope: every target it names is an asset the run already\n" +
+			"held, and the guard would refuse anything else anyway.",
+		Args: cobra.NoArgs,
+		RunE: o.run,
+	}
+	f := cmd.Flags()
+	f.StringVar(&o.statePath, "state", "", "the run's session file (what `tyto run --state` wrote) (required)")
+	f.StringArrayVar(&o.ranChains, "chain", nil,
+		"a chain file ALREADY RUN (repeatable): its proven capabilities and capability findings are folded in, "+
+			"so a second pass proposes the rung above what the first one actually crossed instead of re-proposing it")
+	f.StringVar(&o.out, "out", "", "write the proposed chain JSON here (default: stdout)")
+	f.StringVar(&o.id, "id", "", "chain id for the proposal (default: CH-SUGGESTED)")
+	f.StringVar(&o.name, "name", "", "short description of what the proposal is trying to prove")
+	f.IntVar(&o.max, "max-stages", 0, "cap the proposal (default 12): a proposal nobody reads is a proposal nobody runs")
+	f.BoolVar(&o.runNow, "print-run-command", false, "also print the `tyto chain run` invocation for the written file")
+	return cmd
+}
+
+func (o *chainSuggestOptions) run(cmd *cobra.Command, _ []string) error {
+	if o.statePath == "" {
+		return fmt.Errorf("--state is required (the session file a run wrote with --state)")
+	}
+	out := cmd.OutOrStdout()
+
+	sess, err := run.Load(o.statePath)
+	if err != nil {
+		return fmt.Errorf("read session: %w", err)
+	}
+
+	// The snapshot is restored into a live state, which is what both the ledger
+	// and synthesis read — the same path the MCP server takes, so a proposal
+	// made here and one made in-session cannot disagree.
+	st := state.New()
+	sess.Snapshot.Into(st)
+	led := chain.LedgerFromState(st)
+
+	// Fold in what chains that ALREADY RAN proved. This is what makes synthesis
+	// a loop rather than a one-shot: run the proposal, hand the finished chain
+	// back, and the next proposal starts from the rung the last one reached.
+	for _, p := range o.ranChains {
+		ran, err := chain.Load(p)
+		if err != nil {
+			return fmt.Errorf("read ran chain %s: %w", p, err)
+		}
+		for _, cp := range ran.LedgerCaps {
+			led.Grant(cp)
+		}
+		for _, fd := range ran.CapabilityFindings() {
+			st.AddFinding(fd)
+		}
+		for _, sg := range ran.Stages {
+			for _, af := range sg.AdapterFindings {
+				// The adapter's own findings are what the exploitation rules key
+				// on, and the chain record keeps their titles. Target comes from
+				// the stage, which is where the adapter was pointed.
+				st.AddFinding(state.Finding{Title: af.Title, Tool: sg.Action.Tool,
+					Target: sg.Action.Target, Validated: sg.Status == chain.StatusSucceeded})
+			}
+		}
+	}
+
+	// Only propose tools this build actually armed: the chain runner refuses a
+	// chain naming an unknown tool as a whole, so one unarmed stage would
+	// discard the rest of the proposal with it.
+	armed := map[string]bool{}
+	for _, t := range defaultRegistry().All() {
+		armed[t.Name()] = true
+	}
+	proposal := chain.Suggest(chain.Facts{
+		Assets:   st.Assets(),
+		Findings: st.Findings(),
+		Held:     led,
+		Armed:    armed,
+	}, chain.SuggestOptions{ID: o.id, Name: o.name, MaxStages: o.max})
+
+	blob, err := json.MarshalIndent(proposal, "", "  ")
+	if err != nil {
+		return err
+	}
+	if len(proposal.Stages) == 0 {
+		fmt.Fprintf(out, "nothing to propose from %s: %d asset(s), %d finding(s), and no "+
+			"exploitable class among them that this arsenal has an adapter for.\n"+
+			"That is an honest answer — a proposal with no path behind it would be a stage "+
+			"that always fails.\n", o.statePath, len(sess.Snapshot.Assets), len(sess.Snapshot.Findings))
+		return nil
+	}
+
+	fmt.Fprintf(out, "proposed %d stage(s) from %s (%d asset(s), %d finding(s)):\n\n",
+		len(proposal.Stages), o.statePath, len(sess.Snapshot.Assets), len(sess.Snapshot.Findings))
+	for _, s := range proposal.Stages {
+		reqs := "—"
+		if len(s.Requires) > 0 {
+			names := make([]string, 0, len(s.Requires))
+			for _, r := range s.Requires {
+				names = append(names, r.String())
+			}
+			reqs = strings.Join(names, "; ")
+		}
+		gains := "—"
+		if len(s.Gains) > 0 {
+			names := make([]string, 0, len(s.Gains))
+			for _, g := range s.Gains {
+				t, _ := chain.TierOf(g.Kind)
+				names = append(names, fmt.Sprintf("%s (%s)", g.Kind, t))
+			}
+			gains = strings.Join(names, ", ")
+		}
+		fmt.Fprintf(out, "  %-22s %-12s %s\n", s.ID, s.Action.Tool, s.Name)
+		fmt.Fprintf(out, "  %-22s requires %s\n", "", reqs)
+		fmt.Fprintf(out, "  %-22s gains    %s\n", "", gains)
+		fmt.Fprintf(out, "  %-22s proof    /%s/\n\n", "", s.Proof)
+	}
+
+	if o.out == "" {
+		fmt.Fprintln(out, string(blob))
+		fmt.Fprintln(out, "\nreview it, then run it with `tyto chain run --chain <file> --approve`.")
+		return nil
+	}
+	if err := os.WriteFile(o.out, append(blob, '\n'), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", o.out, err)
+	}
+	fmt.Fprintf(out, "written to %s — read it before you run it.\n", o.out)
+	if o.runNow {
+		fmt.Fprintf(out, "\n  tyto chain run --engagement <eng.yaml> --chain %s --approve\n", o.out)
+	}
+	return nil
 }
