@@ -81,8 +81,8 @@ func TestUnprovenValidatedFindingIsFlagged(t *testing.T) {
 	if !nonHTTP.Unproven {
 		t.Fatal("validated non-HTTP finding was not flagged unproven")
 	}
-	if !strings.Contains(nonHTTP.ProofNote, "non-HTTP artefact") {
-		t.Errorf("non-HTTP note should name the limit: %q", nonHTTP.ProofNote)
+	if !strings.Contains(nonHTTP.ProofNote, "no artefact") {
+		t.Errorf("non-HTTP note should say nothing recomputable was captured: %q", nonHTTP.ProofNote)
 	}
 
 	if r.Totals.Validated != 3 {
@@ -135,5 +135,74 @@ func TestNoArchiveMakesNoProofClaim(t *testing.T) {
 	}
 	if len(ProofGaps(r)) != 0 {
 		t.Error("ProofGaps should be empty without an archive")
+	}
+}
+
+// TestArtefactProvenFindingIsNotUnproven is the correction of a contradiction
+// between two definitions of "proof" that cost a real capability its credit.
+//
+// internal/state decides whether a finding may be Validated at all by asking
+// evidence.HasProof, which counts an archived exchange OR a hashed artefact.
+// internal/evidence built RecordTranscript/BindTranscriptProof so that the half
+// of the arsenal speaking no HTTP — a port scan, a TLS handshake, a shell
+// command, a chain's capability grant — could carry proof of its own. The
+// report, however, only ever looked at exchanges, so every one of those
+// findings read "validated but cites no exchange" and the benchmark's proof
+// gate refused to pay for it: on the segmented lab that withheld the priv-esc
+// class the run had demonstrably crossed.
+//
+// The bar is not lowered. An artefact is addressed by the SHA-256 of its own
+// bytes and carried in a manifest with a hash over the set, which is exactly
+// what lets a client recompute the evidence instead of trusting it. The
+// distinction stays visible: the note says which kind of proof it is, and the
+// totals count the two kinds separately.
+func TestArtefactProvenFindingIsNotUnproven(t *testing.T) {
+	eng, st, arc := proofFixture(t)
+	// The non-HTTP finding gets what its kind of tool can actually produce: the
+	// command it ran and what that printed, hashed and stored.
+	if _, err := evidence.RecordTranscript(arc, "F-nonhttp",
+		"tlscheck 127.0.0.1:443", []byte("TLSv1.0   offered (deprecated)\n"),
+		evidence.Artifact{Tool: "tlscheck", ActionID: "A-2"}); err != nil {
+		t.Fatalf("record transcript: %v", err)
+	}
+	r := BuildWithEvidence(eng, st, arc)
+
+	by := map[string]FindingView{}
+	for _, f := range r.Findings {
+		by[f.Title] = f
+	}
+	nonHTTP := by["TLS 1.0 enabled"]
+	if nonHTTP.Unproven {
+		t.Fatalf("a finding proven by a hashed transcript was still flagged unproven: %q", nonHTTP.ProofNote)
+	}
+	if nonHTTP.Manifest == nil || nonHTTP.Manifest.Empty() {
+		t.Fatal("the artefact did not reach the finding's manifest")
+	}
+	if !strings.Contains(nonHTTP.ProofNote, "hashed artefact") {
+		t.Errorf("the note must say WHICH kind of proof this is: %q", nonHTTP.ProofNote)
+	}
+	if !strings.Contains(nonHTTP.ProofNote, "no traffic") {
+		t.Errorf("the note must still say no exchange backs it: %q", nonHTTP.ProofNote)
+	}
+
+	// The two kinds are counted separately, so "proven" can still be read for
+	// what it rests on.
+	if r.Totals.ProvenByExchange != 1 {
+		t.Errorf("proven-by-exchange = %d, want 1", r.Totals.ProvenByExchange)
+	}
+	if r.Totals.ProvenByArtefact != 1 {
+		t.Errorf("proven-by-artefact = %d, want 1", r.Totals.ProvenByArtefact)
+	}
+	if r.Totals.Proven != r.Totals.ProvenByExchange+r.Totals.ProvenByArtefact {
+		t.Errorf("the split must account for every proven finding: %d != %d+%d",
+			r.Totals.Proven, r.Totals.ProvenByExchange, r.Totals.ProvenByArtefact)
+	}
+	if r.Totals.Proven+r.Totals.Unproven != r.Totals.Validated {
+		t.Error("proven + unproven must still account for every validated finding")
+	}
+	// And the binding gap is untouched: a tool that DID speak HTTP and bound
+	// nothing is still a gap worth chasing, artefact or not.
+	if gap := by["Reflected XSS"]; !gap.Unproven {
+		t.Error("the HTTP binding gap stopped being reported")
 	}
 }

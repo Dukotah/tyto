@@ -160,6 +160,22 @@ func ToolManifest() []map[string]any {
 			},
 		},
 		{
+			"name": "tyto_chain_suggest",
+			"description": "PROPOSE the next exploitation chain from what this session has already observed — the assets discovered, the findings the adapters reported, the credentials recovered, and the capabilities the ledger holds. " +
+				"Returns a ready-to-run stage array you can hand straight to tyto_chain_run. " +
+				"Use it before composing stages by hand: it wires each stage's preconditions to the rung below it, attaches the proof pattern that decides whether a capability is granted, carries the values one stage produces into the next, orders grants before the stages that need them, and skips any capability the run already holds. " +
+				"It cannot widen scope — every target it names is an asset this run already saw — and it claims nothing: the guard still rules on every stage at execution time, a gated stage still waits for a human, and a stage whose output does not match its proof grants nothing. " +
+				"Run the proposal, then call this again: the second pass starts from the rung the first one actually crossed. Read-only; it executes nothing.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{},
+				"properties": map[string]any{
+					"max_stages": map[string]any{"type": "integer",
+						"description": "cap the proposal (default 12)"},
+				},
+			},
+		},
+		{
 			"name": "tyto_report",
 			"description": "Render the penetration-test report from everything discovered so far. " +
 				"format=md (default) for the human report; format=json for the same structured " +

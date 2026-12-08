@@ -184,3 +184,57 @@ func TestUnknownTransportIsRefused(t *testing.T) {
 		t.Fatal("an unknown transport opened a session")
 	}
 }
+
+// reflectingApp is the shape most vulnerable diagnostics pages actually have:
+// it ECHOES THE COMMAND BACK above the output, the way `$ ping -c 1 <host>` sits
+// above the ping. The response therefore contains the session's markers twice —
+// once in the reflected payload, once around the real output — and reading the
+// FIRST pair hands the operator their own command back as though the target had
+// produced it. That is the exact mistake that makes a scanner report its own
+// payload as proof of execution, and the segmented lab caught this version of
+// the transport doing it.
+func reflectingApp(t *testing.T) *httptest.Server {
+	t.Helper()
+	requirePOSIX(t)
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.URL.Query().Get("host")
+		line := "ping -c 1 " + host
+		cmd := exec.Command("/bin/sh", "-c", line)
+		cmd.Dir = os.TempDir()
+		out, _ := cmd.CombinedOutput()
+		// The reflection first, exactly as the real lab does it.
+		fmt.Fprintf(w, "<html><body><pre>$ %s\n%s</pre></body></html>", line, out)
+	}))
+}
+
+func TestInjectSessionIgnoresTheReflectedPayload(t *testing.T) {
+	srv := reflectingApp(t)
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+
+	m := remoteshell.NewManager()
+	ctx := context.Background()
+	s, err := m.Open(ctx, remoteshell.Spec{
+		Name: "web", Transport: "inject", Host: u.Hostname(),
+		InjectURL: srv.URL + "/diag?host=127.0.0.1" + remoteshell.InjectMarker,
+	})
+	if err != nil {
+		t.Fatalf("open against a reflecting app: %v", err)
+	}
+	defer m.CloseAll()
+
+	out, err := s.Run(ctx, "printf executed-not-reflected")
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if out.Text != "executed-not-reflected" {
+		t.Fatalf("output = %q — the reflected command leaked into it, so this transport "+
+			"would report its own payload as the target's answer", out.Text)
+	}
+	if strings.Contains(out.Text, "printf") {
+		t.Fatalf("the command itself came back as output: %q", out.Text)
+	}
+	if out.ExitCode != 0 {
+		t.Errorf("exit code = %d, want 0", out.ExitCode)
+	}
+}

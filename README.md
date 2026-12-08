@@ -267,7 +267,9 @@ and the shipped templates do not. See [`docs/SESSIONS.md`](docs/SESSIONS.md).
 
 `tyto tools` prints this live from the registry.
 
-**Commands.** `run` · `chain` · `shell` · `lab` · `mcp` · `serve` (web console) ·
+**Commands.** `run` · `chain` (incl. `chain suggest`, which derives the next
+ladder from what the run already observed) · `shell` · `lab` · `mcp` ·
+`serve` (web console) ·
 `hunt` · `blue` · `proxy` · `engagement` · `authorize` · `audit` · `approvals` ·
 `doctor` · `tools` · `methodology` · `feeds` · `index` · `watch` · `version`.
 `make help` lists the build targets.

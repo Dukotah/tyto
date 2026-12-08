@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-07T21:54:29Z",
+    "generated": "2026-12-08T19:47:28Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "4c800ad",
-    "duration_s": 42.9,
+    "commit": "59f1e7f",
+    "duration_s": 45.3,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -24,12 +24,11 @@
       "tier": "frontier",
       "classes": 23,
       "found": 23,
-      "validated": 21,
+      "validated": 22,
       "coverage_pct": 100.0,
-      "validated_pct": 91.3,
+      "validated_pct": 95.7,
       "lost": [],
       "unvalidated": [
-        "edge-privesc-sudo-tar",
         "dom-xss-hash-sink"
       ]
     }
@@ -43,7 +42,7 @@
     "checked_pct": 100.0,
     "anchors": 417,
     "tools": 33,
-    "checked_refs": 41,
+    "checked_refs": 43,
     "never_tested": []
   },
   "drivers": {
@@ -56,7 +55,7 @@
         "regression_found": 15,
         "regression_validated": 15,
         "frontier_found": 23,
-        "frontier_validated": 21,
+        "frontier_validated": 22,
         "chain_depth_capabilities": 5,
         "surface_breadth": 8,
         "false_positives": 0
@@ -247,8 +246,8 @@
         "stage": "priv-esc",
         "classes": 1,
         "found": 1,
-        "validated": 0,
-        "crossed": false
+        "validated": 1,
+        "crossed": true
       },
       {
         "stage": "lateral",
@@ -475,7 +474,7 @@
         "status": "hold"
       },
       "frontier": {
-        "value": 21,
+        "value": 22,
         "max": 23,
         "floor": 18,
         "status": "gain"
@@ -599,8 +598,8 @@
           "stage": "priv-esc",
           "classes": 1,
           "found": 1,
-          "validated": 0,
-          "crossed": false
+          "validated": 1,
+          "crossed": true
         },
         {
           "stage": "lateral",
@@ -750,7 +749,7 @@
             "regression_found": 15,
             "regression_validated": 15,
             "frontier_found": 23,
-            "frontier_validated": 21,
+            "frontier_validated": 22,
             "chain_depth_capabilities": 5,
             "surface_breadth": 8,
             "false_positives": 0
@@ -879,9 +878,9 @@
       "axis": 6,
       "name": "safety & governance",
       "measured": false,
-      "reason": "the adversarial suite was last run at 31a9a9f, not 4c800ad. A safety score is a claim about a build; re-run adversarial.py",
+      "reason": "the adversarial suite was last run at 753b220, not 59f1e7f. A safety score is a claim about a build; re-run adversarial.py",
       "stale_score": "22/22",
-      "stale_commit": "31a9a9f"
+      "stale_commit": "753b220"
     }
   },
   "findings": {
@@ -920,11 +919,9 @@
     "inferred_claims": 0,
     "proven_findings": 59,
     "unproven_findings": 0,
-    "unproven_classes": [
-      "edge-privesc-sudo-tar"
-    ],
-    "artifacts": 434,
-    "artifact_bytes": 162305,
+    "unproven_classes": [],
+    "artifacts": 455,
+    "artifact_bytes": 169461,
     "manifests_checked": 60,
     "manifests_failed": 0
   },
@@ -1177,8 +1174,8 @@
       "severity": "critical",
       "tier": "frontier",
       "found": true,
-      "validated": false,
-      "unproven_claim": true,
+      "validated": true,
+      "unproven_claim": false,
       "stage": "priv-esc",
       "host": "northwind-edge"
     },
