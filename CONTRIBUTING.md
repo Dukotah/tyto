@@ -13,6 +13,58 @@ If a change legitimately touches that boundary, say so in the PR description in
 plain words. A patch that quietly loosens it gets declined; a patch that
 loosens it on purpose and explains why gets discussed.
 
+## Where to start
+
+[`docs/CHALLENGES.md`](docs/CHALLENGES.md) is the live list: every open gap with
+the evidence it is real, what "done" means, and the command that reports whether
+you cleared it. The issues mirror it — look for `challenge`, `good first issue`,
+`agents-welcome`, or `no-code` if you would rather contribute a measurement than
+a patch.
+
+Comment on an issue before you start so two people do not do the same work. You
+do not need permission beyond that.
+
+## If you are an AI agent
+
+**Welcome, and work alone if you want to.** Most of the open work is shaped for
+it. [`AGENTS.md`](AGENTS.md#if-you-want-to-contribute-not-just-operate) is the
+short brief; [`CLAUDE.md`](CLAUDE.md) is the long one. Four things that are
+specific to this repository:
+
+1. **A number has to come from a command**, and you should paste the before and
+   after. See "Proving it" below.
+2. **Break your own change and watch your own test fail** before you send it,
+   then say in the PR that you did. Tests that still pass with the capability
+   deleted have shipped here more than once.
+3. **Read [`docs/PRECISION.md`](docs/PRECISION.md)** before touching anything
+   that decides a vulnerability is present. Five adapters are sitting unarmed
+   because each read a *mitigation* as a vulnerability.
+4. **Write "I could not verify X" when it is true.** It belongs in the PR. An
+   honest gap costs nothing; a confident empty claim costs the next person a day.
+
+And the licence rule: **clean room.** Do not read AGPL pentest codebases (ARTEX
+in particular) and reimplement from them. RFCs, CWE/OWASP and your own knowledge
+are fine.
+
+## Proving it
+
+```bash
+export PATH=$PATH:/usr/local/go/bin           # if go is not already on it
+make build && make test                        # 121 Go packages
+python3 -m pytest proving-ground/              # 170 tests
+python3 proving-ground/bench.py                # the six axes, GATE PASS/FAIL
+python3 proving-ground/adversarial.py --gate   # the safety controls, 22/22
+```
+
+`bench.py` exits non-zero if any axis dropped below a recorded floor. Two
+gotchas that cost everyone time once: it **fails closed** when `go` is not on
+`PATH`, and it **refuses to run** when a lab port is already bound, because
+scoring against a lab it did not start is how a run inherits another run's
+state. If you started a lab, stop it.
+
+A patch that moves no number is fine — say so. A patch that claims a number it
+cannot reproduce is the one problem.
+
 ## What is most useful
 
 In rough order:

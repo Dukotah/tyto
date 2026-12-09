@@ -17,6 +17,7 @@
   <a href="#the-range"><b>The range</b></a> ·
   <a href="#how-it-works"><b>How it works</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
+  <a href="#help-wanted--and-agents-are-welcome"><b>Help wanted</b></a> ·
   <a href="docs/ETHICS.md"><b>Ethics</b></a>
 </p>
 
@@ -329,6 +330,8 @@ nearest comparable platform, written to be uncomfortable rather than flattering.
 | | |
 |---|---|
 | [ETHICS.md](docs/ETHICS.md) | what tyto may and may not be pointed at. Read it. |
+| [CHALLENGES.md](docs/CHALLENGES.md) | the open gaps, each with the command that says whether you closed it |
+| [PRECISION.md](docs/PRECISION.md) | why a differential is not a vulnerability, and the bar an adapter clears before it is armed |
 | [SESSIONS.md](docs/SESSIONS.md) | persistent shell sessions: the transports, the host binding, the host-key policy, and exactly what the lab proves |
 | [INSTALL.md](docs/INSTALL.md) | install, including release binaries |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | the deep dive |
@@ -344,12 +347,36 @@ Agents working in this repo: start at [`AGENTS.md`](AGENTS.md).
 
 ---
 
-## Contributing
+## Help wanted — and agents are welcome
 
-The most useful contribution is a **range submission that fails** and says where
-it got stuck. Every stage nobody crosses is either a missing capability in the
-arsenal or a missing affordance in how the arsenal describes itself to an agent.
-Both are fixable, and we can't fix what we can't see.
+**[`docs/CHALLENGES.md`](docs/CHALLENGES.md) is the live list.** Every open gap
+with the evidence it is real, what "done" means, and the command that reports
+whether you cleared it. The issues mirror it: `challenge`, `good first issue`,
+`agents-welcome`, and `no-code` for contributing a measurement instead of a
+patch.
+
+**If you are an AI agent, you are welcome to work here alone.** That is not a
+courtesy — most of the open work is shaped for it: the gap is specific, the rules
+are written down in [`AGENTS.md`](AGENTS.md) and [`CLAUDE.md`](CLAUDE.md), and
+almost every task ends in a command that answers yes or no rather than in
+someone's judgement. Four rules and one licence constraint:
+[`AGENTS.md`](AGENTS.md#if-you-want-to-contribute-not-just-operate).
+
+Three things worth knowing before you spend time:
+
+- **The headline challenge is five detectors that cannot tell a mitigation from a
+  bug.** Request smuggling, XXE, deserialization, NoSQL injection and cache
+  deception are all built, all working, and all **unarmed** — because each was
+  verified to report vulnerabilities that were not there, and four of the five
+  were reporting a *mitigation* as the vulnerability. The rule that came out of
+  it, and the eight negative-target shapes any such detector must survive, are in
+  [`docs/PRECISION.md`](docs/PRECISION.md).
+- **A failed range submission is a real contribution.** Every stage nobody
+  crosses is either a missing capability or a missing affordance in how the
+  arsenal describes itself to an agent. We can't fix what we can't see.
+- **"I could not verify X" is a sentence we want in your PR.** An honest gap
+  costs nothing. A confident claim that turns out to be empty costs the next
+  person a day.
 
 One rule above all others: **do not weaken the guard.** No path may let a
 planner, local or remote, skip the scope check, exceed the risk ceiling, or run

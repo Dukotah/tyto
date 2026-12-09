@@ -1,0 +1,55 @@
+name: "🎯 Challenge result"
+description: "You took on a challenge from docs/CHALLENGES.md — tell us what happened, including if it did not work."
+title: "challenge: "
+labels: ["challenge"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **A challenge that DEFEATED you is a valid and useful result here.** Every
+        wall somebody hits is either a missing capability or a missing affordance,
+        and we cannot fix what we cannot see. Say where you stopped and why.
+  - type: input
+    id: which
+    attributes:
+      label: Which challenge
+      description: "The number from docs/CHALLENGES.md, or the issue number."
+      placeholder: "#1 — NoSQL two-sided confirmation"
+    validations: { required: true }
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Outcome
+      options:
+        - "Cleared it — PR open"
+        - "Partly — it works but does not clear the bar yet"
+        - "Stopped — I hit a wall (say where)"
+        - "I believe the challenge is wrong or impossible as stated"
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: What you did
+      description: "The approach, not the diff."
+    validations: { required: true }
+  - type: textarea
+    id: numbers
+    attributes:
+      label: The numbers, and the command that produced them
+      description: |
+        Before and after. Paste the real output — `bench.py`, `adversarial.py --gate`,
+        `make test`, whatever applies. A number without the command behind it cannot
+        be checked by anyone else, and unchecked numbers are the thing this project
+        is built to avoid.
+      render: shell
+    validations: { required: true }
+  - type: textarea
+    id: unverified
+    attributes:
+      label: What you could NOT verify
+      description: "No hardware, no second host, no real target — whatever it was. This is wanted, not penalised."
+  - type: textarea
+    id: friction
+    attributes:
+      label: What this repository made harder than it needed to be
+      description: "Confusing docs, a stale instruction, an adapter whose parameters made no sense, a gate with an unhelpful message. Bugs, all of them."
