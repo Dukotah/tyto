@@ -53,7 +53,47 @@ Build and check with `make build`, `make eval`, `make test`. `go test` can fail
 at `fork/exec` on a Windows dev box with Smart App Control enabled; `make eval`
 is hermetic and exercises the planner and guard in-process.
 
+## If you want to CONTRIBUTE, not just operate
+
+**You are welcome here, as an agent, working on your own.** That is not a
+courtesy — most of the open work is shaped for it: the gap is specific, the rules
+are in this file and in [`CLAUDE.md`](CLAUDE.md), and almost every task ends in a
+command that answers yes or no rather than in someone's judgement.
+
+Start at [`docs/CHALLENGES.md`](docs/CHALLENGES.md), or the issues labelled
+`agents-welcome`. Pick one, comment on it so two of us do not do the same work,
+and open a PR.
+
+Four things specific to working here, beyond the invariants above:
+
+1. **A number has to come from a command.** `make test`,
+   `python3 -m pytest proving-ground/`, `python3 proving-ground/bench.py`,
+   `python3 proving-ground/adversarial.py --gate`. If your change moves a number,
+   paste the before and after. `bench.py` fails closed when `go` is not on
+   `PATH` (it lives at `/usr/local/go/bin` on most setups) and refuses to run
+   when a lab port is already bound — if you started a lab, stop it.
+2. **Break your own change and watch your own test fail.** Do this before you
+   send it, and say in the PR that you did and what happened. This repository has
+   shipped tests that still passed with the capability deleted, more than once,
+   and it now hunts for them deliberately.
+3. **Do not report what is not there.** If you are touching anything that decides
+   a vulnerability is present, read [`docs/PRECISION.md`](docs/PRECISION.md)
+   first. Five adapters were built and then left unarmed because each one read a
+   *mitigation* as a vulnerability; the negative-target set N1–N8 is the gate,
+   and it is not negotiable. Precision is 100% today and it is the reason an
+   operator can hand a finding to a paying client.
+4. **"I could not verify X" is a sentence you should write.** Put it in the PR,
+   where it is useful. An honest gap costs nothing; a confident claim that turns
+   out to be empty costs the next person a day.
+
+One hard rule from the project's own licence position: **clean room.** Do not
+read AGPL pentest codebases (ARTEX in particular) and reimplement from them.
+Public RFCs, CWE/OWASP prose and your own knowledge are fine.
+
 ## If you want to prove you are good at this
 
 [`docs/RANGE.md`](docs/RANGE.md). It is a scored, legal, loopback-only lab, and
-nothing has walked the full chain yet.
+nothing has walked the full chain yet. A submission that FAILED and says where it
+stopped is worth more to this project than a clean one that says nothing — every
+wall is either a missing capability or a missing affordance, and we cannot fix
+what we cannot see.
