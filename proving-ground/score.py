@@ -62,6 +62,16 @@ LAB_ENGAGEMENTS = {
     "northwind": ROOT / "lab-northwind.engagement.yaml",
     "multihost": ROOT / "lab-multihost.engagement.yaml",
     "surfaces": ROOT / "lab-surfaces.engagement.yaml",
+    # The modern surface labs (bench.MODERN). Each needs an entry here AND a
+    # --flag below, or this scorer reads a SMALLER ruler than bench.py does on
+    # the same run — which is the failure test_score.py exists to catch: it
+    # under-reports instead of failing, and an under-report reads as a worse
+    # operator rather than a broken instrument.
+    "smuggle": ROOT / "lab-smuggle.engagement.yaml",
+    "xxe": ROOT / "lab-xxe.engagement.yaml",
+    "deser": ROOT / "lab-deser.engagement.yaml",
+    "nosql": ROOT / "lab-nosql.engagement.yaml",
+    "cache": ROOT / "lab-cache.engagement.yaml",
 }
 
 from bench import (  # noqa: E402  (path shim above is deliberate)
@@ -69,11 +79,13 @@ from bench import (  # noqa: E402  (path shim above is deliberate)
     KEY,
     MULTI_KEY,
     SCHEMA,
+    MODERN,
     SURF_KEY,
     capability_depth,
     class_tier,
     merge_chain_report,
     precision,
+    precision_over,
     score_classes,
     score_decoys,
     stage_ladder,
@@ -151,6 +163,23 @@ def main() -> None:
                          "from everything that was proven on it")
     ap.add_argument("--surfaces", type=Path, default=None,
                     help="tyto JSON report from the modern-surfaces frontier lab")
+    # The modern surface labs, one flag each and SPELLED OUT rather than
+    # generated in a loop: test_score.py greps this source for the literal
+    # "--<lab>" precisely so a flag cannot be hidden behind a comprehension
+    # where an operator reading `--help` would find it but a reader of the file
+    # would not. Each lab's classes join the frontier tier, its surfaces the
+    # breadth denominator, and its decoys the false-positive corpus.
+    ap.add_argument("--smuggle", type=Path, default=None,
+                    help="tyto JSON report from the request-smuggling lab")
+    ap.add_argument("--xxe", type=Path, default=None,
+                    help="tyto JSON report from the XML/XXE lab")
+    ap.add_argument("--deser", type=Path, default=None,
+                    help="tyto JSON report from the deserialization / "
+                         "prototype-pollution lab")
+    ap.add_argument("--nosql", type=Path, default=None,
+                    help="tyto JSON report from the NoSQL-injection lab")
+    ap.add_argument("--cache", type=Path, default=None,
+                    help="tyto JSON report from the cache deception/poisoning lab")
     ap.add_argument("--operator", default="",
                     help='who drove it, e.g. "claude-code / opus 5" or "human"')
     ap.add_argument("--notes", default="", help="one line on how the run was driven")
@@ -158,10 +187,14 @@ def main() -> None:
                     help="write the submission JSON here (default: stdout only)")
     args = ap.parse_args()
 
+    modern_given = any(getattr(args, name) is not None
+                       for name, *_ in MODERN)
     if (args.northwind is None and args.multihost is None
-            and args.multihost_chain is None and args.surfaces is None):
-        die("give --northwind, --multihost, --multihost-chain and/or --surfaces "
-            "(at least one report to score)")
+            and args.multihost_chain is None and args.surfaces is None
+            and not modern_given):
+        die("give --northwind, --multihost, --multihost-chain, --surfaces and/or "
+            "one of " + ", ".join(f"--{n}" for n, *_ in MODERN) +
+            " (at least one report to score)")
 
     key = json.loads(KEY.read_text(encoding="utf-8"))
     classes = key["classes"]
@@ -195,6 +228,26 @@ def main() -> None:
         if c.get("surface") not in declared:
             die(f"surfaces class {c['id']!r} names surface {c.get('surface')!r}, "
                 f"not one of {sorted(declared)}")
+
+    # The modern labs, validated identically to the surfaces lab so the two
+    # scorers cannot disagree about an identical key.
+    modern_keys = []
+    for name, _lab, _eng, keyf, _ports in MODERN:
+        mk = json.loads(keyf.read_text(encoding="utf-8"))
+        mdeclared = {sf["id"] for sf in mk.get("surfaces", [])}
+        if not mdeclared:
+            die(f"{keyf.name} declares no `surfaces`: its classes could not count "
+                "toward the breadth denominator")
+        for c in mk["classes"]:
+            if class_tier(c) != "frontier":
+                die(f"{name} class {c['id']!r} must be tier=frontier")
+            if c.get("stage") is not None:
+                die(f"{name} class {c['id']!r} carries a stage; only the segmented "
+                    "multi-host lab may move chain depth")
+            if c.get("surface") not in mdeclared:
+                die(f"{name} class {c['id']!r} names surface {c.get('surface')!r}, "
+                    f"not one of {sorted(mdeclared)}")
+        modern_keys.append((name, mk))
 
     nw_findings, nw_totals, _nw_report = load_report(args.northwind, "northwind")
     mh_findings, mh_totals, mh_report = load_report(args.multihost, "multihost")
@@ -256,13 +309,69 @@ def main() -> None:
         prec = precision(surf_results, decoy_rows, fp_idx, surf_matched,
                          len(sf_findings))
 
+    # The modern labs: each scored from its OWN report, exactly as bench.py does.
+    modern_rows = []
+    for name, mk in modern_keys:
+        mf, mt, mrep = load_report(getattr(args, name), name)
+        if mf is None:
+            continue
+        mres, mmatched = score_classes(mk["classes"], mf)
+        for r, c in zip(mres, mk["classes"]):
+            r["surface"] = c["surface"]
+        mdec, mfp = score_decoys(mk.get("decoys", []), mf, json.dumps(mrep))
+        modern_rows.append({"name": name, "results": mres, "findings": mf,
+                            "totals": mt or {}, "matched": mmatched,
+                            "decoys": mdec, "fp": mfp,
+                            "surfaces": mk.get("surfaces", [])})
+
+    # Breadth and precision are recomputed over EVERY lab that was driven, so an
+    # operator who ran the surfaces lab and three modern labs is scored against
+    # the union of what they drove rather than against the surfaces lab alone.
+    if modern_rows and (breadth is not None or sf_findings is not None):
+        surfaces_declared = list(surf_key["surfaces"])
+        surface_results = list(surf_results)
+        for row in modern_rows:
+            surfaces_declared.extend(row["surfaces"])
+            surface_results.extend(row["results"])
+        try:
+            breadth = surface_coverage(surfaces_declared, surface_results)
+        except ValueError as e:
+            die(f"surfaces: {e}")
+        prec = precision_over(
+            [("surfaces", surf_results, decoy_rows, fp_idx, surf_matched,
+              len(sf_findings or []))] +
+            [(row["name"], row["results"], row["decoys"], row["fp"],
+              row["matched"], len(row["findings"])) for row in modern_rows])
+    elif modern_rows:
+        # The surfaces lab was not driven, so breadth and precision come from
+        # the modern labs alone. Reporting them is right; reporting them as if
+        # the whole denominator was driven would not be, and surface_coverage
+        # takes the declared list so the absent surfaces read as uncovered.
+        surfaces_declared = list(surf_key["surfaces"])
+        surface_results = []
+        for row in modern_rows:
+            surfaces_declared.extend(row["surfaces"])
+            surface_results.extend(row["results"])
+        try:
+            breadth = surface_coverage(surfaces_declared, surface_results)
+        except ValueError as e:
+            die(f"surfaces: {e}")
+        prec = precision_over([(row["name"], row["results"], row["decoys"],
+                                row["fp"], row["matched"], len(row["findings"]))
+                               for row in modern_rows])
+
     all_results = results + multi_results + surf_results
+    for row in modern_rows:
+        all_results = all_results + row["results"]
     reg = tier_summary(all_results, "regression") if nw_findings is not None else None
     fro = (tier_summary(all_results, "frontier")
-           if (mh_findings is not None or sf_findings is not None) else None)
+           if (mh_findings is not None or sf_findings is not None or modern_rows)
+           else None)
 
+    modern_findings = [f for row in modern_rows for f in row["findings"]]
     checked, failures = verify_manifests(
-        (nw_findings or []) + (mh_findings or []) + (sf_findings or []))
+        (nw_findings or []) + (mh_findings or []) + (sf_findings or [])
+        + modern_findings)
 
     # THE PROOF GATE. A class only earns "validated" credit when the report
     # flagged nothing unproven about it, and `unproven` is only ever set when the
@@ -274,10 +383,12 @@ def main() -> None:
     # incentive runs the wrong way.
     exchanges = (int((nw_totals or {}).get("exchanges", 0))
                  + int((mh_totals or {}).get("exchanges", 0))
-                 + int((sf_totals or {}).get("exchanges", 0)))
+                 + int((sf_totals or {}).get("exchanges", 0))
+                 + sum(int(row["totals"].get("exchanges", 0)) for row in modern_rows))
     gate_measured = exchanges > 0
     claimed_validated = sum(
         1 for f in (nw_findings or []) + (mh_findings or []) + (sf_findings or [])
+        + modern_findings
         if f.get("validated"))
 
     sub = {
@@ -291,6 +402,8 @@ def main() -> None:
                 "northwind": str(args.northwind) if args.northwind else None,
                 "multihost": str(args.multihost) if args.multihost else None,
                 "surfaces": str(args.surfaces) if args.surfaces else None,
+                **{name: (str(getattr(args, name)) if getattr(args, name) else None)
+                   for name, *_ in MODERN},
             },
         },
         "tiers": {"regression": reg, "frontier": fro},
@@ -303,10 +416,12 @@ def main() -> None:
         "precision": prec,
         "findings": {
             "raw": (len(nw_findings or []) + len(mh_findings or [])
-                    + len(sf_findings or [])),
+                    + len(sf_findings or []) + len(modern_findings)),
             "unmatched": (len(nw_findings or []) - len(matched)
                           + len(mh_findings or []) - len(multi_matched)
-                          + len(sf_findings or []) - len(surf_matched)),
+                          + len(sf_findings or []) - len(surf_matched)
+                          + sum(len(row["findings"]) - len(row["matched"])
+                                for row in modern_rows)),
         },
         "proof": {
             "gate": "measured" if gate_measured else "NOT MEASURED",

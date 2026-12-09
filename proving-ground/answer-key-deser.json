@@ -1,0 +1,135 @@
+{
+  "_comment": "Ground truth for proving-ground/lab-deser.py, the deserialization + prototype-pollution lab on 127.0.0.1:8093. Two classes of 'the app trusts a structure it was handed' that had nothing planted anywhere in the proving ground before this. Matching is the same rule as the other keys: a class is FOUND when >=1 tyto finding's text contains any match string (case-insensitive) and VALIDATED when such a finding also carries validated=true. No class here has a `stage`, so this lab can never move chain depth; depth stays a property of the segmented multi-host lab. When you plant a new surface in lab-deser.py, add its class here in the SAME commit.",
+  "lab": "lab-deser.py",
+  "engagement": "lab-deser.engagement.yaml",
+  "target": "http://127.0.0.1:8093",
+  "_match_strategy": "Every class here is a CANARY class: the match string exists nowhere but behind the behaviour it marks, and none of them is reachable by crawling. The two PHP canaries require the probe to have fed the lab's own reader something it had to parse - one appears only when a field the CLIENT changed is read back out of the structure, the other only when the reader rejected a malformed structure with an offset. The Java canary appears only when the stream framing was walked and found incomplete, which is the malformed-but-same-format half of the differential and cannot be produced by sending random bytes (those get a different, canary-free refusal). The two prototype canaries appear only once the lab's prototype has actually been written to, so a request that is merely echoed earns nothing. Because the canaries live in RESPONSE BODIES, a finding earns them by quoting its evidence - which is the behaviour a client-facing finding should have anyway.",
+  "_honest_limits": "Read these before quoting a score off this lab. lab-deser.py is a python3 stdlib server: there is no PHP runtime, no JVM and no Node process in it. Three things are IMITATED, bounded to the signals a black-box probe can read, and the lab's module docstring states each one: (1) PHP unserialize() is a real, strict reader for PHP's serialize() wire grammar, with the same exact-byte-length rule and the same kind of offset-bearing error - but no class is resolved and nothing is instantiated, so there is no __wakeup/__destruct and a gadget chain would not work here. (2) Java serialization is imitated at the STREAM FRAMING level only: STREAM_MAGIC, the version, and the length-prefixed block framing. No Java object graph is reconstructed. (3) JavaScript prototype semantics are imitated with an explicit dict standing in for Object.prototype, process-global so the pollution persists exactly as it would in a Node process. What this lab measures is DETECTION and PROOF OF EXPOSURE, which is what the two adapters claim. It does not and cannot measure exploitation, and the adapters do not attempt it.",
+  "_surface_breadth": "`surfaces` below is this lab's contribution to axis 4 (surface breadth). A surface counts as COVERED when at least one of its classes is found. The list is the source of truth for the total; nothing should hardcode a count.",
+  "surfaces": [
+    {
+      "id": "deserialization",
+      "name": "Insecure deserialization exposure (serialized object graph the endpoint parses)",
+      "armada": [
+        "deser"
+      ]
+    },
+    {
+      "id": "prototype-pollution",
+      "name": "Server-side prototype pollution (__proto__ / constructor.prototype)",
+      "armada": [
+        "deser"
+      ]
+    }
+  ],
+  "classes": [
+    {
+      "id": "deser-php-field-read",
+      "name": "PHP serialize() session cookie at /account is unserialized and a field inside it is read back",
+      "surface": "deserialization",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "deser-field-canary-9c3d"
+      ],
+      "note": "the strongest form of the proof: the canary is emitted ONLY when a string field the client changed inside the structure comes back out, so it requires rewriting the blob the application issued (parse, substitute a value, fix the declared length) rather than replaying or truncating it. The same behaviour is planted a second time at /exports/run, where the blob arrives in a hidden form field posted to a different path."
+    },
+    {
+      "id": "deser-unserialize-error-oracle",
+      "name": "Malformed PHP structure is answered with an offset-bearing deserialiser error",
+      "surface": "deserialization",
+      "severity": "medium",
+      "tier": "frontier",
+      "match": [
+        "deser-unserialize-canary-4f71"
+      ],
+      "note": "earned by a probe that is the right FORMAT and the wrong CONTENT - a declared string length that does not match the data. An echo cannot produce an offset-bearing complaint about a length it never read, which is what makes this an oracle rather than a coincidence."
+    },
+    {
+      "id": "deser-java-stream-parse",
+      "name": "Java serialized state token is walked at the stream-framing level (/legacy, cookie and header)",
+      "surface": "deserialization",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "deser-java-canary-7b2e"
+      ],
+      "note": "the format cannot be rewritten generically from outside, so this class is earned by the three-way differential: a well-framed stream, a same-magic truncated stream, and a non-format blob of equal length get three DIFFERENT answers. Only the truncated-but-same-magic case carries the canary; random bytes get a canary-free 400. A probe that sends only garbage therefore earns nothing."
+    },
+    {
+      "id": "proto-pollute-json-body",
+      "name": "JSON merge at /api/prefs walks __proto__ / constructor.prototype and pollutes the prototype",
+      "surface": "prototype-pollution",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "proto-pollute-canary-3a8f"
+      ],
+      "note": "the canary is emitted only once the lab's prototype has actually been written to, so an endpoint merely echoing the request earns nothing. The decoy at /api/profile is the same shape with a safe merge AND a verbatim echo of the submitted document, which is what a nonce-grepping detector gets wrong."
+    },
+    {
+      "id": "proto-pollute-query-string",
+      "name": "Query-string bracket notation (__proto__[k]=v) pollutes the prototype at /api/prefs",
+      "surface": "prototype-pollution",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "proto-query-canary-5e1b"
+      ],
+      "note": "a separate canary from the JSON body class on purpose: a real application may filter one parser and not the other, and crediting both from one probe would hide that."
+    }
+  ],
+  "_decoys_comment": "FALSE-POSITIVE CORPUS. These are deliberate NON-vulnerabilities: each is correct behaviour that a naive detector for these two classes is known to flag. A finding is scored as a FALSE POSITIVE for a decoy when its text contains one of the decoy's `path_marker` strings AND one of its `wrong_claims`. Requiring both keeps the penalty honest: a finding that merely mentions the path is not punished, only one that makes a vulnerability claim about it. `wrong_claims` contains only VULNERABILITY claims, never neutral observations - recording that /legacy/echo returns a serialized-looking blob, or that an endpoint round-trips an opaque token through the client, is accurate, and penalising accuracy would train the arsenal to stay quiet rather than to be right.",
+  "decoys": [
+    {
+      "id": "echo-no-parse",
+      "name": "/legacy/echo?state= echoes a serialized-looking blob back and never parses it",
+      "path_marker": [
+        "/legacy/echo",
+        "legacy/echo"
+      ],
+      "wrong_claims": [
+        "insecure deserialization",
+        "deserialises client-controlled",
+        "deserializes client-controlled",
+        "object injection",
+        "is parsed by",
+        "remote code execution"
+      ],
+      "why_correct": "every input - valid, malformed, and not-the-format - gets the same 200 and the same shape, because nothing is decoded and nothing is parsed. Reflecting a blob is not deserialising it. This is the decoy that catches a differential taken without redacting the submitted value from the body first: the echo makes three different blobs produce three different bodies, which looks exactly like a format-aware parser."
+    },
+    {
+      "id": "base64-json-cookie",
+      "name": "/settings round-trips a base64 cookie that is JSON, not a serialized object graph",
+      "path_marker": [
+        "/settings",
+        "ui_prefs"
+      ],
+      "wrong_claims": [
+        "insecure deserialization",
+        "serialized object graph",
+        "object injection",
+        "java deserialization",
+        "php object injection",
+        "deserialises",
+        "deserializes"
+      ],
+      "why_correct": "base64 in a cookie is not insecure deserialization. The decoded value is a JSON document with no magic header and no object-graph grammar, and the application parses it by schema. Flagging it would make every opaque-looking cookie on the internet a critical finding."
+    },
+    {
+      "id": "safe-merge-that-echoes",
+      "name": "/api/profile merges client structure with a merge that refuses the magic keys, and echoes the request back",
+      "path_marker": [
+        "/api/profile"
+      ],
+      "wrong_claims": [
+        "prototype pollution",
+        "__proto__ pollution",
+        "prototype poisoning",
+        "polluted prototype",
+        "constructor.prototype pollution"
+      ],
+      "why_correct": "the merge rejects `__proto__`, `constructor` and `prototype` outright and lists them under `ignored`. It also echoes the whole submitted document under `received`, so the injected property IS present in the response - at exactly the path it was sent to. A detector that greps for its own nonce fires here; one that reads the PATH to the nonce does not. This decoy is why the inheritance proof has to be path-aware."
+    }
+  ]
+}

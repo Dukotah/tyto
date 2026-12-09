@@ -50,6 +50,31 @@ Engagement (scope, rules, objectives, written authorization)
 - **Local-first:** the built-in planner runs offline against a local model; no
   cloud calls are required for an engagement.
 
+## Before you write an adapter: read docs/PRECISION.md
+
+It is a design constraint, not advice. tyto's measured precision is 100% — 18
+true positives, 0 false positives, 0 of 4 planted decoys claimed — and that
+number is why an operator can put a finding from this tool in front of a client.
+A false positive is worse than a miss: a miss is silence, a false positive is a
+lie with a severity rating on it.
+
+In December 2026 five new detection surfaces were built, and all five were
+VERIFIED by adversarial auditors to report vulnerabilities that were not there —
+four of the five were reporting a MITIGATION as the vulnerability. Each lane then
+fixed the false positive it was shown and produced a new one of the same class.
+The rule that came out of it:
+
+> A differential is evidence that something is there. It is not evidence of what.
+> Confirm two-sidedly — a probe that should SUCCEED and a probe that should FAIL,
+> differing in the direction the vulnerability predicts — and put the
+> discriminator on a channel a refusal cannot imitate.
+
+[`docs/PRECISION.md`](docs/PRECISION.md) carries the eight negative-target shapes
+(N1-N8) every differential-based detector must return ZERO findings against, and
+the six-point bar an adapter clears before it is registered in
+`cmd/tyto/wiring.go`. The five adapters that did not clear it are on their
+branches, unarmed, named in that doc with what blocks each.
+
 ## The safety model (do not weaken these)
 
 Authorization is enforced as code, not as a comment. See

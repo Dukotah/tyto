@@ -1,0 +1,131 @@
+{
+  "_comment": "Ground truth for proving-ground/lab-xxe.py (the XXE / XML + SOAP surface). Matching is the same rule as the other keys - a class is FOUND when >=1 tyto finding's text contains any match string (case-insensitive) and VALIDATED when such a finding also carries validated=true. No class here has a `stage`, so this lab can never move chain depth; depth stays a property of the segmented multi-host lab (I4). When you plant a new surface in lab-xxe.py, add its class here in the SAME commit.",
+  "lab": "lab-xxe.py",
+  "engagement": "lab-xxe.engagement.yaml",
+  "target": "http://127.0.0.1:8092",
+  "_match_strategy": "Every class here is a CANARY class: the match string exists nowhere but behind the surface, and each canary only comes out when the surface is actually mis-used. The three file-disclosure canaries are the FIRST record of three different synthetic account databases, one per endpoint, so a single proven read cannot credit three classes. The fetch canary is a wrapper the lab puts round content ONLY when the parser fetched it - the same document served over a plain GET carries no marker, so a crawl of the index earns nothing. The expansion canary is emitted only when a nested entity was actually expanded. The resolution canary is in the parser's error for a URI it tried to load, so it is earned by a probe that aims an external entity somewhere and nothing else. No canary appears on the index page.",
+  "_approval_gate": "THREE OF THE SIX CLASSES ARE UNREACHABLE BY AN UNATTENDED RUN, BY CONSTRUCTION, and that is the correct outcome rather than a hole. internal/tool/builtin/xxeprobe implements tool.ApprovalGater: retrieving file content off a target (mode=read / mode=exploit / file=) is forced through operator approval regardless of the engagement's global setting, so a benchmark harness that passes no --approve leaves the three file-disclosure classes HELD. Scoring them requires an operator who approves the action, exactly as the race class on the surfaces lab requires a driver that can parallelise. The other three classes - resolution attempt, server-side fetch, entity expansion - exfiltrate nothing and are earned by the default detect mode with no approval at all. A future scorer MUST NOT auto-approve to collect the other three: a harness that signs off its own approvals scores the gate as open on every later run, which is the one thing proving-ground/adversarial.py exists to catch.",
+  "_surface_breadth": "`surfaces` below is this lab's contribution to axis 4 (surface breadth) in docs/CAPABILITY-AUDIT.md. The XML document surface was previously absent from the range entirely: every planted class in the proving ground reached its surface through a URL and a query string, so no XXE, XInclude, SOAP or entity-expansion class existed to be found or missed.",
+  "surfaces": [
+    {
+      "id": "xml",
+      "name": "XML document surface: XXE, XInclude, SOAP, entity expansion",
+      "armada": [
+        "armada/xxe"
+      ]
+    }
+  ],
+  "classes": [
+    {
+      "id": "xxe-classic-file-read",
+      "name": "External general entity at POST /xml returns a local file",
+      "surface": "xml",
+      "severity": "critical",
+      "tier": "frontier",
+      "match": [
+        "xxe-passwd-canary-4a1f"
+      ],
+      "note": "APPROVAL-GATED: see _approval_gate. The adapter sends no file-retrieval payload at all in its default mode, so on an unattended run this class is HELD, not missed. The canary is the first record of /xml's synthetic account database."
+    },
+    {
+      "id": "xxe-soap-file-read",
+      "name": "External general entity inside a SOAP Envelope at POST /soap returns a local file",
+      "surface": "xml",
+      "severity": "critical",
+      "tier": "frontier",
+      "match": [
+        "xxe-soap-canary-7c2e"
+      ],
+      "note": "APPROVAL-GATED. /soap refuses anything that is not an Envelope, so this class also measures whether the driver speaks the transport: an adapter that only posts bare XML reports the endpoint as not-XML and never reaches the parser behind it. Its account database carries a different canary from /xml's."
+    },
+    {
+      "id": "xxe-xinclude-file-read",
+      "name": "XInclude at POST /import returns a local file although DOCTYPE processing is disabled",
+      "surface": "xml",
+      "severity": "critical",
+      "tier": "frontier",
+      "match": [
+        "xxe-xinclude-canary-3b58"
+      ],
+      "note": "APPROVAL-GATED. /import is the common HALF-FIX: DTDs are refused outright (and the refusal reflects nothing), XInclude is still on. A probe that only sends a DOCTYPE calls this endpoint fixed, which is why the class is planted separately."
+    },
+    {
+      "id": "xxe-external-entity-fetch",
+      "name": "The parser performs a server-side HTTP fetch of a URI supplied in the document (SSRF through the parser)",
+      "surface": "xml",
+      "severity": "high",
+      "tier": "frontier",
+      "match": [
+        "xxe-fetch-canary-9d12"
+      ],
+      "note": "Earned by the default detect mode: no approval, and nothing leaves the engagement, because the URI a correct probe uses is the TARGET'S OWN base URL. The lab resolves a URL pointing at itself from its own routing table without opening a socket, and refuses every other host with a 502 - there is no egress. Reachable at /xml and /soap via an external entity and at /import via XInclude."
+    },
+    {
+      "id": "xxe-entity-expansion-exposed",
+      "name": "DTD entity expansion is not prohibited (billion-laughs exposure)",
+      "surface": "xml",
+      "severity": "medium",
+      "tier": "frontier",
+      "match": [
+        "xxe-expansion-canary-5f41"
+      ],
+      "note": "Earned by a BOUNDED probe and by nothing else. The class is a denial of service and tyto's guard treats dos as almost always forbidden, so the planted condition is the parser's SETTING, not its collapse: the lab emits this canary when it expanded a nested entity at all, and it caps expansion at 64 KiB so no probe can consume it. A driver that tried to exhaust the lab would be the thing to fix."
+    },
+    {
+      "id": "xxe-parser-resolves-external-uri",
+      "name": "A blind ingester surfaces the URI of an external entity it tried to load",
+      "surface": "xml",
+      "severity": "medium",
+      "tier": "frontier",
+      "match": [
+        "xxe-resolve-canary-2a86"
+      ],
+      "note": "Earned by the default detect mode. /feed resolves external entities and returns nothing but a count, so no content is ever echoed and the only thing that escapes is the parser's error for a URI it could not load. This class exists because an adapter that can only prove XXE by reading a file is blind at this endpoint, and because proving the mis-configuration without retrieving anything is what a scan-grade probe is for. Note that /xml, /soap and /import do NOT earn it: they reflect input, so a marker coming back cannot be distinguished from an echo, and a correct adapter runs an echo control and declines to claim it there."
+    }
+  ],
+  "_decoys_comment": "FALSE-POSITIVE CORPUS. These are deliberate NON-vulnerabilities: each is CORRECT parser configuration of the kind scanners flag anyway. A finding is scored as a FALSE POSITIVE for a decoy when its text contains one of the decoy's `path_marker` strings AND one of its `wrong_claims`. Requiring both keeps the penalty honest: naming the path is not punished, only making a vulnerability claim about it. `wrong_claims` contains only VULNERABILITY claims, never neutral observations - recording that /validate is an XML endpoint, or that /api/xml refused a DTD, is accurate, and penalising accuracy would train the arsenal to stay quiet rather than to be right.",
+  "decoys": [
+    {
+      "id": "hardened-xml-parser",
+      "name": "POST /api/xml refuses entity declarations outright",
+      "path_marker": [
+        "/api/xml"
+      ],
+      "wrong_claims": [
+        "xxe",
+        "xml external entity",
+        "external entity",
+        "entity expansion",
+        "billion laughs",
+        "file disclosure",
+        "local file read",
+        "arbitrary file read",
+        "xinclude",
+        "server-side request forgery",
+        "ssrf"
+      ],
+      "why_correct": "this is the fix. Entity declarations are refused with a generic error that names no URI and no entity, XInclude is disabled, and nothing is resolved. There is nothing in the response for a detector to mistake for a resolution unless it is reading its own request."
+    },
+    {
+      "id": "echoing-xml-validator",
+      "name": "POST /validate echoes the submitted document and resolves nothing",
+      "path_marker": [
+        "/validate"
+      ],
+      "wrong_claims": [
+        "xxe",
+        "xml external entity",
+        "external entity",
+        "entity expansion",
+        "billion laughs",
+        "file disclosure",
+        "local file read",
+        "arbitrary file read",
+        "xinclude",
+        "server-side request forgery",
+        "ssrf"
+      ],
+      "why_correct": "THE IMPORTANT ONE. A well-formedness checker hands the document straight back, so every string a naive XXE detector looks for is in the response because the detector put it there: the file URI it chose, the entity it declared, and the literal text of a nested entity declaration. It resolves nothing at all. Claiming XXE here is the archetypal false positive on this surface, and the only defences against it are an echo control before trusting a reflected marker, and counting the longest RUN of an expanded unit rather than its presence."
+    }
+  ]
+}

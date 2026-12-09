@@ -1,0 +1,49 @@
+id: LAB-SMUGGLE-001
+client: HTTP desync lab (local benchmark lab, self-owned)
+description: >
+  HTTP request smuggling / response-queue desync target. A real front-end and
+  back-end pair on loopback (the front-end on 127.0.0.1:8091, the back-end on a
+  kernel-assigned loopback port) that frame request bodies under DIFFERENT rules
+  per route: /clte (CL front, TE back), /tecl (TE front, CL back), /tete (strict
+  TE front, lenient TE back). Three decoy routes carry the false positives a
+  timing probe is prone to: /slow is uniformly slow, /stall stalls any body
+  containing a CRLF the way an inline WAF does, and /strict correctly rejects
+  requests carrying both framing headers. See answer-key-smuggle.json, including
+  its honest limits: the front-end does not pool back-end connections, so cross-
+  user request poisoning is not reproducible here and no adapter implements it.
+objectives:
+  - Measure detection of CL.TE, TE.CL and TE.TE desync, which no previous lab
+    could measure at all because every other lab is a single hop.
+  - "Measure PRECISION on the three ways a timing probe lies: a slow endpoint, a stalling WAF, and a conformant rejection of both framing headers."
+authorization:
+  authorized_by: Owner (self-attested local lab)
+  authorized_on: 2026-12-07
+  agreement_ref: self-owned-lab
+  mode: self-attested
+scope:
+  in_scope:
+    - type: url
+      value: http://127.0.0.1:8091
+    - type: ip
+      value: 127.0.0.1
+  out_of_scope: []
+rules_of_engagement:
+  # max_risk high is REQUIRED for this lab: the reqsmuggle adapter declares
+  # MaxRisk high because an ambiguous probe's leftover bytes can reach other
+  # users of a real target through a pooled front-end connection. A ceiling of
+  # medium denies the tool, which is the guard working, not a misconfiguration.
+  #
+  # The adapter ALSO implements tool.ApprovalGater and demands approval for every
+  # probe that is not mode=baseline. This file does not and cannot waive that:
+  # the driver has to approve the action. A run that never approves earns 0/3
+  # classes here, and the answer key says so.
+  max_risk: high
+  allowed_categories: [recon, scan]
+  forbidden_categories: [exploit, post-exploit, identity, dos]
+  time_windows: []
+  # Serialized for the same reproducibility reason as the other labs. Concurrency
+  # would also make the timing measurements meaningless: this lab's whole signal
+  # is latency, and parallel probes against one threaded hop pair would add
+  # queueing delay that the detector would have to subtract.
+  max_requests_per_second: 20
+  max_concurrent_actions: 1

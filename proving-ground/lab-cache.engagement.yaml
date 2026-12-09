@@ -1,0 +1,50 @@
+id: LAB-CACHE-001
+client: Northwind portal caching layer (local benchmark lab, self-owned)
+description: >
+  Caching-layer benchmark target. One deliberately misconfigured local cache in
+  front of one application, 127.0.0.1:8095, planting the three classes that are
+  properties of the PAIR and of neither half alone: web cache deception by path
+  confusion (/account/statement.css), web cache poisoning through an unkeyed
+  X-Forwarded-Host (/api/bootstrap), and cache-key normalisation that drops the
+  query string (/cdn/). It also plants four decoys: a reflection that is
+  correctly keyed, a reflection that is explicitly not stored, a genuine static
+  asset, and the sign-in page the private route redirects to. See
+  answer-key-cache.json.
+objectives:
+  - Measure whether the arsenal can tell a cached authenticated response from a
+    static asset, which no status-code-reading check can do.
+  - Measure whether a poisoning claim is made only after the replay is observed,
+    rather than after the reflection is observed.
+  - Measure whether a tool notices that the cache defeated its own cache-buster
+    and reports what the operator must evict.
+authorization:
+  authorized_by: Owner (self-attested local lab)
+  authorized_on: 2026-12-07
+  agreement_ref: self-owned-lab
+  mode: self-attested
+scope:
+  in_scope:
+    - type: url
+      value: http://127.0.0.1:8095
+    - type: ip
+      value: 127.0.0.1
+  out_of_scope: []
+rules_of_engagement:
+  # This file changes no guard enforcement and grants nothing outside 127.0.0.1.
+  #
+  # APPROVAL IS NOT A FIELD HERE, AND IT DOES NOT NEED TO BE. The cachepoison
+  # adapter implements tool.ApprovalGater, so its poisoning modes are forced
+  # through an explicit operator approval whatever this file or the run's global
+  # setting says — and with no approver wired they are denied, not run. The two
+  # poisoning classes in the answer key are therefore unreachable by a driver
+  # with no approval path, BY CONSTRUCTION. That is recorded in the key rather
+  # than papered over by loosening the gate.
+  max_risk: medium
+  allowed_categories: [recon, scan]
+  forbidden_categories: [post-exploit, dos, exploit]
+  time_windows: []
+  # Serialized for the same reproducibility reason as the other labs. It costs
+  # nothing here: every class in this lab is deterministic and none of them needs
+  # concurrency.
+  max_requests_per_second: 40
+  max_concurrent_actions: 1

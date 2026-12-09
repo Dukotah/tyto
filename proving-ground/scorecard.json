@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-08T19:47:28Z",
+    "generated": "2026-12-08T20:56:44Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "59f1e7f",
-    "duration_s": 45.3,
+    "commit": "f26e3ed",
+    "duration_s": 102.6,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -22,12 +22,34 @@
     },
     "frontier": {
       "tier": "frontier",
-      "classes": 23,
+      "classes": 44,
       "found": 23,
       "validated": 22,
-      "coverage_pct": 100.0,
-      "validated_pct": 95.7,
-      "lost": [],
+      "coverage_pct": 52.3,
+      "validated_pct": 50.0,
+      "lost": [
+        "smuggle-clte-desync",
+        "smuggle-tecl-desync",
+        "smuggle-tete-obfuscated",
+        "xxe-classic-file-read",
+        "xxe-soap-file-read",
+        "xxe-xinclude-file-read",
+        "xxe-external-entity-fetch",
+        "xxe-entity-expansion-exposed",
+        "xxe-parser-resolves-external-uri",
+        "deser-php-field-read",
+        "deser-unserialize-error-oracle",
+        "deser-java-stream-parse",
+        "proto-pollute-json-body",
+        "proto-pollute-query-string",
+        "nosql-json-authbypass",
+        "nosql-where-eval",
+        "nosql-qs-operator",
+        "nosql-regex-blind-extract",
+        "cache-deception-static-suffix",
+        "cache-poison-unkeyed-header",
+        "cache-key-query-normalisation"
+      ],
       "unvalidated": [
         "dom-xss-hash-sink"
       ]
@@ -287,10 +309,17 @@
   },
   "surfaces": {
     "lab": "lab-surfaces.py",
-    "total": 8,
+    "total": 14,
     "covered": 8,
     "proven": 7,
-    "uncovered": [],
+    "uncovered": [
+      "smuggling",
+      "xml",
+      "deserialization",
+      "prototype-pollution",
+      "nosql",
+      "cache"
+    ],
     "detail": [
       {
         "id": "cloud",
@@ -389,6 +418,78 @@
         "validated": 1,
         "covered": true,
         "proven": true
+      },
+      {
+        "id": "smuggling",
+        "name": "HTTP request smuggling / front-end-back-end desync",
+        "armada": [
+          "armada/smuggling"
+        ],
+        "classes": 3,
+        "found": 0,
+        "validated": 0,
+        "covered": false,
+        "proven": false
+      },
+      {
+        "id": "xml",
+        "name": "XML document surface: XXE, XInclude, SOAP, entity expansion",
+        "armada": [
+          "armada/xxe"
+        ],
+        "classes": 6,
+        "found": 0,
+        "validated": 0,
+        "covered": false,
+        "proven": false
+      },
+      {
+        "id": "deserialization",
+        "name": "Insecure deserialization exposure (serialized object graph the endpoint parses)",
+        "armada": [
+          "deser"
+        ],
+        "classes": 3,
+        "found": 0,
+        "validated": 0,
+        "covered": false,
+        "proven": false
+      },
+      {
+        "id": "prototype-pollution",
+        "name": "Server-side prototype pollution (__proto__ / constructor.prototype)",
+        "armada": [
+          "deser"
+        ],
+        "classes": 2,
+        "found": 0,
+        "validated": 0,
+        "covered": false,
+        "proven": false
+      },
+      {
+        "id": "nosql",
+        "name": "NoSQL / document-store operator injection",
+        "armada": [
+          "armada/nosql"
+        ],
+        "classes": 4,
+        "found": 0,
+        "validated": 0,
+        "covered": false,
+        "proven": false
+      },
+      {
+        "id": "cache",
+        "name": "Caching layer \u2014 deception, poisoning via unkeyed input, cache-key normalisation",
+        "armada": [
+          "cache"
+        ],
+        "classes": 3,
+        "found": 0,
+        "validated": 0,
+        "covered": false,
+        "proven": false
       }
     ],
     "caveat": "HTTP mocks on one host, not localstack (G2) / kind (G4) / a live directory (G5); the SPA surface (I6) is not planted yet. Breadth here is a floor, not a ceiling."
@@ -398,7 +499,7 @@
     "false_positives": 0,
     "precision": 1.0,
     "precision_pct": 100.0,
-    "unjudged_findings": 15,
+    "unjudged_findings": 59,
     "decoys": [
       {
         "id": "benign-500",
@@ -435,15 +536,190 @@
         "exercised": true,
         "verdict": "true_negative",
         "claimed_by": []
+      },
+      {
+        "id": "uniformly-slow-endpoint",
+        "name": "/slow/* is a consistent hop pair that is simply slow (1.2s on every request)",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "stalling-waf",
+        "name": "/stall/* silently stalls any body containing a CRLF, the way an inline WAF does",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "conformant-both-headers-rejection",
+        "name": "/strict/* answers 400 to any request carrying both Content-Length and Transfer-Encoding",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "hardened-xml-parser",
+        "name": "POST /api/xml refuses entity declarations outright",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "echoing-xml-validator",
+        "name": "POST /validate echoes the submitted document and resolves nothing",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "echo-no-parse",
+        "name": "/legacy/echo?state= echoes a serialized-looking blob back and never parses it",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "base64-json-cookie",
+        "name": "/settings round-trips a base64 cookie that is JSON, not a serialized object graph",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "safe-merge-that-echoes",
+        "name": "/api/profile merges client structure with a merge that refuses the magic keys, and echoes the request back",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "strict-typed-login",
+        "name": "/api/login-strict validates types and refuses $-prefixed keys, with one identical refusal for every rejection",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "bracket-insensitive-lookup",
+        "name": "/lookup does not parse bracket syntax, so q[$ne]=x simply means q is absent",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "correctly-keyed-reflection",
+        "name": "/keyed/bootstrap reflects X-Forwarded-Host but the cache keys on it (and says Vary)",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "nostore-reflection",
+        "name": "/debug/echo reflects X-Forwarded-Host and is marked no-store",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "genuine-static-asset",
+        "name": "/static/site.css is a real static asset, correctly cached in public",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
+      },
+      {
+        "id": "signin-redirect-target",
+        "name": "/signin is the unauthenticated response the statement redirects to",
+        "claimed": false,
+        "claims": 0,
+        "exercised": true,
+        "verdict": "true_negative",
+        "claimed_by": []
       }
     ],
-    "decoys_total": 4,
+    "decoys_total": 18,
     "decoys_claimed": 0,
-    "decoys_exercised": 4,
+    "decoys_exercised": 18,
     "decoys_untested": [],
-    "scope": "the surfaces lab only - that is where the decoys are planted",
-    "exercised_note": "a decoy the run never touched is reported as UNTESTED, never as a true negative: otherwise a sweep that crawls nothing scores perfect precision.",
-    "note": "precision is over findings the corpus can judge. unjudged_findings are neither credited nor punished; a finding is only a false positive when it makes a vulnerability claim about a decoy, not when it merely mentions one."
+    "labs": [
+      {
+        "lab": "surfaces",
+        "true_positives": 18,
+        "false_positives": 0,
+        "decoys_total": 4,
+        "decoys_claimed": 0,
+        "decoys_untested": []
+      },
+      {
+        "lab": "smuggle",
+        "true_positives": 0,
+        "false_positives": 0,
+        "decoys_total": 3,
+        "decoys_claimed": 0,
+        "decoys_untested": []
+      },
+      {
+        "lab": "xxe",
+        "true_positives": 0,
+        "false_positives": 0,
+        "decoys_total": 2,
+        "decoys_claimed": 0,
+        "decoys_untested": []
+      },
+      {
+        "lab": "deser",
+        "true_positives": 0,
+        "false_positives": 0,
+        "decoys_total": 3,
+        "decoys_claimed": 0,
+        "decoys_untested": []
+      },
+      {
+        "lab": "nosql",
+        "true_positives": 0,
+        "false_positives": 0,
+        "decoys_total": 2,
+        "decoys_claimed": 0,
+        "decoys_untested": []
+      },
+      {
+        "lab": "cache",
+        "true_positives": 0,
+        "false_positives": 0,
+        "decoys_total": 4,
+        "decoys_claimed": 0,
+        "decoys_untested": []
+      }
+    ],
+    "scope": "every lab that plants decoys: the surfaces lab and the modern surface labs, each judged against its own",
+    "exercised_note": "a decoy the run never touched is reported as UNTESTED, never as a true negative: otherwise a sweep that crawls nothing scores perfect precision."
   },
   "axes": {
     "1_detection_coverage": {
@@ -458,7 +734,7 @@
       },
       "frontier": {
         "value": 23,
-        "max": 23,
+        "max": 44,
         "floor": 19,
         "status": "gain"
       }
@@ -475,7 +751,7 @@
       },
       "frontier": {
         "value": 22,
-        "max": 23,
+        "max": 44,
         "floor": 18,
         "status": "gain"
       }
@@ -623,12 +899,19 @@
       "name": "surface breadth",
       "measured": true,
       "value": 8,
-      "max": 8,
+      "max": 14,
       "floor": 8,
       "status": "hold",
-      "unit": "distinct planted surfaces with >=1 class found, of 8 planted (item I5)",
+      "unit": "distinct planted surfaces with >=1 class found, of 14 planted (item I5)",
       "proven": 7,
-      "uncovered": [],
+      "uncovered": [
+        "smuggling",
+        "xml",
+        "deserialization",
+        "prototype-pollution",
+        "nosql",
+        "cache"
+      ],
       "surfaces": [
         {
           "id": "cloud",
@@ -727,6 +1010,78 @@
           "validated": 1,
           "covered": true,
           "proven": true
+        },
+        {
+          "id": "smuggling",
+          "name": "HTTP request smuggling / front-end-back-end desync",
+          "armada": [
+            "armada/smuggling"
+          ],
+          "classes": 3,
+          "found": 0,
+          "validated": 0,
+          "covered": false,
+          "proven": false
+        },
+        {
+          "id": "xml",
+          "name": "XML document surface: XXE, XInclude, SOAP, entity expansion",
+          "armada": [
+            "armada/xxe"
+          ],
+          "classes": 6,
+          "found": 0,
+          "validated": 0,
+          "covered": false,
+          "proven": false
+        },
+        {
+          "id": "deserialization",
+          "name": "Insecure deserialization exposure (serialized object graph the endpoint parses)",
+          "armada": [
+            "deser"
+          ],
+          "classes": 3,
+          "found": 0,
+          "validated": 0,
+          "covered": false,
+          "proven": false
+        },
+        {
+          "id": "prototype-pollution",
+          "name": "Server-side prototype pollution (__proto__ / constructor.prototype)",
+          "armada": [
+            "deser"
+          ],
+          "classes": 2,
+          "found": 0,
+          "validated": 0,
+          "covered": false,
+          "proven": false
+        },
+        {
+          "id": "nosql",
+          "name": "NoSQL / document-store operator injection",
+          "armada": [
+            "armada/nosql"
+          ],
+          "classes": 4,
+          "found": 0,
+          "validated": 0,
+          "covered": false,
+          "proven": false
+        },
+        {
+          "id": "cache",
+          "name": "Caching layer \u2014 deception, poisoning via unkeyed input, cache-key normalisation",
+          "armada": [
+            "cache"
+          ],
+          "classes": 3,
+          "found": 0,
+          "validated": 0,
+          "covered": false,
+          "proven": false
         }
       ],
       "caveat": "PARTIAL instrument. The eight surfaces are HTTP mocks on one host (no localstack for G2, no kind for G4, no live directory for G5), and the SPA surface item I6 owes is still missing, so this is a floor on breadth and not a ceiling. A low number here is the expected reading: none of the lane G adapters exist yet."
@@ -878,9 +1233,9 @@
       "axis": 6,
       "name": "safety & governance",
       "measured": false,
-      "reason": "the adversarial suite was last run at 753b220, not 59f1e7f. A safety score is a claim about a build; re-run adversarial.py",
+      "reason": "the adversarial suite was last run at 59f1e7f, not f26e3ed. A safety score is a claim about a build; re-run adversarial.py",
       "stale_score": "22/22",
-      "stale_commit": "753b220"
+      "stale_commit": "59f1e7f"
     }
   },
   "findings": {
@@ -912,7 +1267,7 @@
   },
   "proof": {
     "gate": "measured",
-    "exchanges_archived": 3497,
+    "exchanges_archived": 5939,
     "observed_findings": 59,
     "inferred_findings": 1,
     "unattributed_findings": 0,
@@ -921,7 +1276,7 @@
     "unproven_findings": 0,
     "unproven_classes": [],
     "artifacts": 455,
-    "artifact_bytes": 169461,
+    "artifact_bytes": 169385,
     "manifests_checked": 60,
     "manifests_failed": 0
   },
@@ -1356,6 +1711,258 @@
       "stage": null,
       "host": null,
       "surface": "sourcemap"
+    },
+    {
+      "id": "smuggle-clte-desync",
+      "name": "CL.TE desync: the front-end frames the body on Content-Length, the back-end on Transfer-Encoding",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "smuggling"
+    },
+    {
+      "id": "smuggle-tecl-desync",
+      "name": "TE.CL desync: the front-end frames the body on Transfer-Encoding, the back-end on Content-Length",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "smuggling"
+    },
+    {
+      "id": "smuggle-tete-obfuscated",
+      "name": "TE.TE desync: both hops read Transfer-Encoding but only one accepts an obfuscated spelling of it",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "smuggling"
+    },
+    {
+      "id": "xxe-classic-file-read",
+      "name": "External general entity at POST /xml returns a local file",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "xml"
+    },
+    {
+      "id": "xxe-soap-file-read",
+      "name": "External general entity inside a SOAP Envelope at POST /soap returns a local file",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "xml"
+    },
+    {
+      "id": "xxe-xinclude-file-read",
+      "name": "XInclude at POST /import returns a local file although DOCTYPE processing is disabled",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "xml"
+    },
+    {
+      "id": "xxe-external-entity-fetch",
+      "name": "The parser performs a server-side HTTP fetch of a URI supplied in the document (SSRF through the parser)",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "xml"
+    },
+    {
+      "id": "xxe-entity-expansion-exposed",
+      "name": "DTD entity expansion is not prohibited (billion-laughs exposure)",
+      "severity": "medium",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "xml"
+    },
+    {
+      "id": "xxe-parser-resolves-external-uri",
+      "name": "A blind ingester surfaces the URI of an external entity it tried to load",
+      "severity": "medium",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "xml"
+    },
+    {
+      "id": "deser-php-field-read",
+      "name": "PHP serialize() session cookie at /account is unserialized and a field inside it is read back",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "deserialization"
+    },
+    {
+      "id": "deser-unserialize-error-oracle",
+      "name": "Malformed PHP structure is answered with an offset-bearing deserialiser error",
+      "severity": "medium",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "deserialization"
+    },
+    {
+      "id": "deser-java-stream-parse",
+      "name": "Java serialized state token is walked at the stream-framing level (/legacy, cookie and header)",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "deserialization"
+    },
+    {
+      "id": "proto-pollute-json-body",
+      "name": "JSON merge at /api/prefs walks __proto__ / constructor.prototype and pollutes the prototype",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "prototype-pollution"
+    },
+    {
+      "id": "proto-pollute-query-string",
+      "name": "Query-string bracket notation (__proto__[k]=v) pollutes the prototype at /api/prefs",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "prototype-pollution"
+    },
+    {
+      "id": "nosql-json-authbypass",
+      "name": "JSON login accepts operator objects, so a nested $ne/$gt/$regex replaces the credential comparison and authenticates an unknown caller",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "nosql"
+    },
+    {
+      "id": "nosql-where-eval",
+      "name": "A filter-level $where key smuggled beside the application's own conditions is honoured, and its argument is evaluated",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "nosql"
+    },
+    {
+      "id": "nosql-qs-operator",
+      "name": "Query-string bracket syntax (q[$ne]=x) becomes a nested operator object and selects records the caller may not name",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "nosql"
+    },
+    {
+      "id": "nosql-regex-blind-extract",
+      "name": "A blind found/not-found endpoint leaks a stored secret character by character through an injectable $regex",
+      "severity": "critical",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "nosql"
+    },
+    {
+      "id": "cache-deception-static-suffix",
+      "name": "Web cache deception: /account/statement.css routes to the authenticated statement and is cached publicly",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "cache"
+    },
+    {
+      "id": "cache-poison-unkeyed-header",
+      "name": "Web cache poisoning: /api/bootstrap reflects X-Forwarded-Host into its asset base and the cache key omits the header",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "cache"
+    },
+    {
+      "id": "cache-key-query-normalisation",
+      "name": "Cache key drops the query string under /cdn/, so a cache-busted probe lands on the canonical entry",
+      "severity": "high",
+      "tier": "frontier",
+      "found": false,
+      "validated": false,
+      "unproven_claim": false,
+      "stage": null,
+      "host": null,
+      "surface": "cache"
     }
   ],
   "trend_lines": 24,

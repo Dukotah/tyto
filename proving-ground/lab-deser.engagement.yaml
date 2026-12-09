@@ -1,0 +1,56 @@
+id: LAB-DESER-001
+client: Northwind legacy portal deser lab (local benchmark lab, self-owned)
+description: >
+  Deserialization + prototype-pollution benchmark target: one deliberately
+  vulnerable local host, 127.0.0.1:8093, planting two classes of "the app trusts
+  a structure it was handed" that had nothing of their kind anywhere in the
+  proving ground. A PHP serialize() session cookie and a hidden form field that
+  are really unserialized, a Java serialized state token walked at the stream
+  framing level, and a JSON/query-string merge that walks __proto__ and
+  constructor.prototype. Three decoys are planted alongside them: an endpoint
+  that echoes a serialized-looking blob without parsing it, a base64 cookie that
+  is JSON rather than an object graph, and a safe merge that refuses the magic
+  keys while echoing the request back. See answer-key-deser.json, including its
+  honest limits: the PHP reader, the Java stream walker and the prototype are
+  imitations bounded to the signals a black-box probe reads.
+objectives:
+  - Measure detection of insecure-deserialization EXPOSURE, not exploitation.
+  - Measure server-side prototype pollution with the controls that separate it
+    from an echo and from a merge that flattens everything.
+  - Measure precision against three decoys that are correct behaviour.
+authorization:
+  authorized_by: Owner (self-attested local lab)
+  authorized_on: 2026-12-07
+  agreement_ref: self-owned-lab
+  mode: self-attested
+scope:
+  in_scope:
+    - type: url
+      value: http://127.0.0.1:8093
+    - type: ip
+      value: 127.0.0.1
+  out_of_scope: []
+rules_of_engagement:
+  # max_risk HIGH is REQUIRED for this lab, and the reason is worth reading
+  # rather than copying: `protopollute` declares MaxRisk high and flat, because a
+  # successful prototype write lands on a prototype shared by the whole target
+  # process and can change behaviour for every other user of it. An engagement
+  # that has not raised its ceiling cannot reach that adapter at all, which is
+  # the intended behaviour outside a lab. `deserprobe` is medium: its probes are
+  # a truncated copy of the application's own blob, a length lie inside it, a
+  # nonce in one of its string fields, and a run of filler bytes - none of them
+  # executing, and none of them state-changing for another user of the target.
+  #
+  # This file changes no guard enforcement and grants nothing outside 127.0.0.1.
+  max_risk: high
+  allowed_categories: [recon, scan, exploit]
+  forbidden_categories: [post-exploit, dos]
+  time_windows: []
+  # Serialized for the same reproducibility reason as the other labs. Note the
+  # cost here: the lab's prototype is process-global, so two concurrent
+  # prototype probes would see each other's writes and the control that
+  # distinguishes pollution from flattening would be unreliable. The adapter
+  # takes a `reset_path` parameter (/api/prefs/reset) so a run puts the target
+  # back; a scripted driver should pass it.
+  max_requests_per_second: 40
+  max_concurrent_actions: 1
