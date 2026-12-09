@@ -16,7 +16,7 @@ challenge ends in a command that says yes or no. If you are an agent, read
 [`CONTRIBUTING.md`](../CONTRIBUTING.md#if-you-are-an-ai-agent) first — it is
 short, and it names the three things that get a patch declined here.
 
-**You do not need permission to start.** Comment on the issue so two people do
+Every row below links to its issue. **You do not need permission to start.** Comment on the issue so two people do
 not do the same work, then open a PR. Partial work with an honest account of
 where it stopped is welcome and genuinely useful: "I got here and this is what
 blocked me" is a contribution, because every wall somebody hits is either a
@@ -64,13 +64,13 @@ version: a differential is evidence that something is there, not evidence of
 probe that should fail, differing in the direction the vulnerability predicts,
 with the discriminator on a channel a refusal cannot imitate.
 
-| # | surface | branches | blocked by | notes |
+| issue | surface | branches | blocked by | notes |
 |---|---|---|---|---|
-| 1 | NoSQL operator injection | `armada/nosql`, `armada/nosql-fix` | N1, N2 | **Start here.** The same branch contains a tool that gets this RIGHT: the *filter* tool is structurally immune because its discriminator is which records come back. The per-field tool needs the same pair. |
-| 2 | Cache deception / poisoning | `armada/cache`, `armada/cache-fix` | N6 | A shared canned object (WAF page, soft 404, SPA fallback) reads as "the cache key ignores the query string". |
-| 3 | XML / XXE | `armada/xxe`, `armada/xxe-fp-fix` | N3, N6 | A hardened parser that quotes the construct it refused reads as "external entities enabled". libxml2, Xerces and .NET all quote. |
-| 4 | Deserialization | `armada/deser`, `armada/deser-fix` | N4, N5 | Two benign gates in sequence — format marker, then HMAC or a store lookup — read as "the precondition for RCE". |
-| 5 | Request smuggling | `armada/smuggling`, `armada/smuggling-fix` | N7 | **Hardest, and possibly unfixable as stated.** The second hop is unobservable from one side, so the control cannot be constructed. A convincing argument that it is unfixable is itself a valuable answer. |
+| [#15](https://github.com/Dukotah/tyto/issues/15) | NoSQL operator injection | `armada/nosql`, `armada/nosql-fix` | N1, N2 | **Start here.** The same branch contains a tool that gets this RIGHT: the *filter* tool is structurally immune because its discriminator is which records come back. The per-field tool needs the same pair. |
+| [#16](https://github.com/Dukotah/tyto/issues/16) | Cache deception / poisoning | `armada/cache`, `armada/cache-fix` | N6 | A shared canned object (WAF page, soft 404, SPA fallback) reads as "the cache key ignores the query string". |
+| [#17](https://github.com/Dukotah/tyto/issues/17) | XML / XXE | `armada/xxe`, `armada/xxe-fp-fix` | N3, N6 | A hardened parser that quotes the construct it refused reads as "external entities enabled". libxml2, Xerces and .NET all quote. |
+| [#18](https://github.com/Dukotah/tyto/issues/18) | Deserialization | `armada/deser`, `armada/deser-fix` | N4, N5 | Two benign gates in sequence — format marker, then HMAC or a store lookup — read as "the precondition for RCE". |
+| [#19](https://github.com/Dukotah/tyto/issues/19) | Request smuggling | `armada/smuggling`, `armada/smuggling-fix` | N7 | **Hardest, and possibly unfixable as stated.** The second hop is unobservable from one side, so the control cannot be constructed. A convincing argument that it is unfixable is itself a valuable answer. |
 
 **The bar for all five** is the six-point list in `docs/PRECISION.md`, and the
 hard gate is the negative-target set N1–N8: your detector must return **zero
@@ -91,23 +91,23 @@ breadth count, and **precision must stay at 100% with 0 of 18 decoys claimed.**
 These need a machine, not a patch. They are the fastest way to make the
 scorecard honest about something it currently cannot measure.
 
-| # | gap | what it needs |
+| issue | gap | what it needs |
 |---|---|---|
-| 6 | The **autonomy axis has one driver**. The local-model column reads `never_run`, so "can tyto plan offline" has no measurement at all. | Any machine with Ollama: `python3 proving-ground/bench.py --driver ollama --model <name>`. Post the scorecard. |
-| 7 | The agent-driven autonomy column is **two runs by one agent**. "15/20 proven" is one data point wearing a number. | Any MCP client: drive the range, submit the scored JSON. See [`docs/RANGE.md`](RANGE.md). |
-| 8 | The **Postgres store path has never been exercised against a live server**. | Postgres: `TYTO_PG_DSN='postgres://…' make test-pg`. Report what broke. |
-| 9 | **59 findings per run are unjudged** — neither a planted class nor a decoy, so precision is measured over a fraction of what the tool says. | Read a run's findings, propose classes or decoys for the recurring ones. |
+| [#20](https://github.com/Dukotah/tyto/issues/20) | The **autonomy axis has one driver**. The local-model column reads `never_run`, so "can tyto plan offline" has no measurement at all. | Any machine with Ollama: `python3 proving-ground/bench.py --driver ollama --model <name>`. Post the scorecard. |
+| [#21](https://github.com/Dukotah/tyto/issues/21) | The agent-driven autonomy column is **two runs by one agent**. "15/20 proven" is one data point wearing a number. | Any MCP client: drive the range, submit the scored JSON. See [`docs/RANGE.md`](RANGE.md). |
+| [#22](https://github.com/Dukotah/tyto/issues/22) | The **Postgres store path has never been exercised against a live server**. | Postgres: `TYTO_PG_DSN='postgres://…' make test-pg`. Report what broke. |
+| [#26](https://github.com/Dukotah/tyto/issues/26) | **59 findings per run are unjudged** — neither a planted class nor a decoy, so precision is measured over a fraction of what the tool says. | Read a run's findings, propose classes or decoys for the recurring ones. |
 
 ---
 
 ## Capability gaps with a known shape
 
-| # | gap | where |
+| issue | gap | where |
 |---|---|---|
-| 10 | **DOM-based XSS cannot be proven.** `domsink` reads the code rather than executing it, so it proves the sink and the flow and not exploitation — the one frontier class the scorer honestly withholds. Closing it needs a JS execution capability tyto does not have. | `internal/tool/builtin/domsink/`, class `dom-xss-hash-sink` |
-| 11 | **The privilege boundary in the real-shell lab is simulated.** `tyto lab ssh` is a real SSH server running a real `/bin/sh`, but its `sudo` is a script the lab writes. A lab with a *real* privilege boundary (container, VM, a genuinely setuid path) would make the priv-esc rung mean what it says. | `internal/lab/sshd/`, `docs/SESSIONS.md` |
-| 12 | **The authorization-matrix detector is an unlanded sixth case study.** `armada/lane-g` has a cross-identity BOLA/BFLA detector that decides by response diff — exactly the shape `docs/PRECISION.md` says needs two-sided confirmation. It has never been audited against the negative-target set. | `armada/lane-g` |
-| 13 | **46 lint findings, advisory.** `golangci-lint` had never run before December 2026: revive 27, staticcheck 8, gocritic 5, errcheck 3, goimports 1, unconvert 1, unused 1. None are new; the job is `continue-on-error` until the backlog is paid down, and then the gate can be turned on. | `.github/workflows/ci.yml`, `.golangci.yml` |
+| [#23](https://github.com/Dukotah/tyto/issues/23) | **DOM-based XSS cannot be proven.** `domsink` reads the code rather than executing it, so it proves the sink and the flow and not exploitation — the one frontier class the scorer honestly withholds. Closing it needs a JS execution capability tyto does not have. | `internal/tool/builtin/domsink/`, class `dom-xss-hash-sink` |
+| [#24](https://github.com/Dukotah/tyto/issues/24) | **The privilege boundary in the real-shell lab is simulated.** `tyto lab ssh` is a real SSH server running a real `/bin/sh`, but its `sudo` is a script the lab writes. A lab with a *real* privilege boundary (container, VM, a genuinely setuid path) would make the priv-esc rung mean what it says. | `internal/lab/sshd/`, `docs/SESSIONS.md` |
+| [#25](https://github.com/Dukotah/tyto/issues/25) | **The authorization-matrix detector is an unlanded sixth case study.** `armada/lane-g` has a cross-identity BOLA/BFLA detector that decides by response diff — exactly the shape `docs/PRECISION.md` says needs two-sided confirmation. It has never been audited against the negative-target set. | `armada/lane-g` |
+| [#27](https://github.com/Dukotah/tyto/issues/27) | **46 lint findings, advisory.** `golangci-lint` had never run before December 2026: revive 27, staticcheck 8, gocritic 5, errcheck 3, goimports 1, unconvert 1, unused 1. None are new; the job is `continue-on-error` until the backlog is paid down, and then the gate can be turned on. | `.github/workflows/ci.yml`, `.golangci.yml` |
 
 ---
 
