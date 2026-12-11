@@ -303,6 +303,12 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 	// the proof-only ceiling (so it cannot go past a minimum demonstration).
 	// Installed after the evidence recorder on purpose: the marker is the outer
 	// layer, so the archive records the request exactly as the target saw it.
+	// ctf mode announces itself. An operator should never be unsure which rules
+	// their run is under, and the one mode that pre-clears approvals is the one
+	// where that matters most.
+	if n := eng.CTFNotice(); n != "" {
+		fmt.Fprintf(out, "\n%s\n\n", n)
+	}
 	var bm *bountyMode
 	if eng.BountyMode() {
 		mode, closeBounty, err := startBountyMode(eng,
@@ -413,6 +419,11 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 		"client_key": eng.Authorization.ClientPublicKeyB64,
 		"mode":       authMode(eng), "authorized_by": eng.Authorization.AuthorizedBy,
 		"agreement_ref": eng.Authorization.AgreementRef,
+		// The engagement PROFILE, in the audit head. ctf mode pre-clears
+		// approvals inside scope, so which profile a run was made under is the
+		// first thing a reader of the log needs — and the one fact a later
+		// reader cannot reconstruct from the actions alone.
+		"profile": engagementProfile(eng), "contest": contestEvent(eng),
 	}); err != nil {
 		return fmt.Errorf("write audit head: %w", err)
 	}
@@ -711,4 +722,26 @@ func writeHAR(path string, a evidence.Archive) error {
 		return fmt.Errorf("refusing to write an invalid HAR: %w", err)
 	}
 	return os.WriteFile(path, append(b, '\n'), 0o600)
+}
+
+// engagementProfile names the engagement profile for the audit head.
+func engagementProfile(eng *engagement.Engagement) string {
+	switch {
+	case eng == nil:
+		return "pentest"
+	case eng.CTFMode():
+		return "ctf"
+	case eng.BountyMode():
+		return "bounty"
+	default:
+		return "pentest"
+	}
+}
+
+// contestEvent is the competition name in ctf mode, empty otherwise.
+func contestEvent(eng *engagement.Engagement) string {
+	if eng == nil || !eng.CTFMode() || eng.Contest == nil {
+		return ""
+	}
+	return eng.Contest.Event
 }

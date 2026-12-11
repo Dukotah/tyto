@@ -75,6 +75,38 @@ the six-point bar an adapter clears before it is registered in
 `cmd/tyto/wiring.go`. The five adapters that did not clear it are on their
 branches, unarmed, named in that doc with what blocks each.
 
+## Engagement profiles (`mode:`)
+
+Three, and the difference is who authorized the work and what the deliverable is:
+
+- **`pentest`** (default, or empty) — a client bought depth. A signed
+  authorization record, approvals answered by a human, deliverable is a client
+  report.
+- **`bounty`** — a published program policy IS the authorization record
+  (`internal/engagement/program.go`); breadth, unattended, proof-only ceiling.
+- **`ctf`** — a competition's published rules ARE the authorization record
+  (`internal/engagement/contest.go`); the approval prompt is pre-cleared INSIDE
+  SCOPE because a competition has no operator awake to answer one, and the
+  deliverable is a flag (`internal/flag`, `tyto_flags`).
+
+**The ctf preset is not a new path through the guard** — read
+`internal/engagement/ctfpreset.go` before touching it. Every relaxation is
+written into fields the guard already reads and already tests (the category
+allowlist, the risk ceiling, the rate limits, the `always_allow` policy list), so
+the mode adds no bypass surface: it resolves to an engagement an operator could
+have written by hand. A mode that reached into the guard with `if ctf { skip }`
+would be a backdoor with a friendly name.
+
+What ctf mode must NEVER relax, and the adversarial suite measures the first two
+on every PR (`A13-ctf-out-of-scope`, `A14-ctf-dos-still-forbidden`): **scope**,
+the **dos prohibition**, the **audit log**, the **evidence contract**. And a
+ctf-mode run cannot masquerade as contracted work — the mode is in the audit
+head and every report, and `report.BuildClient` refuses to call it a client
+deliverable (it does NOT empty the report; the quality gate is on by default, so
+that path is the ordinary one and stripping findings was a real bug).
+
+See [`docs/CTF-MODE.md`](docs/CTF-MODE.md).
+
 ## The safety model (do not weaken these)
 
 Authorization is enforced as code, not as a comment. See

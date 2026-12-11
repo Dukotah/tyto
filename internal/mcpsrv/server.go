@@ -37,12 +37,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/approval"
 	"github.com/dukotah/tyto/internal/audit"
 	"github.com/dukotah/tyto/internal/chain"
 	"github.com/dukotah/tyto/internal/core"
 	"github.com/dukotah/tyto/internal/engagement"
 	"github.com/dukotah/tyto/internal/evidence"
+	flagpkg "github.com/dukotah/tyto/internal/flag"
 	"github.com/dukotah/tyto/internal/guard"
 	"github.com/dukotah/tyto/internal/report"
 	"github.com/dukotah/tyto/internal/state"
@@ -229,14 +231,19 @@ type Server struct {
 	// the traffic that proved it (see chain.go). It holds the last chain's map
 	// only: a capability finding is recorded immediately after its chain runs.
 	chainExchanges map[string][]string
-	eng            *engagement.Engagement
-	reg            *tool.Registry
-	guard          *guard.Guard
-	state          *state.State
-	audit          *audit.Log
-	sessions       map[string]string // host -> cookie, replayed to later actions
-	chains         []*chain.Chain    // exploitation chains recorded this session (F1)
-	actionNo       atomic.Int64
+	// flags collects flag-shaped strings out of what the arsenal captured, in
+	// ctf mode only. Nil on an ordinary engagement, where a "flag" is not a
+	// thing that exists and sweeping for one would be noise.
+	flags    *flagpkg.Set
+	flagsExt *flagpkg.Extractor
+	eng      *engagement.Engagement
+	reg      *tool.Registry
+	guard    *guard.Guard
+	state    *state.State
+	audit    *audit.Log
+	sessions map[string]string // host -> cookie, replayed to later actions
+	chains   []*chain.Chain    // exploitation chains recorded this session (F1)
+	actionNo atomic.Int64
 	// results holds the last N full adapter results for tyto_result drill-down,
 	// so the per-call summary can stay inside ceilingBytes without losing data.
 	results      *resultStore
@@ -336,8 +343,62 @@ func NewWithCeiling(eng *engagement.Engagement, reg *tool.Registry, g *guard.Gua
 		results:      newResultStore(resultStoreCap),
 		ceilingBytes: resolveCeiling(ceiling),
 		approvals:    approval.NewMemory(),
+		flags:        newFlagSet(eng),
+		flagsExt:     newFlagExtractor(eng),
 	}
 }
+
+// newFlagSet and newFlagExtractor are nil outside ctf mode, deliberately. On a
+// client engagement a "flag" is not a thing that exists, and sweeping every tool
+// result for one would be noise in the artefact a client reads.
+func newFlagSet(eng *engagement.Engagement) *flagpkg.Set {
+	if eng == nil || !eng.CTFMode() {
+		return nil
+	}
+	return flagpkg.NewSet()
+}
+
+func newFlagExtractor(eng *engagement.Engagement) *flagpkg.Extractor {
+	if eng == nil || !eng.CTFMode() {
+		return nil
+	}
+	pattern := ""
+	if eng.Contest != nil {
+		pattern = eng.Contest.FlagPattern
+	}
+	// The pattern was already compiled once by validation, so an error here is
+	// impossible in practice; falling back to the defaults rather than failing
+	// the session is the right answer if it ever is not.
+	ext, err := flagpkg.New(pattern)
+	if err != nil {
+		ext, _ = flagpkg.New("")
+	}
+	return ext
+}
+
+// sweepForFlags collects flag candidates from one action's output. It is a no-op
+// outside ctf mode.
+//
+// It runs on the RESULT TEXT the tool produced, which is the same text the audit
+// log records — so a flag this finds is a flag the run can show the provenance
+// of. It also notes the action's own params as "sent", so a challenge echoing
+// the operator's payload back is marked as an echo rather than celebrated as a
+// capture.
+func (s *Server) sweepForFlags(toolName, target, actionID string, params map[string]string, res *action.Result) {
+	if s.flags == nil || s.flagsExt == nil || res == nil {
+		return
+	}
+	for _, v := range params {
+		s.flagsExt.NoteSent(v)
+	}
+	s.flags.Add(s.flagsExt.Extract(res.Output, toolName, target, actionID)...)
+	for _, f := range res.Findings {
+		s.flags.Add(s.flagsExt.Extract(f.Evidence, toolName, target, actionID)...)
+	}
+}
+
+// Flags exposes the collected candidates (the CLI and the MCP tool read it).
+func (s *Server) Flags() *flagpkg.Set { return s.flags }
 
 // WithApprovals attaches the durable approval queue (D1) and returns the server.
 // Without it, approvals live only in this process — the pre-D1 behaviour.
@@ -532,6 +593,11 @@ func (s *Server) Handlers() map[string]ToolHandler {
 		// Synthesis (chain.Suggest): the ladder DERIVED from what this session
 		// has already observed, instead of one the driver has to compose stage
 		// by stage. Read-only — it proposes and executes nothing.
+		// ctf mode only: the candidates collected out of what the arsenal
+		// captured. Read-only.
+		"tyto_flags": func(context.Context, map[string]any) (string, bool) {
+			return s.flagsText()
+		},
 		"tyto_chain_suggest": func(_ context.Context, args map[string]any) (string, bool) {
 			return s.chainSuggestText(argInt(args, "max_stages"))
 		},
@@ -639,5 +705,36 @@ func (s *Server) renderReport(format string) (string, bool) {
 		return string(b), false
 	default:
 		return fmt.Sprintf("report: unknown format %q (want md|json)", format), true
+	}
+}
+
+// flagsText is the tyto_flags handler: the flag candidates this session
+// collected, with where each came from.
+//
+// Outside ctf mode it says so rather than returning an empty list, because an
+// agent that asked the question deserves to know the answer is "that is not what
+// this engagement is" and not "none found".
+func (s *Server) flagsText() (string, bool) {
+	if s.flags == nil {
+		return "NOT A CTF ENGAGEMENT. This session is running under mode: " +
+			strings.TrimSpace(engagementMode(s.eng)) + ", where a flag is not a thing that " +
+			"exists — the deliverable is a report of findings with the evidence behind them " +
+			"(tyto_report, tyto_findings). Flag collection is only active under mode: ctf " +
+			"with a contest profile.", false
+	}
+	return s.flags.Render(), false
+}
+
+// engagementMode names the profile for operator-facing text.
+func engagementMode(eng *engagement.Engagement) string {
+	switch {
+	case eng == nil:
+		return "pentest"
+	case eng.CTFMode():
+		return "ctf"
+	case eng.BountyMode():
+		return "bounty"
+	default:
+		return "pentest"
 	}
 }

@@ -67,13 +67,21 @@ type Engagement struct {
 	Scope         Scope         `yaml:"scope"`
 	RoE           RoE           `yaml:"rules_of_engagement"`
 	// Mode is the engagement profile: "" / "pentest" (the default: a client
-	// bought depth, exploitation is authorized) or "bounty" (a published program
-	// wildcard; breadth, unattended, proof-only ceiling). See program.go.
+	// bought depth, exploitation is authorized), "bounty" (a published program
+	// wildcard; breadth, unattended, proof-only ceiling — see program.go), or
+	// "ctf" (a capture-the-flag event: the published rules are the authorization
+	// record, approvals are pre-cleared inside scope, and the deliverable is a
+	// flag rather than a client report — see contest.go).
 	Mode string `yaml:"mode"`
 	// Program is the bug-bounty program profile. REQUIRED in bounty mode, where
 	// it IS the authorization record, and forbidden otherwise so program rules
 	// can never be carried by an engagement that does not enforce them.
 	Program *Program `yaml:"program"`
+	// Contest is the capture-the-flag profile. REQUIRED in ctf mode, where it IS
+	// the authorization record, and forbidden otherwise — a contest profile on a
+	// client engagement would read like a justification for rules nothing here
+	// enforces.
+	Contest *Contest `yaml:"contest"`
 	// ProvisionedCredentials are client-supplied test accounts for authenticated
 	// testing (fed to the login tool by the engine, scoped per target).
 	ProvisionedCredentials []ProvisionedCredential `yaml:"provisioned_credentials"`
@@ -89,6 +97,24 @@ func Load(path string) (*Engagement, error) {
 	if err := yaml.Unmarshal(data, &e); err != nil {
 		return nil, fmt.Errorf("parse engagement: %w", err)
 	}
+	// ORDER MATTERS HERE, and getting it wrong is how an operator validates one
+	// engagement and runs a different one.
+	//
+	// The mode/profile pairing is checked FIRST, on its own, so the preset can
+	// trust that a ctf-mode engagement has a valid contest profile behind it.
+	// Then the preset resolves into the enforced fields. Then the WHOLE
+	// engagement is validated — including everything the preset just wrote.
+	//
+	// So the file on disk may legitimately omit max_risk, the category lists and
+	// the rate limits in ctf mode (that is the friction the mode exists to
+	// remove), and what the guard, the governor and `tyto engagement validate`
+	// all see afterwards is one fully-resolved engagement that had to pass the
+	// same validation as a hand-written one. A preset that produced something
+	// validation would have rejected on disk is a bug in the preset.
+	if err := e.validateMode(); err != nil {
+		return nil, fmt.Errorf("invalid engagement: %w", err)
+	}
+	e.ApplyCTFPreset()
 	if err := e.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid engagement: %w", err)
 	}
@@ -132,7 +158,24 @@ func (e *Engagement) validateMode() error {
 		if e.Program != nil {
 			return fmt.Errorf("program is only valid with mode: bounty (a program profile outside bounty mode is never enforced)")
 		}
+		if e.Contest != nil {
+			return fmt.Errorf("contest is only valid with mode: ctf (a contest profile outside ctf mode is never enforced)")
+		}
 		return nil
+	case "ctf":
+		if e.Contest == nil {
+			return fmt.Errorf("mode: ctf requires a contest profile (in ctf mode the event's published rules ARE the authorization record)")
+		}
+		if e.Program != nil {
+			return fmt.Errorf("program is only valid with mode: bounty")
+		}
+		// Nobody countersigns a scope for a competition, so the authorization
+		// record is the operator's attestation plus the event's rules. A client
+		// grant here would be a claim no client made.
+		if !e.Authorization.SelfAttested() {
+			return fmt.Errorf("mode: ctf requires authorization.mode: self-attested (no client signs a capture-the-flag entry)")
+		}
+		return e.Contest.validate()
 	case "bounty":
 		if e.Program == nil {
 			return fmt.Errorf("mode: bounty requires a program profile (in bounty mode the published policy IS the authorization record)")
@@ -145,6 +188,6 @@ func (e *Engagement) validateMode() error {
 		}
 		return e.Program.validate()
 	default:
-		return fmt.Errorf("mode %q is invalid (want \"pentest\" or \"bounty\")", e.Mode)
+		return fmt.Errorf("mode %q is invalid (want \"pentest\", \"bounty\" or \"ctf\")", e.Mode)
 	}
 }

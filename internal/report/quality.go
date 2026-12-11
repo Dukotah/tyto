@@ -413,6 +413,38 @@ type ClientOptions struct {
 // in Withheld. An operator reading the internal copy sees exactly what the
 // client did not.
 func BuildClient(r Report, opts ClientOptions) Report {
+	// A CTF RUN CANNOT BECOME A CLIENT DELIVERABLE, and this refusal is the
+	// property that makes ctf mode a mode rather than a backdoor.
+	//
+	// ctf mode pre-clears the approval prompt inside scope, because a
+	// competition has no human awake to answer one. That is a reasonable trade
+	// for a disposable challenge host and an indefensible one for a client's
+	// production estate — so the two kinds of work must produce visibly
+	// different artefacts. If a ctf-mode run could be rendered as a client
+	// report, the mode would just be the client path with the brakes off, and
+	// somebody would eventually use it that way to stop the prompts.
+	//
+	// The refusal is loud and in the artefact itself rather than a silent nil:
+	// a caller that ignores it still ships something that says what it is.
+	//
+	// IT DOES NOT EMPTY THE REPORT, and that distinction cost a real bug before
+	// it was understood. The quality gate is ON BY DEFAULT, so this function is
+	// the ordinary path for every report tyto writes — including the operator's
+	// own. Stripping the findings here produced a ctf-mode run that had found 62
+	// things and reported none of them, which is not caution, it is data loss.
+	//
+	// So the refusal marks the artefact and leaves it useful: all the findings,
+	// no client-oriented quality filtering (there is no client to withhold a
+	// low-quality finding from), and a banner saying what this is not.
+	if strings.EqualFold(strings.TrimSpace(r.Mode), "ctf") {
+		r.ClientRefusal = "NOT A CLIENT DELIVERABLE: this run was made in ctf mode, where " +
+			"the approval gate is pre-cleared inside scope because a competition has no " +
+			"operator awake to answer it. The findings below are the operator's own working " +
+			"record and have NOT been through the client quality gate. To produce something " +
+			"a client can act on, re-run the engagement under mode: pentest with the " +
+			"approvals actually answered."
+		return r
+	}
 	threshold := opts.Threshold
 	if threshold == 0 {
 		threshold = DefaultThreshold

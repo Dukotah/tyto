@@ -160,6 +160,16 @@ func ToolManifest() []map[string]any {
 			},
 		},
 		{
+			"name": "tyto_flags",
+			"description": "CTF MODE ONLY: the flag-shaped strings this session has collected out of everything the arsenal captured, each with the tool, target and action that produced it, plus the surrounding text it was cut from. " +
+				"These are CANDIDATES, not confirmed captures: the flag format is public, so a challenge's own instructions, a planted decoy, or your own payload coming back all match it — a candidate marked as an echo is text this run SENT, and submitting one of those to a scoreboard is the classic mistake. " +
+				"Nothing is submitted for you: a scoreboard is event-specific and a wrong submission can cost points. " +
+				"On a non-CTF engagement this says so rather than returning an empty list, because a flag is not a thing a client engagement produces. Read-only.",
+			"inputSchema": map[string]any{
+				"type": "object", "required": []string{}, "properties": map[string]any{},
+			},
+		},
+		{
 			"name": "tyto_chain_suggest",
 			"description": "PROPOSE the next exploitation chain from what this session has already observed — the assets discovered, the findings the adapters reported, the credentials recovered, and the capabilities the ledger holds. " +
 				"Returns a ready-to-run stage array you can hand straight to tyto_chain_run. " +
