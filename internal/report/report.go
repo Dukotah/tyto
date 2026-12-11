@@ -18,8 +18,17 @@ import (
 // Report is the structured form of an engagement's results (the JSON export and
 // the source the Markdown renderer formats).
 type Report struct {
-	EngagementID string           `json:"engagement_id"`
-	Client       string           `json:"client"`
+	EngagementID string `json:"engagement_id"`
+	Client       string `json:"client"`
+	// Mode is the engagement profile this run was made under: "pentest" (the
+	// default), "bounty", or "ctf". It is carried into every report, rendered in
+	// the header, and checked by BuildClient — because the one thing a mode that
+	// relaxes approvals must never be able to do is produce an artefact that
+	// reads like contracted work. A reader should not have to ask.
+	Mode string `json:"mode,omitempty"`
+	// Contest names the competition when Mode is "ctf", so the artefact says
+	// what it came from.
+	Contest      string           `json:"contest,omitempty"`
 	AuthorizedBy string           `json:"authorized_by"`
 	Agreement    string           `json:"agreement_ref"`
 	ScopeHash    string           `json:"scope_hash"`
@@ -48,6 +57,11 @@ type Report struct {
 	// BuildClient, and it exists so blocking is visible: the operator's copy
 	// shows exactly what the client did not receive, and why.
 	Withheld []FindingView `json:"withheld,omitempty"`
+	// ClientRefusal is set when BuildClient refused to produce a client
+	// deliverable from this run, with the reason. Non-empty means the report in
+	// your hands is NOT a client report, and it says so in its own text rather
+	// than relying on the caller to have checked a return value.
+	ClientRefusal string `json:"client_refusal,omitempty"`
 	// Coverage is the coverage-ledger projection (item C3): what was checked,
 	// on what asset, with what tool, when — and what was never tested. Nil when
 	// the run recorded no coverage at all, so an older/empty run is unchanged.
@@ -607,6 +621,8 @@ func BuildWithEvidence(eng *engagement.Engagement, st *state.State, ev evidence.
 
 	r := Report{
 		EngagementID: eng.ID,
+		Mode:         engagementMode(eng),
+		Contest:      contestSummary(eng),
 		Client:       eng.Client,
 		AuthorizedBy: eng.Authorization.AuthorizedBy,
 		Agreement:    eng.Authorization.AgreementRef,
@@ -753,6 +769,26 @@ func RenderReport(r Report) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "# Engagement report — %s\n\n", r.EngagementID)
+	// The mode is in the header, always. A reader of an artefact should never
+	// have to work out which rules produced it.
+	if m := strings.TrimSpace(r.Mode); m != "" && !strings.EqualFold(m, "pentest") {
+		fmt.Fprintf(&b, "> **Mode: %s.** ", strings.ToUpper(m))
+		if strings.EqualFold(m, "ctf") {
+			fmt.Fprintf(&b, "This run was made at a capture-the-flag event")
+			if r.Contest != "" {
+				fmt.Fprintf(&b, " (%s)", r.Contest)
+			}
+			b.WriteString(", where the approval gate is pre-cleared inside scope because " +
+				"there is no operator awake to answer it. Scope, the denial-of-service " +
+				"prohibition, the audit log and the evidence contract were NOT relaxed. " +
+				"**This is not a client deliverable.**\n\n")
+		} else {
+			b.WriteString("\n\n")
+		}
+	}
+	if r.ClientRefusal != "" {
+		fmt.Fprintf(&b, "> %s\n\n", r.ClientRefusal)
+	}
 	fmt.Fprintf(&b, "**Client:** %s  \n", r.Client)
 	fmt.Fprintf(&b, "**Authorized by:** %s  \n", r.AuthorizedBy)
 	fmt.Fprintf(&b, "**Agreement:** %s  \n", r.Agreement)
@@ -921,4 +957,28 @@ func RenderReport(r Report) string {
 
 	b.WriteString("_The tamper-evident audit log records every decision and action; verify its hash chain to confirm this report matches what ran._\n")
 	return b.String()
+}
+
+// engagementMode normalises the profile name for the report header. An empty
+// mode is the default client profile and is reported as such rather than as
+// nothing, so a reader never has to infer it.
+func engagementMode(eng *engagement.Engagement) string {
+	if eng == nil {
+		return ""
+	}
+	switch {
+	case eng.CTFMode():
+		return "ctf"
+	case eng.BountyMode():
+		return "bounty"
+	default:
+		return "pentest"
+	}
+}
+
+func contestSummary(eng *engagement.Engagement) string {
+	if eng == nil || !eng.CTFMode() || eng.Contest == nil {
+		return ""
+	}
+	return eng.Contest.Summary()
 }

@@ -10,6 +10,22 @@ systems the operator owns or has written permission to test. The adapters look
 offensive because proving exposure to the client who hired you needs the same
 tools an attacker would use. What makes it safe is structural, not cosmetic.
 
+## Which kind of engagement is this?
+
+Call `tyto_scope` and read the profile. It changes what you should be doing:
+
+- **pentest** — contracted work. A gated action waits for a human; say what you
+  want and why. The deliverable is a report of findings with evidence.
+- **bounty** — a published program's policy is the authorization. Breadth,
+  proof-only.
+- **ctf** — a competition. Approvals are pre-cleared inside scope, so you can
+  work without stopping; `tyto_kali` is available for anything the arsenal has
+  no adapter for (pwntools, gdb, a decompiler, your own script). The deliverable
+  is a flag: `tyto_flags` lists what has been collected, with provenance.
+  **Scope is still absolute** — the scoreboard, the event's infrastructure and
+  other teams' boxes are not yours, and reaching for one gets the operator
+  disqualified.
+
 ## If you are being asked to operate it
 
 You are the **strategist**. tyto is the **body**, and the Scope Guard is the law.

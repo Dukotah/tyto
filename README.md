@@ -25,6 +25,13 @@
 
 Nmap, Nessus, Burp and Nuclei are tools you point. **`tyto` is an operator.**
 
+Built for contracted work, and it will say so: an engagement carries its
+authorization, the guard enforces the scope, and the report can only claim what
+the log can prove. Taking it to a capture-the-flag event instead? `mode: ctf`
+pre-clears the approval prompt inside scope and collects flags rather than
+findings — without relaxing scope, the denial-of-service prohibition, the audit
+log or the evidence contract. See [`docs/CTF-MODE.md`](docs/CTF-MODE.md).
+
 A model decides what to do next from the engagement's own context — who hired
 you, what they own, and what they told you you're allowed to touch — adapts to
 what it finds, and re-plans. Every action it proposes is forced through a
@@ -330,6 +337,7 @@ nearest comparable platform, written to be uncomfortable rather than flattering.
 | | |
 |---|---|
 | [ETHICS.md](docs/ETHICS.md) | what tyto may and may not be pointed at. Read it. |
+| [CTF-MODE.md](docs/CTF-MODE.md) | `mode: ctf` — what it relaxes, what it never relaxes, and flags |
 | [CHALLENGES.md](docs/CHALLENGES.md) | the open gaps, each with the command that says whether you closed it |
 | [PRECISION.md](docs/PRECISION.md) | why a differential is not a vulnerability, and the bar an adapter clears before it is armed |
 | [SESSIONS.md](docs/SESSIONS.md) | persistent shell sessions: the transports, the host binding, the host-key policy, and exactly what the lab proves |

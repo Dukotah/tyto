@@ -265,6 +265,11 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 		}
 		evidence.BindTranscriptProof(s.evidence, toolName, a.Target, id, res.Output, ids)
 	}
+	// ctf mode: collect flag candidates out of what this action captured, with
+	// the provenance that says where each one came from. A no-op on a client
+	// engagement.
+	s.sweepForFlags(toolName, target, id, params, &res)
+
 	var newFindings, newAssets, newCreds int
 	for _, f := range res.Findings {
 		if len(exchangeIDs) > 0 {
