@@ -44,6 +44,8 @@ nucleiscan	scan	medium
 oidccheck	scan	low
 oobcheck	scan	medium
 portscan	scan	medium
+postenum	post-exploit	high
+privesc	post-exploit	high
 racecheck	exploit	high
 redircheck	scan	low
 registryscan	scan	low

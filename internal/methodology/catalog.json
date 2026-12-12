@@ -956,6 +956,28 @@
         "asset_type": "endpoint"
       },
       "why": "cmdexec proves RCE one command at a time; the inject transport reuses the same hole as a working session (emulated working directory, nothing else persists) so the finding can be followed to its consequence"
+    },
+    {
+      "id": "post-foothold-enum",
+      "name": "Bounded post-foothold local recon",
+      "phase": "post-exploitation",
+      "category": "post_exploit",
+      "tool": "postenum",
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
+      "why": "once a foothold is held, run a bounded, approval-gated playbook over it — who this account is, what the host runs and listens on, credential material on disk, and which other hosts it names — so the foothold yields a priv-esc path and a named lateral target instead of stopping at a single shell. It reports a neighbour as an identified target, never as a crossed boundary"
+    },
+    {
+      "id": "post-foothold-privesc",
+      "name": "Privilege-escalation checks on the foothold",
+      "phase": "post-exploitation",
+      "category": "post_exploit",
+      "tool": "privesc",
+      "applies_to": {
+        "asset_type": "endpoint"
+      },
+      "why": "with a foothold held, enumerate the privilege-escalation paths the host itself discloses — a sudo NOPASSWD misconfig, a setuid binary, a group-writable service unit, a container-runtime socket — and, only when the operator asks and within a cap, CONFIRM the sudo class two-sidedly: a negative control that should fail, then the disclosed path, with the verdict read from the uid a separate command reports rather than from the attempt's own output. A disclosed entry that does not actually change the uid is reported as a candidate that did not escalate, never as a vulnerability"
     }
   ]
 }
