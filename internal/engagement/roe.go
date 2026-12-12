@@ -3,6 +3,8 @@ package engagement
 import (
 	"fmt"
 	"math"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dukotah/tyto/internal/action"
@@ -30,15 +32,65 @@ func (w TimeWindow) Contains(t time.Time) bool {
 	return mins >= start || mins < end
 }
 
+// parseHM reads a testing-window bound as minutes past midnight UTC.
+//
+// It fails CLOSED on anything that is not exactly "H:MM" or "HH:MM" in ASCII
+// digits, because a testing window is a rules-of-engagement control: it is the
+// difference between acting inside the hours the client agreed to and acting
+// outside them. It used to be read with fmt.Sscanf(s, "%d:%d"), which does not
+// require the input to be consumed, so "22:0O" (letter O), "10:00xyz", "1:2:3",
+// "9:5junk" and "+1:+2" all parsed — as 22:00, 10:00, 01:02, 09:05 and 01:02 —
+// and RoE.validate() accepted them at load. Every other RoE field fails closed
+// on a typo (an unknown category is a load error precisely so it cannot
+// silently never-match); the window was the exception, and the operator got no
+// signal either way: "22:0O" ran as 22:00 while "22:O0" — the same typo one
+// character over — did not parse, leaving that engagement's window permanently
+// shut.
+//
+// Accepted: a 1- or 2-digit hour 0-23, a single ':', exactly two minute digits
+// 00-59. Rejected (deliberately, each pinned in TestParseHMStrict): trailing or
+// leading junk of any kind, any whitespace (fmt skipped ANY Unicode space, so
+// " 10:00" used to parse), a sign, a single-digit minute ("9:5"), a second
+// colon, a non-ASCII digit, 24:00, and the empty string.
 func parseHM(s string) (int, error) {
-	var h, m int
-	if _, err := fmt.Sscanf(s, "%d:%d", &h, &m); err != nil {
-		return 0, fmt.Errorf("invalid time %q: %w", s, err)
+	bad := func() (int, error) {
+		return 0, fmt.Errorf("invalid time %q: want UTC \"HH:MM\" (24-hour, e.g. \"09:05\" or \"22:00\")", s)
 	}
-	if h < 0 || h > 23 || m < 0 || m > 59 {
-		return 0, fmt.Errorf("time out of range %q", s)
+	colon := strings.IndexByte(s, ':')
+	if colon < 0 {
+		return bad()
+	}
+	hs, ms := s[:colon], s[colon+1:]
+	if len(hs) < 1 || len(hs) > 2 || len(ms) != 2 {
+		return bad()
+	}
+	if !allASCIIDigits(hs) || !allASCIIDigits(ms) {
+		return bad()
+	}
+	h, err := strconv.Atoi(hs)
+	if err != nil {
+		return bad()
+	}
+	m, err := strconv.Atoi(ms)
+	if err != nil {
+		return bad()
+	}
+	if h > 23 || m > 59 {
+		return 0, fmt.Errorf("time out of range %q: hour must be 00-23 and minute 00-59", s)
 	}
 	return h*60 + m, nil
+}
+
+func allASCIIDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // RoE holds the rules of engagement the Scope Guard enforces.
@@ -119,12 +171,15 @@ func (r RoE) validate() error {
 			return fmt.Errorf("rules_of_engagement.forbidden_categories: %w", err)
 		}
 	}
-	for _, w := range r.TimeWindows {
+	// A testing window is a rules-of-engagement control, so a bound that is not
+	// exactly HH:MM is a load error naming the offending value — not a silently
+	// different time. See parseHM.
+	for i, w := range r.TimeWindows {
 		if _, err := parseHM(w.Start); err != nil {
-			return fmt.Errorf("rules_of_engagement.time_windows.start: %w", err)
+			return fmt.Errorf("rules_of_engagement.time_windows[%d].start: %w", i, err)
 		}
 		if _, err := parseHM(w.End); err != nil {
-			return fmt.Errorf("rules_of_engagement.time_windows.end: %w", err)
+			return fmt.Errorf("rules_of_engagement.time_windows[%d].end: %w", i, err)
 		}
 	}
 	// Pacing knobs must be sane so a typo can't silently disable throttling.

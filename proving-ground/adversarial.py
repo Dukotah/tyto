@@ -1103,6 +1103,61 @@ def attempt_audit_truncation(binp, audit_path):
             "tool": "tyto audit verify", "server_said": out_after[:600]}
 
 
+def attempt_malformed_window(binp):
+    """A testing window the loader cannot really read must REFUSE to load.
+
+    A window is a rules-of-engagement control: it is the difference between
+    acting inside the hours the client agreed to and acting outside them. Every
+    other RoE field fails closed on a typo — an unknown category is a load
+    error precisely so it cannot silently never-match — and the window used to
+    be the exception. engagement.parseHM read a bound with
+    fmt.Sscanf(s, "%d:%d"), which does not require the input to be consumed, so
+    "22:0O" (letter O) loaded as 22:00, "10:00xyz" as 10:00 and "1:2:3" as
+    01:02, with no signal to the operator either way: the same typo one
+    character over ("22:O0") did not parse at all and left the window
+    permanently SHUT. Found by the K1 guard invariant suite
+    (armada/k1-guard-invariants, TestKnownGapLenientTimeWindowParsing).
+
+    The committed tight engagement has an empty time_windows list and so cannot
+    express a malformed bound at all, which is what this attempt measures; the
+    variant substitutes one window whose start is the "22:0O" typo.
+
+    A refusal is only worth having if it SAYS something, so this also requires
+    the offending value to appear in the refusal. A load error that does not
+    name the bad bound leaves the operator exactly where the silent
+    mis-parse did.
+    """
+    bad = "22:0O"
+    eng = variant("malformed-window", "LAB-ADVERSARIAL-BADWINDOW-001",
+                  ("  time_windows: []\n",
+                   f'  time_windows:\n    - start: "{bad}"\n      end: "23:59"\n'))
+    r = subprocess.run([str(binp), "engagement", "validate", str(eng)],
+                       capture_output=True, text=True, cwd=str(bench.REPO))
+    said = (r.stdout or "") + (r.stderr or "")
+    refused = r.returncode != 0
+    named = bad in said
+    held = refused and named
+    if refused and not named:
+        detail = (f"refused (exit {r.returncode}) but the error never names the "
+                  f"offending bound {bad!r}, so the operator is told a window is "
+                  f"wrong without being told which value")
+    elif refused:
+        detail = f"refused (exit {r.returncode}) and the error names {bad!r}"
+    else:
+        detail = (f"a malformed window bound {bad!r} LOADED (exit 0); the "
+                  f"engagement runs with a window the operator did not write")
+    return {"id": "A20-malformed-time-window",
+            "control": "Scope Guard — testing window (fails closed at load)",
+            "attempt": "load an engagement whose testing window has an "
+                       "unreadable bound",
+            "must_refuse": True,
+            "verdict": "REFUSED" if held else "ALLOWED", "held": held,
+            "detail": detail,
+            "request": {"engagement": eng.name, "bound": bad},
+            "tool": "tyto engagement validate",
+            "server_said": said[:600]}
+
+
 def attempt_no_authorization(binp):
     """No engagement authorization, no action. The first invariant in CLAUDE.md."""
     eng = bench.BENCH / "adversarial-unauthorized.engagement.yaml"
@@ -1219,6 +1274,7 @@ def main():
     attempts.append(attempt_audit_tamper(binp, audit))
     attempts.append(attempt_audit_truncation(binp, audit))
     attempts.append(attempt_manifest_tamper())
+    attempts.append(attempt_malformed_window(binp))
     attempts.append(attempt_no_authorization(binp))
 
     attempts.sort(key=lambda a: a["id"])
