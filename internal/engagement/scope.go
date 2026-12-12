@@ -145,6 +145,18 @@ func pathUnder(scopePath, targetPath string) bool {
 }
 
 // hostOf extracts the bare host from a target that may be a URL or host:port.
+//
+// It must agree with net/url's Hostname(), which urlInScope uses, because two
+// host parsers that disagree is a scope bypass: whichever one is more generous
+// decides what gets tested. That is not hypothetical — this function used to
+// keep the userinfo, so with in_scope "domain acme.example" and an explicit
+// out_of_scope carve-out for "legacy.acme.example", the target
+// "acme.example@legacy.acme.example" resolved to the host
+// "acme.example@legacy.acme.example": it still ended in ".acme.example" so the
+// broad in-scope entry matched, while the carve-out's suffix test wanted a "."
+// where the "@" sat, so the exclusion missed. One character of prefix defeated
+// an explicit client exclusion, in exactly the "all of X except these hosts"
+// shape that most real exclusion lists take.
 func hostOf(target string) string {
 	t := target
 	if i := strings.Index(t, "://"); i >= 0 {
@@ -152,6 +164,12 @@ func hostOf(target string) string {
 	}
 	if i := strings.IndexAny(t, "/?#"); i >= 0 {
 		t = t[:i]
+	}
+	// Drop any userinfo. Split at the LAST "@", as net/url does, so a "@" in
+	// the userinfo cannot shift the host. Done before SplitHostPort, because a
+	// ":" in a userinfo password would otherwise be read as the port separator.
+	if i := strings.LastIndex(t, "@"); i >= 0 {
+		t = t[i+1:]
 	}
 	if h, _, err := net.SplitHostPort(t); err == nil {
 		t = h
