@@ -317,6 +317,10 @@ var readOnlyBins = map[string]bool{
 	"cat": true, "ls": true, "head": true, "tail": true, "stat": true,
 	"ss": true, "netstat": true, "ps": true, "ip": true, "arp": true,
 	"getent": true, "env": true, "printenv": true,
+	// F6 (privesc.go) needs two more readers: a bounded setuid search and the
+	// file-capability dump. `find` is only a reader while it has no action
+	// predicate, which findReadsOnly checks below.
+	"find": true, "getcap": true,
 	// sudo is allowed ONLY to LIST policy (`sudo -l`); isReadOnlyProbe checks
 	// that below. sudo running any command is refused.
 	"sudo": true,
@@ -368,11 +372,29 @@ func isReadOnlyProbe(cmd string) bool {
 		if bin == "sudo" && !sudoListsOnly(fields[1:]) {
 			return false
 		}
+		if bin == "find" && !findReadsOnly(fields[1:]) {
+			return false
+		}
 	}
 	return true
 }
 
 var reStderrRedir = regexp.MustCompile(`2>(?:&1|&2|/dev/null)`)
+
+// findReadsOnly reports whether a `find` invocation is confined to reading.
+// find is a reader until it is given an ACTION predicate, at which point it is
+// an execution primitive: `find / -exec sh -c ... ;` is a shell, not a search.
+// The refused list is explicit and this fails closed on anything resembling one.
+func findReadsOnly(args []string) bool {
+	for _, a := range args {
+		switch strings.ToLower(a) {
+		case "-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint",
+			"-fprint0", "-fprintf", "-fls":
+			return false
+		}
+	}
+	return true
+}
 
 // sudoListsOnly reports whether a sudo invocation only LISTS policy: every
 // argument is a flag, and -l (or --list) is present. `sudo <command>` is

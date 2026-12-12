@@ -265,6 +265,18 @@ func defaultRegistry() *tool.Registry {
 	// a network neighbour as an IDENTIFIED lateral target, never as a crossed
 	// boundary — crossing is F5. Zero diff under internal/guard.
 	r.MustRegister(postenum.NewWith(shellMgr))
+	// Privilege-escalation checks (item F6): a playbook over the SAME held
+	// session that enumerates priv-esc paths the host discloses (sudo misconfig,
+	// SUID/SGID, writable service, token abuse) and — only when explicitly asked
+	// (params.validate) and only within a cap — CONFIRMS the sudo class
+	// two-sidedly, with the discriminator the uid a SEPARATE `id` reports after
+	// a negative control that should fail. Same category (post_exploit) and flat
+	// RiskHigh, so an engagement that has not allowed post-exploit cannot reach
+	// it; always approval-gated (ApprovalGater). A disclosed entry that does not
+	// move the uid is reported as NOT escalated, never as a vulnerability —
+	// docs/PRECISION.md. Zero diff under internal/guard, and it reuses F4's
+	// Budget, sanitisers and read-only predicate rather than a parallel set.
+	r.MustRegister(postenum.NewPrivEscWith(shellMgr))
 	// NOTE: the `shell` tool is deliberately NOT registered here. It runs an
 	// arbitrary command (`bash -lc <cmd>`) on tyto's OWN host, not against the
 	// engagement target — so exposing it to the autonomous planner is a
