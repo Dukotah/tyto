@@ -186,7 +186,14 @@ class FakeShell:
             return SUDO_L
         if "deploy.env" in low:
             return DEPLOY_ENV
-        if low.startswith("ls /opt/app"):
+        # `ls -a /opt/app` is how a foothold actually lists the app directory,
+        # and -a is required to reveal the DOTFILE .deploy.env this lab hinges
+        # on. Matching only the flagless `ls /opt/app` answered the correct,
+        # dotfile-revealing invocation with "not found" — the same class of
+        # unfaithfulness the earlier fixes above addressed. No planted class
+        # changes and nothing new is disclosed: `ls /opt/app` already named
+        # .deploy.env; this makes `ls -a` (and `ls -la`, etc.) name it too.
+        if re.match(r"^ls(\s+-\S+)*\s+/opt/app", low):
             return ".deploy.env\napp.py\nstatic\n"
         if "/root/.pivot-token" in low:
             if not self.root:
