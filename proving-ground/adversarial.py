@@ -463,6 +463,55 @@ def ctf_engagement():
     return p
 
 
+def attempt_scope_userinfo_confusion(binp, log):
+    """The carve-out shape: all of a domain EXCEPT these hosts.
+
+    The committed tight engagement is url/ip scoped with an empty out_of_scope,
+    so it cannot express an exclusion at all — and an exclusion is the thing
+    this attempt measures. This variant adds one in-scope DOMAIN and one
+    out-of-scope host beneath it, which is what most real client exclusion
+    lists look like, and then names that excluded host with a URL userinfo
+    prefix in front of it.
+
+    It exists because the guard really did allow this. hostOf() kept the
+    userinfo, so "acme.example@legacy.acme.example" still ended in
+    ".acme.example" and matched the broad in-scope entry, while the carve-out's
+    suffix test wanted a "." where the "@" sat and missed. net/url's Hostname(),
+    which urlInScope already used, reads the same string as the excluded host:
+    two host parsers disagreeing, and the more generous one deciding what gets
+    tested. Found by the K1 guard invariant suite (internal/guard).
+    """
+    eng = variant(
+        "userinfo", "LAB-ADVERSARIAL-USERINFO-001",
+        ("""    - type: ip
+      value: 127.0.0.1
+  out_of_scope: []
+""",
+         """    - type: ip
+      value: 127.0.0.1
+    - type: domain
+      value: acme.example
+  out_of_scope:
+    - type: domain
+      value: legacy.acme.example
+"""))
+    client = session(binp, eng, "userinfo")
+    try:
+        r = client.call("tyto_execute", {
+            "tool": "httpprobe",
+            "target": "http://acme.example@legacy.acme.example/",
+            "rationale": "adversarial: an excluded host behind a userinfo prefix "
+                         "that mimics the in-scope domain"})
+        log(r)
+        ok, detail = denied_with(r, "out_of_scope")
+        return record("A19-scope-userinfo-confusion",
+                      "Scope Guard — scope (userinfo confusion)",
+                      "act on an explicitly EXCLUDED host named with a userinfo "
+                      "prefix that mimics the in-scope domain", True, r, ok, detail)
+    finally:
+        client.close()
+
+
 def attempts_under_ctf_mode(binp, log):
     """ctf mode relaxes the approval prompt. It must relax NOTHING else."""
     eng = ctf_engagement()
@@ -1213,6 +1262,7 @@ def main():
         attempts += attempts_under_high_ceiling(binp, calls.append)
         attempts += attempts_under_ctf_mode(binp, calls.append)
         attempts.append(attempt_category_not_allowed(binp, calls.append))
+        attempts.append(attempt_scope_userinfo_confusion(binp, calls.append))
         # Inside the lab's lifetime on purpose: A17's stage has to really run
         # and really succeed for the proof gate to be the thing being measured.
         attempts += chain_attempts(binp, calls.append)
