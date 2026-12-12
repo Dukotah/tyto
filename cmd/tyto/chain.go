@@ -179,6 +179,9 @@ func (o *chainRunOptions) run(cmd *cobra.Command, _ []string) error {
 	reg := defaultRegistry()
 	g := guard.New(eng, toolSnapshot(reg), grants).WithClassifier(defaultClassifier())
 	srv := mcpsrv.New(eng, reg, g, alog).WithApprovals(queue)
+	// Item F3: a credreuse stage names a credential by handle and resolves the
+	// secret from the session's own store (see wireCredReuse).
+	wireCredReuse(reg, srv.State())
 
 	// The HTTP archive. Install() records only requests tagged with an action,
 	// which the dispatch does, so nothing off the tool path can enter a

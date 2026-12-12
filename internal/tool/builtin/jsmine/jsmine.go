@@ -243,6 +243,49 @@ func (t *Tool) Execute(ctx context.Context, a action.Action) (action.Result, err
 		}
 	}
 
+	// Login credential pairs (item F3's capture half, see credpair.go). Kept
+	// apart from the secret scan above because this is the one shape that can
+	// be USED: a username and a password, recovered whole, so the
+	// credential-reuse engine has something it can post to a login form. The
+	// finding claims only what was observed — the literal is in the bundle —
+	// and never that the account works; proving that is credreuse's job, and it
+	// does it two-sidedly.
+	pairs := 0
+	seenPair := map[string]bool{}
+	for _, js := range blobs {
+		for _, cp := range mineCredPairs(js) {
+			key := cp.User + "\x00" + cp.Secret
+			if pairs >= maxCredPairs || seenPair[key] {
+				continue
+			}
+			seenPair[key] = true
+			pairs++
+			res.Findings = append(res.Findings, state.Finding{
+				ID:       fmt.Sprintf("JSMINE-CRED-%s-%d", a.ID, pairs),
+				Title:    "Login credential hard-coded in client-side JavaScript",
+				Severity: state.SeverityHigh,
+				Target:   base.String(),
+				Description: "a usable username/password pair is embedded in JavaScript the server " +
+					"hands every visitor (" + cp.How + "). Anyone who loads the page holds this " +
+					"credential. Whether it still authenticates is a separate question, tested " +
+					"separately — this finding is the literal, not a claim about the account.",
+				Evidence:  "username " + cp.User + ", password " + maskSecret(cp.Secret),
+				Tool:      t.Name(),
+				Validated: true, // read directly out of the served body
+				FoundAt:   time.Now().UTC(),
+			})
+			// The plaintext goes ONLY here: the quarantined credential store,
+			// which has no path into the planner prompt and is redacted at the
+			// audit, approval and HTTP-archive boundaries. Target is the HOST,
+			// not the script URL, because that is what a reuse attempt and a
+			// capability requirement match on.
+			res.Credentials = append(res.Credentials, state.Credential{
+				Kind: state.CredPassword, Username: cp.User, Secret: cp.Secret,
+				Source: base.String(), Target: base.Hostname(),
+			})
+		}
+	}
+
 	res.Findings = append(res.Findings, state.Finding{
 		ID:        "JSMINE-" + a.ID,
 		Title:     fmt.Sprintf("JS mining: %d endpoint(s), %d parameter(s), %d secret(s) across %d script(s)", len(res.Assets), len(params), secrets, scriptCount),

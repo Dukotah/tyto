@@ -96,8 +96,15 @@ type Result struct {
 	// Session is an authenticated session the tool established (e.g. the login
 	// tool). The engine stores it and replays its Cookie to later actions against
 	// the same host so HTTP tools run authenticated. Nil when none was established.
-	Session    *Session
-	Err        string
-	StartedAt  time.Time
-	FinishedAt time.Time
+	Session *Session
+	// ProvenSessions are credentials the tool DEMONSTRATED open an authenticated
+	// session, two-sidedly: the credential worked and a deliberately-wrong
+	// control credential did not (item F3). The engine folds them into state,
+	// where the capability ledger reads them — which is why a tool must not
+	// report one it only inferred. A `Session` cookie says "something came
+	// back"; a ProvenSession says "we showed the difference".
+	ProvenSessions []state.ProvenSession
+	Err            string
+	StartedAt      time.Time
+	FinishedAt     time.Time
 }

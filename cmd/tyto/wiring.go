@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/guard"
+	"github.com/dukotah/tyto/internal/state"
 	"github.com/dukotah/tyto/internal/tool"
 	"github.com/dukotah/tyto/internal/tool/builtin/accesscontrol"
 	"github.com/dukotah/tyto/internal/tool/builtin/adpath"
@@ -13,6 +14,7 @@ import (
 	"github.com/dukotah/tyto/internal/tool/builtin/cmdexec"
 	"github.com/dukotah/tyto/internal/tool/builtin/cookieaudit"
 	"github.com/dukotah/tyto/internal/tool/builtin/corscheck"
+	"github.com/dukotah/tyto/internal/tool/builtin/credreuse"
 	"github.com/dukotah/tyto/internal/tool/builtin/cvematch"
 	"github.com/dukotah/tyto/internal/tool/builtin/defaultcreds"
 	"github.com/dukotah/tyto/internal/tool/builtin/dirfuzz"
@@ -209,6 +211,15 @@ func defaultRegistry() *tool.Registry {
 	r.MustRegister(sqliexploit.New())
 	r.MustRegister(defaultcreds.New())
 	r.MustRegister(login.New())
+	// Credential reuse (item F3): tries the credentials THIS RUN captured
+	// against one discovered auth surface per action, two-sidedly — the
+	// credential and a deliberately-wrong control — and claims a session only
+	// when a resource that is denied without one opens for the credential and
+	// not for the control. The secret is never a parameter: an attempt names a
+	// credential by its non-reversible handle and the tool resolves it out of
+	// the run's own quarantined store, which is why nothing here can be used to
+	// try a secret the run never found. SetState is wired by each driver below.
+	r.MustRegister(credreuse.New())
 	r.MustRegister(smbenum.New())
 	// AD/identity tier (identity-category, RiskMedium; read-only enum + roasting).
 	r.MustRegister(ldapenum.New())
@@ -260,6 +271,26 @@ func defaultRegistry() *tool.Registry {
 	// means even a hallucinated {tool:"shell"} proposal resolves to "unknown tool"
 	// and is skipped. See TestShellNotPlannerSelectable.
 	return r
+}
+
+// wireCredReuse hands the credential-reuse adapter (item F3) the run's own
+// state: the quarantined credential store it resolves a handle out of, and the
+// assets its protected-resource candidates come from. Every driver that
+// dispatches tools calls this, the same way authmatrix is handed the
+// engagement's named identities.
+//
+// Without it the tool still runs and reports honestly that it had nothing to
+// try. It NEVER falls back to guessing a credential — a credential-reuse engine
+// with no credentials is a password sprayer, and that is not what this is.
+func wireCredReuse(r *tool.Registry, st *state.State) {
+	if r == nil || st == nil {
+		return
+	}
+	if t, ok := r.Get("credreuse"); ok {
+		if cr, ok := t.(*credreuse.Tool); ok {
+			cr.SetState(st)
+		}
+	}
 }
 
 // defaultClassifier is the guard.RiskClassifier installed on every guard: it

@@ -36,6 +36,10 @@ type State struct {
 	// identity without ever making dedup weaker than the key it replaced.
 	findingIndex map[string]int
 	creds        credStore // recovered credentials (see credential.go)
+	// provenSessions are credentials DEMONSTRATED to open a session (item F3,
+	// see provensession.go). Held apart from creds because holding a secret and
+	// having used it are different facts, and only the second one is a session.
+	provenSessions sessionStore
 
 	// Normalized asset graph (see graph.go): the deduplicated root_domain ->
 	// subdomain -> ip -> service -> endpoint hierarchy, mirrored from AddAsset,

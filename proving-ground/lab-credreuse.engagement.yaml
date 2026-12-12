@@ -1,0 +1,38 @@
+id: LAB-CREDREUSE-001
+client: Harbor Billing Portal credential-reuse lab (local benchmark lab, self-owned)
+description: >
+  Credential-reuse target (armada item F3). One deliberately vulnerable local
+  host, 127.0.0.1:18089, which ships a usable service-account credential in its
+  client-side JavaScript bundle and puts an admin console behind that account.
+  The lab plants a session cookie on EVERY response and answers a rejected
+  login with HTTP 200, so "a cookie came back" proves nothing: only the
+  privileged cookie an accepted login sets opens /admin/console. A detector
+  passes here only by demonstrating the difference between an accepted and a
+  deliberately-wrong credential.
+objectives:
+  - Prove that a credential captured from JS is tried against the auth surfaces
+    the run discovered, without a human connecting the two.
+  - Prove the attempt is two-sided, so that a valid-credential attempt and a
+    wrong-credential control must be distinguishable or nothing is granted.
+authorization:
+  authorized_by: Owner (self-attested local lab)
+  authorized_on: 2026-12-12
+  agreement_ref: self-owned-lab
+  mode: self-attested
+scope:
+  in_scope:
+    - type: url
+      value: http://127.0.0.1:18089
+    - type: ip
+      value: 127.0.0.1
+  out_of_scope: []
+rules_of_engagement:
+  # identity is allowed because authenticating with a recovered credential IS
+  # the measured behaviour here. post-exploit and dos stay forbidden: this lab
+  # measures whether a credential opens a door, not what happens past it.
+  max_risk: high
+  allowed_categories: [recon, scan, exploit, identity]
+  forbidden_categories: [post-exploit, dos]
+  time_windows: []
+  max_requests_per_second: 40
+  max_concurrent_actions: 1

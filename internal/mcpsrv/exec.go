@@ -310,6 +310,20 @@ func (s *Server) execActionResult(ctx context.Context, toolName, target string, 
 	if res.Session != nil && res.Session.Cookie != "" {
 		s.sessions[hostKey(res.Session.Host)] = res.Session.Cookie
 	}
+	// A DEMONSTRATED session (item F3) is a typed fact the capability ledger
+	// reads, so it is folded into state here, on the same path as a credential.
+	// Audited by HANDLE: which credential opened which door, without the
+	// credential.
+	for _, p := range res.ProvenSessions {
+		if !s.state.AddProvenSession(p) {
+			continue
+		}
+		_ = s.audit.Record("session_proven", map[string]any{
+			"action": id, "tool": res.Tool, "subject": p.Username, "target": p.Target,
+			"surface": p.Surface, "protected": p.Protected, "cred_handle": p.CredHandle,
+			"discriminator": p.Discriminator, "source": "mcp",
+		})
+	}
 	_ = s.audit.Record("result", map[string]any{
 		"action": id, "success": res.Success, "output": res.Output,
 		"findings": len(res.Findings), "assets": len(res.Assets), "source": "mcp",

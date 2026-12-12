@@ -10,6 +10,7 @@ cloudmeta	scan	medium
 cmdexec	exploit	high
 cookieaudit	scan	low
 corscheck	scan	low
+credreuse	identity	medium
 cvematch	scan	low
 defaultcreds	identity	high
 dirfuzz	scan	low

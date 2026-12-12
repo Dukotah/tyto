@@ -255,6 +255,12 @@ func (o *runOptions) run(cmd *cobra.Command, _ []string) error {
 	st := state.New()
 	reg := defaultRegistry()
 
+	// Item F3 needs the run's own credentials: the credential-reuse engine
+	// resolves a credential HANDLE out of the quarantined store rather than
+	// taking a secret as a parameter, so it has to be given the state the run
+	// is filling. Without this it runs and reports that it had nothing to try.
+	wireCredReuse(reg, st)
+
 	// Item G3 needs identities, not just a cookie: give the authorization-matrix
 	// tool the named-session manager so a replay can run as a SECOND identity.
 	// Without this it still runs and reports the coverage gap honestly instead

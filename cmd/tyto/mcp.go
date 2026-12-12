@@ -54,8 +54,12 @@ func (o *mcpOptions) run(cmd *cobra.Command, _ []string) error {
 		ApprovalPath:   o.queuePath,
 		ReportPath:     o.reportPath,
 		Registry:       defaultRegistry(),
-		Classifier:     defaultClassifier(),
-		Snapshot:       toolSnapshot,
-		DetectKaliWSL:  detectKaliWSL,
+		// Item F3: hand the credential-reuse engine the session's state once it
+		// exists, so it can resolve a credential handle out of the run's own
+		// quarantined store instead of being passed a secret.
+		WireState:     wireCredReuse,
+		Classifier:    defaultClassifier(),
+		Snapshot:      toolSnapshot,
+		DetectKaliWSL: detectKaliWSL,
 	})
 }

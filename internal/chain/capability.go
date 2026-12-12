@@ -101,8 +101,10 @@ const (
 	// KindEnumerate: the run has mapped a host's surface (assets discovered).
 	KindEnumerate Kind = "enumerate"
 	// KindCredentialHeld: a secret is in hand. Deliberately TierNone — holding a
-	// credential is not the same as having used it. Turning this into a session is
-	// item F3 (credential reuse), which is not built.
+	// credential is not the same as having used it. Turning this into a session
+	// is item F3 (credential reuse): the `credreuse` adapter demonstrates the
+	// credential two-sidedly and writes a state.ProvenSession, and THAT is what
+	// grants KindSessionAs below. Holding the secret still grants nothing.
 	KindCredentialHeld Kind = "credential_held"
 	// KindFileRead: arbitrary-ish file read on the target.
 	KindFileRead Kind = "file_read"
@@ -355,6 +357,20 @@ func LedgerFromState(st *state.State) *Ledger {
 			Source:   "state:credentials",
 			Note:     "secret in hand (" + string(c.Kind) + "); not a session until it is used",
 			GainedAt: c.FoundAt})
+	}
+	// A session capability from a DEMONSTRATED session, and only from one (item
+	// F3). state.ProvenSession is written by a prover that ran both sides — the
+	// credential and a deliberately-wrong control — and observed the difference
+	// on a protected resource. That is the typed fact; the finding its adapter
+	// also wrote is NOT consulted here, and could not be: a title is untrusted
+	// text, and "Authenticated session established" is a sentence an adapter
+	// prints about a login the target rejected. That is how a failed login once
+	// got credited with a session on this very tree.
+	for _, p := range st.ProvenSessions() {
+		l.Grant(Capability{Kind: KindSessionAs, Target: p.Target, Subject: p.Username,
+			Source:   "state:proven_sessions",
+			Note:     "a credential this run captured was shown to open a session: " + p.Discriminator,
+			GainedAt: p.At})
 	}
 	return l
 }

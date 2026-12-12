@@ -169,6 +169,7 @@ func (o *shellOptions) run(cmd *cobra.Command, _ []string) error {
 	reg := defaultRegistry()
 	g := guard.New(eng, toolSnapshot(reg), grants).WithClassifier(defaultClassifier())
 	srv := mcpsrv.New(eng, reg, g, alog).WithApprovals(queue)
+	wireCredReuse(reg, srv.State())
 
 	store := evidence.NewMemStore()
 	if restore, already := evidence.Install(store); !already {
