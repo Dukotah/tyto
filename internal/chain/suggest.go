@@ -286,6 +286,78 @@ func Suggest(f Facts, o SuggestOptions) *Chain {
 		addEnumAndEscalate(add, host, "ssh-"+slug(host))
 	}
 
+	// --- rule 6: a recovered credential is worth trying on the web auth
+	// surfaces this run discovered (item F3) -----------------------------------
+	//
+	// THIS IS THE RULE THAT MAKES CREDENTIAL REUSE UNPROMPTED. Rule 5 uses a
+	// credential where the credential says it belongs (its own host's ssh).
+	// This one is the operator move: a credential found in a JS bundle is tried
+	// against the login pages the run found, which is the step a human normally
+	// makes in their head between "there is a password in app.js" and "the
+	// admin panel is open".
+	//
+	// ONE STAGE PER (CREDENTIAL, SURFACE) PAIR, and that is not a cosmetic
+	// choice: it is what keeps the guard's grain right. The surface is the
+	// stage's target, so the guard rules on it, the approval prompt names it,
+	// and the audit records it — per pair. A single stage that swept every pair
+	// would be one verdict covering attempts nobody ruled on.
+	//
+	// THE SECRET IS NOT IN THE PROPOSAL. The stage names the credential by its
+	// non-reversible handle and the adapter resolves the secret from the run's
+	// own quarantined store. A chain file is read, diffed and committed; a
+	// password in one is a credential leak with a filename.
+	//
+	// BOUNDED HARD. maxReuseCreds × maxReuseSurfaces is the ceiling on proposed
+	// attempts, and the adapter has its own ceiling underneath it. A lockout
+	// caused on a client's system is an incident, so the cartesian product is
+	// cut on both axes here rather than left to the stage cap.
+	surfaces := authSurfaces(f.Assets, f.Findings)
+	if len(surfaces) > maxReuseSurfaces {
+		surfaces = surfaces[:maxReuseSurfaces]
+	}
+	reuseCreds := 0
+	for _, c := range sortedCreds(f.Creds) {
+		if reuseCreds >= maxReuseCreds {
+			break
+		}
+		// Only a username+secret pair can be posted to a login form. A token, a
+		// hash, or a secretscan-style redacted secret cannot, and proposing one
+		// would be a stage that always fails.
+		if c.Kind != state.CredPassword || c.Username == "" || c.Secret == "" ||
+			strings.Contains(c.Secret, "*") {
+			continue
+		}
+		reuseCreds++
+		for _, s := range surfaces {
+			host := hostOfTarget(s)
+			add(&Stage{
+				ID: "s-credreuse-" + slug(host) + "-" + slug(c.Username),
+				Name: fmt.Sprintf("try the recovered credential for %s against the auth surface at %s",
+					c.Username, s),
+				// Holding the credential is the precondition, and it is a typed
+				// fact the ledger derives from the credential store itself — not
+				// from any finding's text.
+				Requires: []Requirement{{Kind: KindCredentialHeld, Subject: c.Username}},
+				Action: StageAction{Tool: "credreuse", Target: s,
+					Params: map[string]string{"cred_handle": c.Handle()},
+					Rationale: "a credential this run captured, tried where it might work. The " +
+						"attempt is two-sided: the credential AND a deliberately-wrong control " +
+						"credential, with the verdict read off a resource that is denied without " +
+						"a session — so a surface that answers 200 to everything proves nothing"},
+				// The proof pattern can only be satisfied by the two-sided
+				// verified path through the adapter: it prints CREDREUSE-PROVEN
+				// with control=rejected exactly once, for an attempt where the
+				// credential reached a protected resource that both the control
+				// session and no session were denied. A refutation prints
+				// CREDREUSE-REFUTED, which this cannot match.
+				Proof: `CREDREUSE-PROVEN\b[^\n]*control=rejected`,
+				Gains: []Capability{{Kind: KindSessionAs, Subject: c.Username, Target: host,
+					Note: "an authenticated session opened with a credential this run recovered, " +
+						"proven against a resource a rejected credential cannot reach"}},
+			})
+		}
+	}
+
 	// ORDER MATTERS MORE THAN IT LOOKS, in two different ways.
 	//
 	// 1. A chain HALTS at a denial and skips the dependents of a failure, so the
@@ -597,6 +669,93 @@ func paramOf(fd state.Finding) string {
 		return strings.Trim(m[1], ".,;:")
 	}
 	return ""
+}
+
+// Bounds on credential reuse (rule 6). Two axes, both small: the number of
+// credentials tried and the number of surfaces they are tried against. The
+// product is the most attempts synthesis will ever propose, and the adapter
+// enforces its own per-surface ceiling underneath it.
+const (
+	maxReuseCreds    = 3
+	maxReuseSurfaces = 2
+)
+
+// authPathRe is TYTO'S OWN closed list of path names that mean "this is where
+// you authenticate". It is a list of words this repo chose, matched against the
+// path of an asset the run already discovered — synthesis still cannot name
+// anything new, and a target cannot steer it by what it SAYS, only by what it
+// serves at a path the crawler already recorded.
+var authPathRe = regexp.MustCompile(`(?i)(^|/)(login|log-in|signin|sign-in|logon|auth|session|sso|admin|administrator|wp-login\.php|user/login|account/login)(/|$|\.)`)
+
+// loginPathRe is the narrower set: a path that is the login ITSELF rather than
+// the area behind it. Used only for ordering, so the credential is posted to
+// /admin/login before /admin/console.
+var loginPathRe = regexp.MustCompile(`(?i)(^|/)(login|log-in|signin|sign-in|logon|sso|auth)(/|$|\.)`)
+
+// passwordParamRe recognises a password field in the typed parameter list OUR
+// OWN miners attached to an endpoint asset (jsmine's Attrs["params"]). This is
+// the strong signal: a form that takes a password is an authentication surface
+// whatever its path is called.
+var passwordParamRe = regexp.MustCompile(`(?i)(^|,)\s*(pass|passwd|password|pwd|user_password)\s*(,|$)`)
+
+// authSurfaces picks the web authentication surfaces a credential is worth
+// trying against, out of the assets the run already holds.
+//
+// Ordering is deterministic and is not arbitrary: a surface whose typed
+// parameter list contains a password field comes first (a form that takes a
+// password IS a login), then a path that names a login, then anything else
+// behind an auth-shaped path, then lexicographic. The findings are read only to
+// prefer a host an adapter has already said something about — never to invent a
+// surface.
+func authSurfaces(assets []*state.Asset, _ []state.Finding) []string {
+	type cand struct {
+		url     string
+		hasPass bool
+		isLogin bool
+	}
+	var cands []cand
+	seen := map[string]bool{}
+	for _, a := range assets {
+		if a == nil {
+			continue
+		}
+		v := strings.TrimSpace(a.Value)
+		if v == "" || !strings.Contains(v, "://") {
+			continue
+		}
+		u, err := url.Parse(v)
+		if err != nil || u.Host == "" || u.Path == "" || u.Path == "/" {
+			continue
+		}
+		// The surface is the endpoint itself, with any probe parameters dropped:
+		// a login is POSTed to, and a query string an injection tool attached is
+		// not part of its identity.
+		clean := u.Scheme + "://" + u.Host + u.Path
+		if seen[clean] {
+			continue
+		}
+		hasPass := passwordParamRe.MatchString(a.Attrs["params"])
+		if !hasPass && !authPathRe.MatchString(u.Path) {
+			continue
+		}
+		seen[clean] = true
+		cands = append(cands, cand{url: clean, hasPass: hasPass,
+			isLogin: loginPathRe.MatchString(u.Path)})
+	}
+	sort.SliceStable(cands, func(i, j int) bool {
+		if cands[i].hasPass != cands[j].hasPass {
+			return cands[i].hasPass
+		}
+		if cands[i].isLogin != cands[j].isLogin {
+			return cands[i].isLogin
+		}
+		return cands[i].url < cands[j].url
+	})
+	out := make([]string, 0, len(cands))
+	for _, c := range cands {
+		out = append(out, c.url)
+	}
+	return out
 }
 
 // cleanTarget strips a PROBE PAYLOAD out of the parameter a finding was made

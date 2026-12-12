@@ -927,6 +927,22 @@ func (e *Engine) commit(ad *admitted) (bool, error) {
 			newCred = true
 		}
 	}
+	// A DEMONSTRATED session (item F3). Folded into state as a typed fact,
+	// because that is what the capability ledger grants a session capability
+	// from — never a finding's title. Audited by HANDLE: the record says which
+	// credential opened which door, and the credential itself is not in it.
+	for _, p := range res.ProvenSessions {
+		if !e.state.AddProvenSession(p) {
+			continue
+		}
+		if err := e.rec("session_proven", map[string]any{
+			"action": a.ID, "tool": res.Tool, "subject": p.Username, "target": p.Target,
+			"surface": p.Surface, "protected": p.Protected, "cred_handle": p.CredHandle,
+			"discriminator": p.Discriminator,
+		}); err != nil {
+			return false, err
+		}
+	}
 	// Capture an established session so later actions against the host inherit it.
 	if res.Session != nil && res.Session.Cookie != "" {
 		// Key by bare host (port-stripped) so later actions on any port of the same

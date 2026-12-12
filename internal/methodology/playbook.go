@@ -63,7 +63,7 @@ var playbookMeta = []Playbook{
 		Slug:    "authz",
 		Title:   "Authorization and access control",
 		Summary: "Build the identity matrix and prove who may see what: vary the IDENTITY at a fixed object, vary the OBJECT ID under one identity, then the protocol and session mechanics that decide escalation.",
-		Tools:   []string{"login", "defaultcreds", "authmatrix", "idorprobe", "accesscontrol", "jsmine", "jwtcheck", "oidccheck", "cookieaudit", "corscheck", "redircheck"},
+		Tools:   []string{"login", "credreuse", "defaultcreds", "authmatrix", "idorprobe", "accesscontrol", "jsmine", "jwtcheck", "oidccheck", "cookieaudit", "corscheck", "redircheck"},
 	},
 	{
 		Slug:    "injection",

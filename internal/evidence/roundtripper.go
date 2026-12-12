@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -153,7 +154,7 @@ func (rt *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 		URL:               req.URL.String(),
 		Status:            resp.StatusCode,
 		RequestHeaders:    redactHeaders(req.Header),
-		RequestBody:       reqBody,
+		RequestBody:       redactFormBody(req.Header.Get("Content-Type"), reqBody),
 		RequestTruncated:  reqTrunc,
 		ResponseHeaders:   redactHeaders(resp.Header),
 		ResponseBody:      respBody,
@@ -292,6 +293,59 @@ func cap64(buf []byte) (string, bool, int64) {
 		return string(buf[:maxBodyBytes]), true, full
 	}
 	return string(buf), false, full
+}
+
+// redactFormBody redacts the credential FIELDS of a form-encoded request body
+// before it is archived, by the same name rule the headers and the audit
+// record's params use (audit.IsSecretName).
+//
+// WHY THE BODY AND NOT ONLY THE HEADERS. A login POST carries its password in
+// the body, not in a header, so header redaction never touched it: every
+// authentication attempt tyto made was archived with the password in cleartext
+// and would be written out by `--har-out` to a client deliverable. The archive
+// is the artefact tyto asks a client to trust. Item F3 makes this acute rather
+// than theoretical — the credential-reuse engine posts RECOVERED credentials
+// automatically, so an unredacted body would mean every secret the run captured
+// ends up in the HAR.
+//
+// The FIELD NAMES and the shape of the body survive, which is the whole point
+// of redacting by name: "this request submitted username=svc_report and a
+// password" is the observation an operator needs, and the password is not.
+// A body that is not form-encoded is left exactly as it was: guessing at the
+// structure of an arbitrary payload would corrupt the evidence it is supposed
+// to preserve, and that is a worse failure than over-reach here would fix.
+func redactFormBody(contentType, body string) string {
+	if body == "" {
+		return body
+	}
+	ct := strings.ToLower(strings.TrimSpace(contentType))
+	if i := strings.IndexByte(ct, ';'); i >= 0 {
+		ct = strings.TrimSpace(ct[:i])
+	}
+	if ct != "application/x-www-form-urlencoded" {
+		return body
+	}
+	parts := strings.Split(body, "&")
+	changed := false
+	for i, p := range parts {
+		eq := strings.IndexByte(p, '=')
+		if eq <= 0 || eq == len(p)-1 {
+			continue
+		}
+		name, err := url.QueryUnescape(p[:eq])
+		if err != nil {
+			name = p[:eq]
+		}
+		if !audit.IsSecretName(name) {
+			continue
+		}
+		parts[i] = p[:eq+1] + redactedValue
+		changed = true
+	}
+	if !changed {
+		return body
+	}
+	return strings.Join(parts, "&")
 }
 
 // redactHeaders returns a copy of h with sensitive header values replaced. The

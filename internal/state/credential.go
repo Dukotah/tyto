@@ -49,6 +49,34 @@ func (c Credential) Redacted() map[string]any {
 	}
 }
 
+// Handle returns a STABLE, NON-SECRET name for this credential: the kind, the
+// username, the host it belongs to, and 8 hex of a salted digest to keep two
+// different secrets for the same user apart.
+//
+// It exists because item F3 has to name a credential in places a secret may
+// never go — a chain file an operator reads and commits, an audit record, a
+// durable approval prompt, a report — and still have the tool that executes the
+// attempt resolve the same credential. The secret is fetched from the
+// quarantined store by handle at execution time and never travels as a
+// parameter.
+//
+// The digest is over (secret, username, target) rather than the secret alone,
+// so the handle is not a lookup key for a bare password hash, and it is
+// truncated. The audit view already publishes a full SHA-256 of the secret
+// (Redacted), so this leaks strictly less than what is logged today.
+func (c Credential) Handle() string {
+	sum := sha256.Sum256([]byte(c.Secret + "\x00" + c.Username + "\x00" + c.Target))
+	kind := string(c.Kind)
+	if kind == "" {
+		kind = "unknown"
+	}
+	user := c.Username
+	if user == "" {
+		user = "-"
+	}
+	return kind + ":" + user + "@" + c.Target + "#" + hex.EncodeToString(sum[:])[:8]
+}
+
 // credStore is embedded into State (separate file to keep credential handling
 // self-contained). Guarded by State.mu.
 type credStore struct {

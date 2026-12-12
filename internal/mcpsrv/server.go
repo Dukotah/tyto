@@ -101,6 +101,14 @@ type Options struct {
 	// of this), but it does make the resulting report unprovable.
 	NoArchive bool
 
+	// WireState hands a tool the run's live state after the server is built, for
+	// the adapters that read the run's own facts rather than their params (item
+	// F3's credential-reuse engine resolves a credential handle out of the
+	// credential store). It is a callback because the registry belongs to the
+	// driver and the state belongs to the session, and neither should have to
+	// import the other. Optional.
+	WireState func(*tool.Registry, *state.State)
+
 	Stdin  io.Reader // default os.Stdin
 	Stdout io.Writer // default os.Stdout
 	Stderr io.Writer // default os.Stderr
@@ -179,6 +187,9 @@ func Run(ctx context.Context, o Options) error {
 
 	srv := NewWithCeiling(eng, reg, g, alog, o.ResultByteCeiling).WithApprovals(queue)
 	srv.reportPath = strings.TrimSpace(o.ReportPath)
+	if o.WireState != nil {
+		o.WireState(reg, srv.state)
+	}
 
 	// HTTP archive. The engine installs one per run; an agent-driven session
 	// needs the same thing for the same reason, or every finding it reports is

@@ -127,7 +127,13 @@ var toolSynonyms = map[string][]string{
 	"defaultcreds": {"default", "credential", "credentials", "password", "passwords", "vendor", "factory"},
 	"hydra":        {"brute", "bruteforce", "password", "login", "credential", "spray", "guess"},
 	"login":        {"login", "authenticate", "session", "signin", "form", "credential"},
-	"cmdexec":      {"command", "injection", "rce", "execution", "shell", "os"},
+	// credreuse (item F3) is in the `authz` playbook; these are the words an
+	// operator types when they want the credential they already have TRIED
+	// somewhere, which is a different intent from "log me in".
+	"credreuse": {"credreuse", "reuse", "reused", "credential", "credentials", "password",
+		"stuffing", "spray", "try", "recovered", "captured", "leaked", "harvested",
+		"admin", "panel", "login", "authenticate", "session", "unlock", "pivot"},
+	"cmdexec": {"command", "injection", "rce", "execution", "shell", "os"},
 	"shellsession": {"shell", "session", "interactive", "ssh", "persistent", "post", "exploitation",
 		"foothold", "lateral", "pivot", "sudo", "enumerate", "privilege", "escalation", "cd", "environment"},
 	"cvematch":     {"cve", "known", "vulnerability", "version", "nvd", "advisory", "match"},
