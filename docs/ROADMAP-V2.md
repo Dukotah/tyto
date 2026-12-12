@@ -1,5 +1,11 @@
 # tyto v2 — capability roadmap
 
+> **SUPERSEDED — historical (2026-11-17).** All six v2 items were either built or
+> re-scoped, and the ARTEX gap it was written against has since been measured twice. Its
+> clean-room ground rule is **still binding** and now lives in §2.3 of
+> [`ARMADA-100.md`](ARMADA-100.md), which is the live backlog. Live position:
+> [`LOOP-STATE.md`](LOOP-STATE.md).
+
 Goal: make tyto *far* more capable as an autonomous pentest engine, while keeping
 its defining properties — **bring-your-own-model**, single Go binary, guard-first,
 fully auditable. Not a rewrite: every item below is an additive layer on the
