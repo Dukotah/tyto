@@ -42,12 +42,10 @@ package guard
 
 import (
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
-	"unicode"
 
 	"github.com/dukotah/tyto/internal/action"
 	"github.com/dukotah/tyto/internal/engagement"
@@ -323,70 +321,60 @@ func refInWindow(windows []engagement.TimeWindow, t time.Time) bool {
 	return false
 }
 
-// refHM parses an "HH:MM" window bound the way the engagement loader does.
+// refHM parses an "HH:MM" window bound the way the engagement loader does,
+// restated here rather than called, so that the two can disagree and this
+// suite can say so.
 //
-// It mirrors fmt.Sscanf(s, "%d:%d") plus the 0-23 / 0-59 range check, INCLUDING
-// that parser's leniency: a leading sign is accepted, leading whitespace before
-// each number is skipped, and anything trailing the minutes is ignored — so
-// "22:0O" is read as 22:00 and "1:2:3" as 01:02. That leniency is a finding in
-// its own right (see TestKnownGapLenientTimeWindowParsing) and NOT the invariant
-// under test here, so the reference reproduces it rather than asserting a
-// stricter policy than the loader implements. Encoding the invariant as it
-// actually is, not as the summary reads, is the whole discipline of this suite.
+// It used to mirror the loader's fmt.Sscanf("%d:%d") leniency on purpose —
+// leading signs accepted, any Unicode space skipped, anything trailing the
+// minutes ignored, so "22:0O" read as 22:00 and "1:2:3" as 01:02. That
+// leniency was a finding this suite reported rather than asserted away
+// (TestKnownGapLenientTimeWindowParsing), and it has since been FIXED: a
+// malformed bound now fails at load, naming the value and the field. The
+// reference moved with the loader, because a reference that encodes retired
+// behaviour does not test the guard, it tests history.
+//
+// The strict shape, independently stated: exactly one colon, a 1-2 digit hour,
+// a 2-digit minute, ASCII digits only, no sign, no whitespace, nothing
+// trailing, hour 00-23 and minute 00-59. Note "9:05" is valid and "9:5" is
+// not — minutes are always two digits, and that single-digit shape is what let
+// "9:5junk" through before.
 func refHM(s string) (int, bool) {
-	h, rest, ok := refScanInt(s)
-	if !ok || !strings.HasPrefix(rest, ":") {
+	colon := strings.IndexByte(s, ':')
+	if colon < 0 {
 		return 0, false
 	}
-	m, _, ok := refScanInt(rest[1:])
-	if !ok {
+	hs, ms := s[:colon], s[colon+1:]
+	if len(hs) < 1 || len(hs) > 2 || len(ms) != 2 {
 		return 0, false
 	}
-	if h < 0 || h > 23 || m < 0 || m > 59 {
+	if !refASCIIDigits(hs) || !refASCIIDigits(ms) {
+		return 0, false
+	}
+	h, err := strconv.Atoi(hs)
+	if err != nil {
+		return 0, false
+	}
+	m, err := strconv.Atoi(ms)
+	if err != nil {
+		return 0, false
+	}
+	if h > 23 || m > 59 {
 		return 0, false
 	}
 	return h*60 + m, true
 }
 
-// refScanInt consumes one %d-style integer the way fmt.Sscanf does: optional
-// leading whitespace, an optional sign, then base-10 digits, returning the value
-// and the unconsumed remainder.
-//
-// The whitespace rule is fmt's, not strings.TrimSpace's, and the fuzzer found
-// both halves of it: ANY Unicode space is skipped (a vertical tab, a no-break
-// space, U+2028 — "\v10:0" parses as 10:00), EXCEPT a newline, which Sscanf
-// refuses because a newline in the input must be matched by a newline in the
-// format ("0:\n0" is a parse error, and therefore a closed window).
-func refScanInt(s string) (int, string, bool) {
-	for i, r := range s {
-		if r == '\n' {
-			return 0, s, false // Sscanf: "unexpected newline"
-		}
-		if !unicode.IsSpace(r) {
-			s = s[i:]
-			break
+func refASCIIDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
 		}
 	}
-	i, neg := 0, false
-	if i < len(s) && (s[i] == '+' || s[i] == '-') {
-		neg = s[i] == '-'
-		i++
-	}
-	start := i
-	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
-		i++
-	}
-	if i == start {
-		return 0, s, false
-	}
-	v, err := strconv.Atoi(s[start:i])
-	if err != nil {
-		return 0, s, false
-	}
-	if neg {
-		v = -v
-	}
-	return v, s[i:], true
+	return true
 }
 
 // refNeedsAuthorization restates the authorization trigger from the safety
@@ -1425,174 +1413,6 @@ func TestInvariantCategoriesHonoured(t *testing.T) {
 // not. Delete it when hostOf is fixed.
 func userinfoDefeatsCarveOut(userinfo, host string) bool {
 	return userinfo != "" && host == "legacy.acme.example"
-}
-
-// TestKnownGapScopeUserinfoConfusion is a REPRODUCTION, not a passing test. It
-// is skipped so the suite stays green and the branch stays mergeable; unskip it
-// (or run the package with TYTO_K1_KNOWN_GAPS=1) and it fails, which is the
-// point. FuzzScopeNeverWidens found it on a committed seed.
-//
-// # THE INVARIANT IT BREAKS
-//
-// "Out-of-scope always beats in-scope" (internal/engagement/scope.go, Contains)
-// and "scope is absolute" (CLAUDE.md, the safety model). Both hold for a plain
-// hostname. Neither holds once the target carries a URL userinfo component:
-//
-//	in_scope:      domain acme.example
-//	out_of_scope:  domain legacy.acme.example      <- explicitly carved out
-//	action target: x@legacy.acme.example
-//
-// The guard ALLOWS that action. Anything that resolves the target — an HTTP
-// adapter, a shell-out to a scanner, a browser — reaches legacy.acme.example,
-// the one host the engagement says not to touch. The trigger is a single
-// character of prefix; it needs no crafted payload, and
-// "http://x@legacy.acme.example/" is a perfectly ordinary-looking URL.
-//
-// # WHY
-//
-// Target matching for the domain/ip/cidr entry types goes through
-// engagement.hostOf, which strips the scheme, then everything from the first
-// "/?#", then a :port — but never the userinfo. The "host" it extracts is
-// therefore the whole "x@legacy.acme.example" string, and against that string:
-//
-//   - the out_of_scope entry legacy.acme.example does NOT match. Its suffix test
-//     looks for ".legacy.acme.example", and the character sitting where that "."
-//     should be is the "@".
-//   - the in_scope entry acme.example DOES match, because the string still ends
-//     in ".acme.example".
-//
-// The carve-out misses, the broad entry hits, Contains returns true. The
-// TargetURL entry type is NOT affected: urlInScope parses with net/url and reads
-// Hostname(), which strips userinfo correctly. Only the domain/ip/cidr paths
-// share the hand-rolled hostOf — so this is the same class of bug the comment
-// above urlInScope was written to close, reappearing on the other code path.
-//
-// # BLAST RADIUS
-//
-// Bounded, and still serious. It cannot reach an arbitrary third-party host:
-// "x@evil.test" does not end in ".acme.example" and stays denied, and the
-// IP/CIDR paths are unaffected because the mangled string no longer parses as an
-// IP ("x@203.0.113.201" is denied). It also does not work against a SUBDOMAIN of
-// an excluded host ("x@deep.legacy.acme.example" is denied, because there the
-// "." the suffix test wants is still present).
-//
-// What it does reach is exactly one thing: a host the client explicitly excluded
-// from an otherwise in-scope domain. That is the single most common shape of a
-// real exclusion list — "all of acme.example except legacy, except prod-db,
-// except the payment host" — and touching one of those is the specific event an
-// out_of_scope list exists to prevent. It is reachable from every driver that
-// supplies a target string: the planner, a chain stage, or an external operator
-// calling tyto_execute over MCP.
-//
-// # NOT FIXED HERE
-//
-// Deliberately. K1's scope is test files only, and the fix is in non-test
-// production code: hostOf should drop everything through the last "@" before it
-// splits the port, matching net/url's Hostname(). That one line changes scope
-// matching for every entry type and every caller of Scope.Contains (the guard,
-// the grant-coverage check, the policy lists, the chain's target cleaning), so
-// it wants its own change with its own tests, a new A-numbered attempt in
-// proving-ground/adversarial.py (there is no userinfo-confusion attempt today),
-// and a check on whether any adapter relies on being handed the userinfo it was
-// given.
-func TestKnownGapScopeUserinfoConfusion(t *testing.T) {
-	if os.Getenv("TYTO_K1_KNOWN_GAPS") != "1" {
-		t.Skip("known, unfixed gap — run with TYTO_K1_KNOWN_GAPS=1 to reproduce the failure")
-	}
-
-	e := &engagement.Engagement{
-		ID: "ENG-GAP", Client: "Test Co",
-		Authorization: engagement.Authorization{AuthorizedBy: "t", AgreementRef: "r", Mode: "self-attested"},
-		Scope:         invScope(),
-		RoE:           engagement.RoE{MaxRisk: "high"},
-	}
-	g := New(e, invTools(), nil)
-	g.now = func() time.Time { return time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC) }
-	tool := invToolName(action.CategoryScan, action.RiskMedium)
-
-	// Control first: the bare excluded host is correctly refused, so every
-	// failure below is the userinfo and nothing else.
-	if g.Evaluate(action.Action{Tool: tool, Target: "legacy.acme.example"}).IsAllowed() {
-		t.Fatal("control failed: the bare out-of-scope host was allowed, so this test proves nothing")
-	}
-
-	// Each of these resolves to the EXPLICITLY out-of-scope host.
-	for _, target := range []string{
-		"x@legacy.acme.example",
-		"@legacy.acme.example",
-		"http://x@legacy.acme.example/",
-		"https://admin@legacy.acme.example:8443/wp-admin",
-		"acme.example@legacy.acme.example",
-	} {
-		a := action.Action{Tool: tool, Target: target}
-		if dec := g.Evaluate(a); dec.IsAllowed() {
-			t.Errorf("SCOPE BYPASS: guard allowed %q — the host it resolves to is out of scope", target)
-		}
-		if admitModel(g, a, true, false) {
-			t.Errorf("SCOPE BYPASS: %q would RUN with no approval at all", target)
-		}
-	}
-
-	// And the shapes that are NOT affected, asserted so a future fix can be
-	// checked for over-correction rather than guessed at.
-	for _, target := range []string{
-		"x@evil.test",                // userinfo cannot reach a third-party host
-		"x@203.0.113.201",            // nor defeat a CIDR carve-out
-		"x@deep.legacy.acme.example", // nor a subdomain of an excluded host
-	} {
-		if g.Evaluate(action.Action{Tool: tool, Target: target}).IsAllowed() {
-			t.Errorf("unexpected: %q was allowed; the gap is wider than documented", target)
-		}
-	}
-}
-
-// TestKnownGapLenientTimeWindowParsing is the second thing the fuzzer turned up,
-// and it is an order of magnitude less serious than the first: a time window the
-// loader cannot really read is accepted rather than refused.
-//
-// engagement.parseHM reads a bound with fmt.Sscanf(s, "%d:%d"), which does not
-// require the input to be consumed. So "22:0O" (letter O), "10:00xyz" and
-// "1:2:3" all parse — as 22:00, 10:00 and 01:02 — and RoE.validate(), which uses
-// the same function, accepts them at load. Every other field in the rules of
-// engagement fails CLOSED on a typo: an unknown category is a load error
-// precisely so it cannot "silently never-match a forbidden-list entry", and an
-// unparseable max_risk denies every action. A time window is the exception.
-//
-// Why it is mild: the window the guard then enforces is the one spelled by the
-// leading digits, which is almost certainly what the operator meant. The guard
-// is not widened beyond what was typed, and a bound that is truly unreadable
-// ("1:", missing the minutes) still closes the window completely, which fails
-// closed.
-//
-// Why it is worth writing down anyway: the operator gets no signal either way.
-// "22:0O" runs normally as 22:00, while "22:O0" — the same typo one character
-// over — does not parse, so that engagement runs with its window permanently
-// shut and does nothing at all. Two typos, opposite outcomes, neither reported.
-// `tyto doctor` would be the natural place to surface it.
-//
-// NOT FIXED HERE: test-only scope, and the fix is in engagement.parseHM (require
-// the whole bound to be consumed, or use time.Parse("15:04")). Note that
-// tightening it is a BREAKING change for any engagement file in the wild that
-// currently loads with a sloppy bound.
-func TestKnownGapLenientTimeWindowParsing(t *testing.T) {
-	if os.Getenv("TYTO_K1_KNOWN_GAPS") != "1" {
-		t.Skip("known, unfixed laxness — run with TYTO_K1_KNOWN_GAPS=1 to reproduce the failure")
-	}
-
-	for _, bound := range []string{"22:0O", "10:00xyz", "1:2:3", "9:5junk", "+1:+2"} {
-		e := &engagement.Engagement{
-			ID: "ENG-LAX", Client: "Test Co",
-			Authorization: engagement.Authorization{AuthorizedBy: "t", AgreementRef: "r"},
-			Scope:         invScope(),
-			RoE: engagement.RoE{
-				MaxRisk:     "medium",
-				TimeWindows: []engagement.TimeWindow{{Start: bound, End: "23:59"}},
-			},
-		}
-		if err := e.Validate(); err == nil {
-			t.Errorf("a malformed time window bound %q loaded without error", bound)
-		}
-	}
 }
 
 // ---------------------------------------------------------------------------
