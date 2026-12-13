@@ -1,5 +1,12 @@
 # Swarm lane coordination
 
+> **SUPERSEDED — historical (last substantive change 2026-06-11).** This was the claim
+> channel for two concurrent agents editing a shared checkout. Parallel work now runs in
+> isolated git worktrees on `armada/*` branches and integrates through a PR with CI
+> green, so there is nothing to claim here. **The choke-point file list below is still
+> accurate and still worth reading** before a parallel lane touches
+> `cmd/tyto/wiring.go`, `internal/methodology/catalog.json` or `internal/engine/seed.go`.
+
 Two agents are working this repo concurrently. This file is the claim channel —
 **read it and run `git status --porcelain` before starting a lane.** If a lane below
 is `IN-FLIGHT` or `RESERVED`, pick a different one or coordinate.

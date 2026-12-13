@@ -1,5 +1,12 @@
 # tyto blue — autonomous detection & response, purple-locked to tyto
 
+> **STATUS UPDATE (2026-12-12).** This file still describes blue as a NEW subsystem on
+> branch `feat/tyto-blue`. **That branch is merged** — `internal/blue` and
+> `internal/purple` both ship on `main`, so "red + blue + purple in one binary" is true
+> now (it was asserted in the capability audit while existing on no branch, which was
+> item K9). Treat the sections below as design intent, not as pending work, and check
+> `internal/blue/` for what actually landed.
+
 **Status:** NEW subsystem (as of 2026-11-17). tyto today is a red-team engine; this
 adds the defensive mirror in the *same* binary. Branch: `feat/tyto-blue`.
 

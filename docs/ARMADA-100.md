@@ -1,23 +1,51 @@
 # ARMADA-100 — closing the ARTEX gap, MCP-first
 
-**Written:** 2026-11-30 · **Status:** wave 12 built — **13 of 100 items landed** on
-`armada/wave12-integration` (not pushed, main untouched, owner review pending). See
-§0 below for exactly what landed and the measured number behind each.
+**Written:** 2026-11-30 · **Status reviewed:** 2026-12-12 · **45 of 100 items landed,
+all of them on public `main`.** Waves 12 and 3 are merged (verified:
+`armada/wave12-integration`, `armada/wave3-integration` and `feat/loop-capability` are
+all ancestors of `main`), each through a PR with CI green. The ✅ markers in the lane
+sections below are the source of truth for what is done; §0 and §0a record the measured
+number behind each.
 **Audience:** the armada (parallel Claude agents) and the owner reviewing their output.
+
+> **If you are a lane agent, read this before picking an item.** The two highest-value
+> open items in this file are fenced: §4 says *do not start B3 (sub-agents) or F5
+> (lateral movement) before I4, K1 and D7 are green.* I4 and D7 are green. **K1 is
+> not** — lane K was dropped from wave 12, so the guard invariant suite was never
+> built, and as of 2026-12-12 `internal/guard` has 22 example-based tests and zero
+> property/fuzz tests. K1 has no dependencies and is the cheapest unblock in the
+> backlog. Open Lane F items that are NOT gated — F3, F4, F6, F8 — can proceed now.
 
 This supersedes nothing — it sits beside [`CAPABILITY-AUDIT.md`](CAPABILITY-AUDIT.md)
 (the measured rubric) and [`LOOP-STATE.md`](LOOP-STATE.md) (the live position). The
-capability loop is **paused at 15/15 on the Northwind lab**; that number is maxed and
-no longer tells us anything. This file is the next, much larger backlog, aimed at a
+capability loop left 15/15 on the Northwind lab behind as a maxed ruler; that number is
+a floor now, not progress. This file is the next, much larger backlog, aimed at a
 single question: *what is ARTEX-class and tyto is not?*
+
+**The live gap, read from `proving-ground/scorecard.json` (generated 2026-12-08 at
+`f26e3ed`) — and read it carefully, because one number here is routinely quoted wrong:**
+
+- **Axis 3, exploitation depth: `value: 5, max: 5, status: gain`.** All five rungs
+  (recon → foothold → priv-esc → lateral → loot) are held, sourced from the run's own
+  capability ledger. **The widely-quoted "1/5" is the baseline FLOOR, and separately
+  `chain_driver.sweep_depth` = 1.** The honest statement of the axis is therefore:
+  **5/5 attended** (driver `tyto chain run`, the hand-written chain `CH-LAB-MULTIHOST-5`)
+  versus **1/5 unattended** (the deterministic sweep). The axis is not the gap; **the
+  gap is the distance between those two drivers**, which is what `chain suggest`
+  (PR #12) exists to close and what an unattended depth measurement would score.
+  Note that axis 3's own `caveat` string in the scorecard is stale — it still reads
+  "a low number here is the expected and correct reading" from when the value was 1.
+- Three platform gaps remain against ARTEX, all in lanes B, C and J: no real UI, no
+  verified Postgres/multi-tenant layer, no multi-agent orchestration.
 
 ---
 
 ## 0a. Wave 3 — what actually landed (verified, 2026-12-01)
 
-Branch `armada/wave3-integration` off `armada/wave12-integration` (8caf72c). **Not
-pushed. Main and `feat/loop-capability` untouched. Owner review pending.** Ten lane
-branches merged in order: `lane-a2`, `lane-approve`, `lane-e2`, `lane-g`, `lane-b`,
+Branch `armada/wave3-integration` off `armada/wave12-integration` (8caf72c).
+**Reviewed and merged — this branch is now an ancestor of public `main`** (it was
+recorded here as "not pushed, owner review pending", which was true on 2026-12-01 and
+stale by 2026-12-02). Ten lane branches merged in order: `lane-a2`, `lane-approve`, `lane-e2`, `lane-g`, `lane-b`,
 `lane-c2`, `lane-f`, `lane-h2`, `lane-i2`, `lane-j2` — all ten landed, none held back.
 
 **32 items landed:** A2, A3, A6, A9, A10, B1, B2, B7, B8, C3, C5, C6, D1, D7, E4, E5,
@@ -133,8 +161,10 @@ H3's `assessFinding`, which preserves adapter vectors byte-identical) ·
 
 ## 0. Wave 12 — what actually landed (verified, 2026-11-30)
 
-Branch `armada/wave12-integration` off `feat/loop-capability` (7068e19). **Not pushed.
-Main untouched. Owner review pending.** Eight lane branches merged in order: `lane-I1`,
+Branch `armada/wave12-integration` off `feat/loop-capability` (7068e19). **Reviewed and
+merged — now an ancestor of public `main`** (the "not pushed, owner review pending"
+note recorded here was true on 2026-11-30 and is stale). Eight lane branches merged in
+order: `lane-I1`,
 `lane-c`, `lane-a`, `lane-d`, `lane-e`, `lane-h`, `lane-j`, `lane-lab`.
 
 **13 items landed:** A1, A4, A5, C1, C2, D5, E1, E3, H1, H2, I1, I4, J3. Each is marked

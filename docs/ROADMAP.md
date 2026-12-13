@@ -1,5 +1,17 @@
 # Tyto — Roadmap
 
+> **Which roadmap doc is live?** This repo accumulated nine of them. As of 2026-12-12:
+>
+> | doc | role |
+> |---|---|
+> | [`ARMADA-100.md`](ARMADA-100.md) | **the live backlog** — 100 items, 11 parallel-safe lanes, 45 landed, each with a checkable *done-when* |
+> | [`LOOP-STATE.md`](LOOP-STATE.md) | **the live position** — read first, write last |
+> | [`CAPABILITY-AUDIT.md`](CAPABILITY-AUDIT.md) | **the measured rubric** and ranked gaps |
+> | [`BASELINE.md`](BASELINE.md) | the ruler of record (scorecard + the commands that reproduce it) |
+> | [`PRECISION.md`](PRECISION.md) | **binding** before any detector work |
+> | this file | the original research-backed plan; still useful for rationale, not a status board |
+> | `ROADMAP-100`, `ROADMAP-V2`, `ROADMAP-FULL-PENTEST`, `SWARM-LANES`, `PHASE-BUILD-STATUS` | superseded, banner-marked, kept for history |
+
 Research-backed, review-hardened plan. ✅ done · 🚧 in progress · ⬜ planned.
 
 > **Project renamed `strix` → `tyto`** (June 2026). "Strix" collided with an
