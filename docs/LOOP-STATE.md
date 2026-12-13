@@ -6,6 +6,53 @@ iterations compound instead of re-deriving. The ranked backlog lives in
 
 ---
 
+> **2026-12-12 — LIVE POSITION. Read this block and the next; everything below them
+> is history.** Public `main` is clean and up to date with origin, no open PRs. Since
+> 2026-12-03: PR #13 (the precision wave — five new detection surfaces built and **all
+> five refused arming**, `docs/PRECISION.md` written, the ruler widened to frontier 44
+> classes / 14 surfaces / 18 decoys, chain synthesis landed), PR #14 (the 13 open gaps
+> published as GitHub issues), PR #28 (`mode: ctf`, implemented as an engagement preset
+> the guard already reads — no new path through the guard).
+>
+> **The loop is no longer paused on P5/P6** — both are resolved (see the backlog table
+> below, which is kept for its history). **45 of 100 ARMADA-100 items have landed**, all
+> on `main`.
+>
+> **Where the work is now, in order:**
+> 1. **K1 — the gate nobody cleared.** §4 of `ARMADA-100.md` forbids starting B3
+>    (sub-agents) or F5 (lateral movement) before I4, K1 and D7 are green. I4 and D7
+>    are green; **K1 never landed** because lane K was dropped from wave 12.
+>    `internal/guard` has 22 example-based tests and **zero property/fuzz tests**, and
+>    nothing checks that mutating the guard turns a test red. `adversarial.py` (a CI
+>    gate, 23 attempts on `main`) covers much of this *from outside the binary*, but it
+>    tests the binary's behaviour, not the guard's invariants under mutation.
+>    **Quote its count from the suite, not from a doc — this repo has recorded it as
+>    19/19, 22/22 and 24/24 in three different places.**
+> 2. **Lane F — and read the depth number correctly.** `scorecard.json` (2026-12-08,
+>    `f26e3ed`) reads axis 3 as **`value: 5, max: 5, status: gain`** — all five rungs
+>    held. The "1/5" quoted all over this repo is the baseline **floor**, and
+>    `chain_driver.sweep_depth` = 1 separately. So: **5/5 attended** with the
+>    hand-written chain `CH-LAB-MULTIHOST-5`, **1/5 unattended** by the sweep. The gap
+>    is the distance between the two drivers, not the axis. (Axis 3's own `caveat`
+>    string in the scorecard is itself stale — written when the value was 1.)
+>    F1/F2/F7/F9 landed. Open:
+>    **F4** post-foothold enum (deps F2/I4/D5 all green — startable now, and the unblock
+>    for F5 and F6), **F6** priv-esc, **F3** credential reuse (independent), **F8**
+>    exploit retry/repair, **F5** pivot/lateral (gated on K1).
+> 3. **Platform, after capability.** The three remaining ARTEX gaps are lanes C
+>    (Postgres path has never met a live server — issue #22), B (multi-agent, B3 gated)
+>    and J (real UI). ARMADA-100 §4 warns lane J is "the most visible and the easiest to
+>    over-invest in"; a UI moves no capability axis.
+>
+> **Not blocking, but open and cheap:** the agent-autonomy number is 2 runs by one agent
+> (#21) · the local-model autonomy column is still unmeasured (#20 — Ollama is installed
+> on this box but holds only a tiny `qwen2.5`, so this needs a model-pull decision) ·
+> 59 findings per run are unjudged by the precision corpus (#26) · 46 advisory lint
+> findings (#27) · the `authmatrix` detector is still unlanded on `armada/lane-g` (#25).
+>
+> **Community outreach has returned nothing so far:** 1 star, 0 forks, 0 comments across
+> all 13 published challenge issues. Plan as if no outside contributor arrives.
+
 > **2026-12-02 — ALL SIX AXES ARE MEASURED.** First time. Wave 3 is merged to
 > `main`, branch protection is on with `regression-tier` and `build-test` as
 > required checks, and the two previously-unmeasured axes now read:
@@ -119,7 +166,8 @@ records.
   passes no `--sessions` file, so there is no second identity. That is a known,
   documented instrument gap, not a silent miss.
 
-> **LOOP STATE 2026-12-01 — wave 3 integrated, owner review pending.** The Northwind
+> **LOOP STATE 2026-12-01 — wave 3 integrated, owner review pending** *(superseded: it
+> was reviewed and merged, and is now an ancestor of `main`)*. The Northwind
 > regression tier is still the floor, not the progress number. Progress now reads on
 > four axes that did not exist a wave ago (frontier 4/23, breadth 1/8, precision 100%,
 > coverage 29/36). Axis 6 (safety/governance) is still **unmeasured** — item I8.
@@ -145,10 +193,16 @@ records.
 | **P5** | Stand up autonomy tier (ollama) of the benchmark | unlocks axis 5 | `[ ]` **needs owner** |
 | **P6** | Second multi-host lab for real chain-depth | fixes axis 3 | `[x]` **done — item I4** |
 
-**NEXT TASK (needs an owner decision — loop paused):**
-- **P5** — measure autonomous planning, not just the arsenal ceiling. Needs a local
-  model: install Ollama + pull a model, then `bench.py --planner ollama`. Decision:
-  which model / is Ollama available on the loop's machine?
+**NEXT TASK — superseded.** This section is kept for its history. The loop is not
+paused and P5/P6 are both resolved; the live ranking is in the 2026-12-12 block at the
+top of this file (K1, then Lane F, then platform). The P-series backlog itself is
+superseded by the 100-item lane backlog in [`ARMADA-100.md`](ARMADA-100.md).
+
+- **P5** — ✅ resolved as item I2: axis 5 is measured with an agent in the operator's
+  seat (15/20 proven, vs 9/20 for the deterministic sweep). The **ollama column is
+  still unmeasured** and is now issue #20 — Ollama *is* installed on this box, but
+  holds only a tiny `qwen2.5`, so the open decision is which model to pull, not
+  whether Ollama exists.
 - **P6 — DONE as item I4.** `lab-multihost.py` (3 hosts, pivot-token boundary) +
   `answer-key-multihost.json` (5 stage-tagged classes) + a dependency-aware
   `chain_depth_stages` metric. Measured **1/5**; the coarse proxy is deleted.

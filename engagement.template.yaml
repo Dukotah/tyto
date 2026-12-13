@@ -15,12 +15,12 @@ objectives:
   - Produce a client-style report with validated findings and severities.
 
 authorization:
-  # mode: client-signed  -> a real client authorized this; keep the signed grant.
+  # mode: client-grant   -> a real client authorized this; keep the signed grant.
   # mode: self-attested  -> you own the asset (labs, your own infra).
   authorized_by: <name / org that authorized this>
   authorized_on: 2026-01-01
   agreement_ref: <SOW ref / bug-bounty program URL / "self-owned">
-  mode: client-signed
+  mode: client-grant
 
 scope:
   in_scope:

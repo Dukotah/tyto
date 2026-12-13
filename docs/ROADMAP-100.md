@@ -1,5 +1,13 @@
 # tyto — 100-feature power & automation roadmap
 
+> **SUPERSEDED — historical (last substantive change 2026-06-11).** This 100-feature
+> list predates the measured capability loop. It is kept for the rationale behind items
+> that did land; its checkboxes are NOT a current status. The live backlog is
+> [`ARMADA-100.md`](ARMADA-100.md) (100 items, 11 lanes, 45 landed), the live position
+> is [`LOOP-STATE.md`](LOOP-STATE.md), and the measured rubric is
+> [`CAPABILITY-AUDIT.md`](CAPABILITY-AUDIT.md). Note the name collision: this file and
+> `ARMADA-100.md` are different backlogs.
+
 Goal: a more powerful, more fully-automated authorized pentest operator. Items are
 grouped by theme. Status: `[x]` done, `[~]` partial/in-progress, `[ ]` planned.
 The governing principle is unchanged: **deterministic Go enforces and drives the
