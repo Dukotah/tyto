@@ -6,9 +6,16 @@ iterations compound instead of re-deriving. The ranked backlog lives in
 
 ---
 
-> **2026-12-12 — LIVE POSITION. Read this block and the next; everything below them
-> is history.** Public `main` is clean and up to date with origin, no open PRs. Since
-> 2026-12-03: PR #13 (the precision wave — five new detection surfaces built and **all
+> **2026-12-12 (evening) — LIVE POSITION. Read this block and the next; everything
+> below them is history.** Six PRs merged to `main` today — see the top entry of the
+> iteration log for what landed and what it cost to learn. Gates on merged `main`:
+> build/vet/`go test ./...` clean, 170 pytest, `adversarial.py` 28 attempts with 0 not
+> held. Two PRs are open and **draft on purpose** (#33, #36 — both DO-NOT-ARM after
+> independent audit), and **issue #37 is a live hole on `main`**: a target's own banner
+> can grant the priv-esc rung, and the looser of two disagreeing mechanisms is what
+> `bench.py` scores, so axis 3 is not trustworthy until it is fixed.
+>
+> Earlier history, since 2026-12-03: PR #13 (the precision wave — five new detection surfaces built and **all
 > five refused arming**, `docs/PRECISION.md` written, the ruler widened to frontier 44
 > classes / 14 surfaces / 18 decoys, chain synthesis landed), PR #14 (the 13 open gaps
 > published as GitHub issues), PR #28 (`mode: ctf`, implemented as an engagement preset
@@ -19,15 +26,14 @@ iterations compound instead of re-deriving. The ranked backlog lives in
 > on `main`.
 >
 > **Where the work is now, in order:**
-> 1. **K1 — the gate nobody cleared.** §4 of `ARMADA-100.md` forbids starting B3
->    (sub-agents) or F5 (lateral movement) before I4, K1 and D7 are green. I4 and D7
->    are green; **K1 never landed** because lane K was dropped from wave 12.
->    `internal/guard` has 22 example-based tests and **zero property/fuzz tests**, and
->    nothing checks that mutating the guard turns a test red. `adversarial.py` (a CI
->    gate, 23 attempts on `main`) covers much of this *from outside the binary*, but it
->    tests the binary's behaviour, not the guard's invariants under mutation.
->    **Quote its count from the suite, not from a doc — this repo has recorded it as
->    19/19, 22/22 and 24/24 in three different places.**
+> 1. **Issue #37 first — it makes axis 3 untrustworthy.** `Stage.proven` is a regex over
+>    raw stage output and `Suggest` mints `Proof: uid=0\(root\)`; the default sudoers
+>    lecture contains `uid=0(root)` verbatim, so a read-only `sudo -n -l` grants the
+>    priv-esc rung with nothing escalated. **K1 is DONE and the §4 fence is lifted** —
+>    I4, K1 and D7 all hold, so B3 (sub-agents) and F5 (lateral movement) are unblocked.
+>    But do not start F5 on an instrument a banner can move.
+>    **Quote the adversarial count from the suite, not from a doc — this repo has
+>    recorded it as 19/19, 22/22, 24/24 and 25/25 in four different places.**
 > 2. **Lane F — and read the depth number correctly.** `scorecard.json` (2026-12-08,
 >    `f26e3ed`) reads axis 3 as **`value: 5, max: 5, status: gain`** — all five rungs
 >    held. The "1/5" quoted all over this repo is the baseline **floor**, and
@@ -216,6 +222,101 @@ superseded by the 100-item lane backlog in [`ARMADA-100.md`](ARMADA-100.md).
 ## Iteration log (newest first)
 
 _Template per entry: date · task · score before→after · committed? · notes._
+
+- **2026-12-12 · K1 + LANE F, AND THE THREE DEFECTS K1 FOUND** · six PRs merged to
+  `main` in order #31, #29, #34, #35, #30, #32. Gates on merged `main`: `go build`,
+  `go vet`, `go test ./...` clean · 170 pytest · `adversarial.py --gate` **28 attempts,
+  0 not held, instrument sane**.
+
+  **K1 is green, so the §4 fence is lifted** — `ARMADA-100.md` §4 forbade starting B3
+  (sub-agents) or F5 (lateral movement) before I4, K1 and D7; all three now hold. K1
+  (#31) is 13 properties + 4 fuzz targets checked against an *independently written*
+  reference policy over 1.6M decisions, plus 15 one-at-a-time mutations of `guard.go`
+  that must each turn a test red. All 15 did; **two were caught only by the new suite**
+  (an invalid `max_risk` no longer failing closed, and `Verdict`'s zero value flipped
+  to Allow). `internal/guard/guard.go` is byte-identical.
+
+  **K1 found two real defects, and fixing one found a third. All three are the same
+  shape: something asserted in a place nothing executed.**
+  - **#29 — a scope bypass.** `hostOf` kept the URL userinfo, so with `in_scope`
+    `acme.example` and an explicit carve-out for `legacy.acme.example`, the target
+    `acme.example@legacy.acme.example` was **allowed**: it still ends in
+    `.acme.example` so the broad entry matched, while the exclusion's suffix test
+    wanted a `.` where the `@` sat. `net/url`'s `Hostname()` — which `urlInScope`
+    already used — reads that same string as the excluded host. Two host parsers
+    disagreeing, the more generous one deciding what gets tested. Bounded (it cannot
+    reach a third party, a CIDR carve-out, or a subdomain of an excluded host) but
+    bounded in the wrong direction: what it reaches is "all of X except these hosts",
+    which is the shape most real exclusion lists take.
+  - **#34 — a window with a typo loaded as a different window.** `parseHM` used
+    `fmt.Sscanf("%d:%d")`, which does not require the input consumed, so `"22:0O"`,
+    `"10:00xyz"`, `"1:2:3"`, `"9:5junk"` and `"+1:+2"` all passed `Validate()` and
+    silently became other times. Every other RoE field failed closed on a typo; a
+    window was the exception, and it failed quietly in whichever direction the typo
+    landed.
+  - **#35 — the engagement template did not load.** `engagement.template.yaml`, the
+    file the README and onramp say to copy for every new engagement, shipped
+    `mode: client-signed`, which is not a mode. Nothing caught it because **nothing
+    ever loaded it.** Its regression test derives the file set from `git ls-files`
+    rather than listing paths, and fails if the enumeration finds fewer than five
+    files — a glob matching nothing otherwise passes silently.
+
+  Both fixes shipped with the attempt that measures them (`A19`, `A20`), each verified
+  **two-sidedly**: with the fix reverted the attempt reads ALLOWED and the suite names
+  it as a control that did not hold. An attempt that has never failed is not an
+  instrument.
+
+  **A cross-lane interaction CI caught, and the reason strict checks are worth their
+  friction.** K1's fuzz reference *deliberately reproduced* the loader's old leniency
+  and said so in a comment. Each change is green alone; merged, `FuzzTimeWindowNeverWidens`
+  fails on its own seeds (`"25:00"`, `"-1:70"`, `" 9: 5"`) because the guard now denies
+  where the stale reference still says in-window. Fixed on #34's branch — the branch
+  that changes behaviour updates the test that encoded the old behaviour — restated
+  strictly but still **independently**, since a reference that calls the thing under
+  test makes the property vacuous. Both `TestKnownGap*` reproductions were removed with
+  it: each asserts its gap is still open, and both are closed.
+
+  **F4 landed (#32):** bounded post-foothold enumeration on a proven foothold, zero
+  diff under `internal/guard/`, which identified the lateral target `127.0.0.2:8082`
+  from `/opt/app/.deploy.env` without any command touching that host. A neighbour is
+  recorded as an identified target, not a crossed boundary — F5 is what crosses.
+
+  **F3 and F6 were built, independently audited, and are NOT armed — PRs #33 and #36,
+  both draft, both DO-NOT-ARM.** This is the December result repeating, so read
+  `docs/PRECISION.md` before touching either.
+  - **#36 priv-esc:** a hardened host's sudo refusal is minted as a HIGH *validated*
+    root file read, and one of the three refusal wordings that does it is
+    `sudo: effective uid is not 0 … 'nosuid' option set` — **a mitigation reported as
+    the vulnerability, verbatim.** Deeper: a one-shot sudo cannot change the parent
+    shell's uid on any Unix host, so `AfterUID=="0"` is reachable only via the lab's
+    sticky root flag or a broken readback — on a real host both halves of the two-sided
+    test always return baseline, so **the test has no discriminating power at all.** Its
+    N1-N8 corpus passed *vacuously*: all eight rows are exec-class with `flipOn=""`, and
+    there is no read-class row.
+  - **#33 credreuse:** three false positives on servers where no credential works (a WAF
+    clearance cookie, a password-policy rejection of the over-long control password, a
+    throttle refusing the control for being the *second* request). And worse than an FP:
+    `maxAttempts=3` is a **per-call** counter, so a re-dispatch walks to the next
+    credential — **12 credentials, ~24 failed logins on one account**, past AD's default
+    lockout threshold. Both of its own bound tests miss it because neither takes the
+    product of credentials × dispatches.
+
+  In both cases **the lane that wrote the detector also wrote the corpus that tested
+  it**, which `PRECISION.md` names specifically. Neither self-assessment survived an
+  auditor who had not written the code. Audit branches: `audit/f3-cred-reuse`,
+  `audit/f6-privesc` — every `TestAudit*` there FAILS against its target, and the
+  failure is the finding.
+
+  **New, open, and on `main` today: issue #37.** `Stage.proven` is a regex over raw
+  stage output and `Suggest` mints `Proof: uid=0\(root\)`. The default sudoers lecture
+  contains `uid=0(root)` verbatim, so a read-only `sudo -n -l` grants the priv-esc rung
+  with nothing escalated. Two mechanisms in this repo now disagree about the same bytes,
+  **and the looser one is what `bench.py` scores** — the exploitation-depth axis can be
+  moved by a target's banner. Fix this before trusting axis 3 again.
+
+  **Correction to the block at the top of this file, now that K1 is merged:** it says
+  K1 "is not" green and that the fence holds. Both were true when written this morning
+  and are not now.
 
 - **2026-12-01 · WAVE 3 INTEGRATION (10 lanes)** · branch `armada/wave3-integration`
   off `armada/wave12-integration` (8caf72c) · **not pushed, main and
