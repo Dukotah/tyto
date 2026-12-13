@@ -8,13 +8,22 @@ sections below are the source of truth for what is done; §0 and §0a record the
 number behind each.
 **Audience:** the armada (parallel Claude agents) and the owner reviewing their output.
 
-> **If you are a lane agent, read this before picking an item.** The two highest-value
-> open items in this file are fenced: §4 says *do not start B3 (sub-agents) or F5
-> (lateral movement) before I4, K1 and D7 are green.* I4 and D7 are green. **K1 is
-> not** — lane K was dropped from wave 12, so the guard invariant suite was never
-> built, and as of 2026-12-12 `internal/guard` has 22 example-based tests and zero
-> property/fuzz tests. K1 has no dependencies and is the cheapest unblock in the
-> backlog. Open Lane F items that are NOT gated — F3, F4, F6, F8 — can proceed now.
+> **If you are a lane agent, read this before picking an item.** §4 fences B3
+> (sub-agents) and F5 (lateral movement) behind I4, K1 and D7. **All three now hold:
+> K1 landed 2026-12-12 (PR #31) and the fence is LIFTED.** F4 landed (PR #32).
+>
+> **But read issue #37 before you touch Lane F or trust axis 3.** `Stage.proven` is a
+> regex over raw stage output and `Suggest` mints `Proof: uid=0\(root\)`, which the
+> default sudoers lecture contains verbatim — so a read-only `sudo -n -l` grants the
+> priv-esc rung with nothing escalated, and the looser of two disagreeing mechanisms is
+> what `bench.py` scores. F5's whole value is a depth number; do not go earn one on an
+> instrument a target's banner can move.
+>
+> **F3 (credential reuse) and F6 (priv-esc) are built but NOT armed** — PRs #33 and #36,
+> draft, both DO-NOT-ARM after independent audit, with the audits on the PRs and failing
+> reproductions on `audit/f3-cred-reuse` and `audit/f6-privesc`. In both cases the lane
+> that wrote the detector also wrote the corpus that tested it. Do not re-arm either
+> without an auditor who did not write the fix.
 
 This supersedes nothing — it sits beside [`CAPABILITY-AUDIT.md`](CAPABILITY-AUDIT.md)
 (the measured rubric) and [`LOOP-STATE.md`](LOOP-STATE.md) (the live position). The
