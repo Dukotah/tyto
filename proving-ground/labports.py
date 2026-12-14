@@ -83,3 +83,40 @@ def resolve(prefix, default_host, default_port, cli_host=None, cli_port=None):
     who = prefix
     require_loopback(host, who)
     return host, _port(raw_port, who)
+
+
+def authority_pairs(resolved, defaults):
+    """(old 'host:port', new 'host:port') for every listener an override MOVED.
+
+    Empty when nothing moved, so the caller passes the original files untouched
+    and an unoverridden run stays byte-identical. `resolved` and `defaults` are
+    equal-length lists of (host, port) in the same order.
+    """
+    pairs = []
+    for (dh, dp), (rh, rp) in zip(defaults, resolved):
+        if (dh, dp) != (rh, rp):
+            pairs.append((f"{dh}:{dp}", f"{rh}:{rp}"))
+    return pairs
+
+
+def materialize(src_path, pairs, dest_dir):
+    """Write a copy of `src_path` with each old authority replaced by the new one
+    into `dest_dir`, and return its path; return `src_path` unchanged when `pairs`
+    is empty.
+
+    This is what makes a PORT override actually move the engine, not just the
+    lab's bind: the multihost engagement scope and the declared chain hardcode
+    `host:port` URLs, and bench.py passes them to tyto verbatim. Without this the
+    lab binds the spare ports while tyto keeps probing the defaults — a parallel
+    run that regresses instead of passing. Substituting the authority (not a bare
+    port number) keeps the rewrite precise and never touches an unrelated integer.
+    """
+    if not pairs:
+        return src_path
+    import pathlib
+    text = pathlib.Path(src_path).read_text(encoding="utf-8")
+    for old, new in pairs:
+        text = text.replace(old, new)
+    dest = pathlib.Path(dest_dir) / pathlib.Path(src_path).name
+    dest.write_text(text, encoding="utf-8")
+    return str(dest)
