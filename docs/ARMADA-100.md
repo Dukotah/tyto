@@ -12,12 +12,14 @@ number behind each.
 > (sub-agents) and F5 (lateral movement) behind I4, K1 and D7. **All three now hold:
 > K1 landed 2026-12-12 (PR #31) and the fence is LIFTED.** F4 landed (PR #32).
 >
-> **But read issue #37 before you touch Lane F or trust axis 3.** `Stage.proven` is a
-> regex over raw stage output and `Suggest` mints `Proof: uid=0\(root\)`, which the
-> default sudoers lecture contains verbatim — so a read-only `sudo -n -l` grants the
-> priv-esc rung with nothing escalated, and the looser of two disagreeing mechanisms is
-> what `bench.py` scores. F5's whole value is a depth number; do not go earn one on an
-> instrument a target's banner can move.
+> **Issue #37 is FIXED (PR #39, merged 2026-12-14).** `Stage.proven` no longer grants a
+> privilege rung from a bare `uid=0(root)` match: it requires a before→after transition in
+> canonical `id(1)` readouts, so the sudoers lecture and a refused escalation both grant
+> nothing. The two F6-audit reproductions are vendored onto `main`
+> (`internal/chain/privesc_audit_test.go`) and adversarial attempt A21 pins it. ONE
+> residual remains before F5 leans hard on the depth axis: `proven` still works on the
+> transcript, so the executor should issue the readback as a separately-guarded action —
+> tracked as R1 in [`ROADMAP-POST37.md`](ROADMAP-POST37.md), the brief for this next wave.
 >
 > **F3 (credential reuse) and F6 (priv-esc) are built but NOT armed** — PRs #33 and #36,
 > draft, both DO-NOT-ARM after independent audit, with the audits on the PRs and failing
