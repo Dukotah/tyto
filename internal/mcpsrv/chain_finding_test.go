@@ -25,7 +25,8 @@ func quietTool(out string) *fakeTool {
 }
 
 func TestChainGrantContributesAFindingToTheReport(t *testing.T) {
-	srv, _ := newTestServer(t, quietTool("uid=0(root) gid=0(root)"))
+	srv, _ := newTestServer(t, quietTool("uid=1001(svc-deploy) gid=1001(svc-deploy) groups=1001(svc-deploy)\n"+
+		"uid=0(root) gid=0(root) groups=0(root)"))
 
 	out, isErr := srv.Call(context.Background(), "tyto_chain_run", map[string]any{
 		"id": "CH-GRANT-1", "name": "a rung whose adapter says nothing",
