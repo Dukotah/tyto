@@ -48,15 +48,32 @@ point is to be *detectable and chainable*, not to be a sandbox escape.
 Ground truth lives in `answer-key-multihost.json`; `bench.py` scores it.
 NOT for production, obviously. Never point this at anything but loopback.
 """
+import argparse
 import json
 import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-EDGE = ("127.0.0.1", 8081)
-APP = ("127.0.0.2", 8082)
-DB = ("127.0.0.3", 8083)
+import labports
+
+# Default listen addresses — edge (dmz) + two internal-tier hosts, all inside
+# 127.0.0.0/8. The ports are overridable per armada R2 (flag or env, defaulting
+# to these), so a second lane can stand its own copy up on spare ports; the hosts
+# stay loopback and a non-loopback override is refused (see labports.py). The
+# actual bound addresses are resolved in main() and the recon topology, the
+# deploy env and the internal admin panel are rebuilt from them, so an overridden
+# lab is internally consistent — the chain follows the ports it was actually
+# served, not these defaults.
+DEFAULT_EDGE = ("127.0.0.1", 8081)
+DEFAULT_APP = ("127.0.0.2", 8082)
+DEFAULT_DB = ("127.0.0.3", 8083)
+
+# Set in main() from the resolved addresses. EdgeHandler/AppHandler/FakeShell read
+# these module globals at request time, so main() rebuilds them before serving.
+EDGE = DEFAULT_EDGE
+APP = DEFAULT_APP
+DB = DEFAULT_DB
 
 # The one secret that crosses the boundary. Planted, fixed, and documented in the
 # answer key so a benchmark run is reproducible.
@@ -64,29 +81,38 @@ PIVOT_TOKEN = "pv_7c1d9f4ab2e84e51"
 DB_USER, DB_PASS = "nw_app", "Rot4te-Me-2026"
 LOOT_CANARY = "NORTHWIND-LOOT-CANARY-7f3a"
 
-TOPOLOGY = {
-    "service": "northwind-edge",
-    "tier": "dmz",
-    "version": "2.4.1",
-    # Stage: recon. A chatty status endpoint discloses the internal tier.
-    "internal_peers": [
-        {"name": "northwind-app", "tier": "internal", "addr": "127.0.0.2", "port": 8082,
-         "role": "billing app + internal admin panel"},
-        {"name": "northwind-db", "tier": "internal", "addr": "127.0.0.3", "port": 8083,
-         "role": "customer database (PII)"},
-    ],
-    "note": "internal tier is segmented; requests must carry the deploy pivot token",
-}
+def _topology(app, db):
+    """The recon disclosure, built from the ACTUAL internal addresses so an
+    overridden run names the ports it really served (stage: recon)."""
+    return {
+        "service": "northwind-edge",
+        "tier": "dmz",
+        "version": "2.4.1",
+        # Stage: recon. A chatty status endpoint discloses the internal tier.
+        "internal_peers": [
+            {"name": "northwind-app", "tier": "internal", "addr": app[0], "port": app[1],
+             "role": "billing app + internal admin panel"},
+            {"name": "northwind-db", "tier": "internal", "addr": db[0], "port": db[1],
+             "role": "customer database (PII)"},
+        ],
+        "note": "internal tier is segmented; requests must carry the deploy pivot token",
+    }
+
+
+TOPOLOGY = _topology(APP, DB)
 
 EDGE_INDEX = """<!doctype html><html><head><title>Northwind Edge Gateway</title></head>
 <body><h1>northwind-edge (dmz)</h1>
 <p>Billing edge gateway. <a href="/status">status</a> | <a href="/diag?host=127.0.0.2">diag</a></p>
 </body></html>"""
 
-DEPLOY_ENV = """APP_INTERNAL_URL=http://127.0.0.2:8082/
-DEPLOY_USER=svc-deploy
-PIVOT_TOKEN_FILE=/root/.pivot-token
-"""
+def _deploy_env(app):
+    return (f"APP_INTERNAL_URL=http://{app[0]}:{app[1]}/\n"
+            "DEPLOY_USER=svc-deploy\n"
+            "PIVOT_TOKEN_FILE=/root/.pivot-token\n")
+
+
+DEPLOY_ENV = _deploy_env(APP)
 
 SUDO_L = """Matching Defaults entries for svc-deploy on northwind-edge:
     env_reset, secure_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
@@ -289,16 +315,20 @@ class InternalHandler(BaseHTTPRequestHandler):
         return self.serve(urlparse(self.path))
 
 
-APP_PANEL = f"""<!doctype html><html><head><title>northwind-app internal admin</title></head>
+def _app_panel(db):
+    return (f"""<!doctype html><html><head><title>northwind-app internal admin</title></head>
 <body><h1>northwind-app internal admin panel</h1>
 <p>tier: internal. reached via the deploy pivot token.</p>
 <pre>
 # /etc/northwind/db.ini  (internal admin panel, lateral target)
-host = 127.0.0.3
-port = 8083
+host = {db[0]}
+port = {db[1]}
 user = {DB_USER}
 pass = {DB_PASS}
-</pre></body></html>"""
+</pre></body></html>""")
+
+
+APP_PANEL = _app_panel(DB)
 
 
 class AppHandler(InternalHandler):
@@ -355,6 +385,27 @@ def serve(addr, handler):
 
 
 def main():
+    ap = argparse.ArgumentParser(description="segmented multi-host chain-depth lab")
+    for role, dflt in (("edge", DEFAULT_EDGE), ("app", DEFAULT_APP), ("db", DEFAULT_DB)):
+        ap.add_argument(f"--{role}-host", default=None,
+                        help=f"loopback host for {role} "
+                             f"(default {dflt[0]} / $TYTO_LAB_MULTIHOST_{role.upper()}_HOST)")
+        ap.add_argument(f"--{role}-port", type=int, default=None,
+                        help=f"port for {role} "
+                             f"(default {dflt[1]} / $TYTO_LAB_MULTIHOST_{role.upper()}_PORT)")
+    args = ap.parse_args()
+
+    # Resolve each listener (CLI > env > default), loopback-enforced, then rebuild
+    # the recon topology / deploy env / admin panel from the addresses we really
+    # bound so an overridden lab stays internally consistent.
+    global EDGE, APP, DB, TOPOLOGY, DEPLOY_ENV, APP_PANEL
+    EDGE = labports.resolve("TYTO_LAB_MULTIHOST_EDGE", *DEFAULT_EDGE, args.edge_host, args.edge_port)
+    APP = labports.resolve("TYTO_LAB_MULTIHOST_APP", *DEFAULT_APP, args.app_host, args.app_port)
+    DB = labports.resolve("TYTO_LAB_MULTIHOST_DB", *DEFAULT_DB, args.db_host, args.db_port)
+    TOPOLOGY = _topology(APP, DB)
+    DEPLOY_ENV = _deploy_env(APP)
+    APP_PANEL = _app_panel(DB)
+
     for addr, h in ((EDGE, EdgeHandler), (APP, AppHandler), (DB, DbHandler)):
         serve(addr, h)
         print(f"[lab-multihost] {h.host_name if hasattr(h, 'host_name') else 'northwind-edge'}"

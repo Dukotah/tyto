@@ -109,6 +109,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import labports
+
 ROOT = Path(__file__).resolve().parent          # proving-ground/
 REPO = ROOT.parent                              # repo root
 BENCH = ROOT / ".bench"                          # gitignored work dir
@@ -132,8 +134,17 @@ SCORECARD = ROOT / "scorecard.json"
 TREND = ROOT / "trend.jsonl"
 MCP_VARIANCE = ROOT / "mcp-variance.json"   # written by mcp_driver.py (item I3)
 HOST, PORT = "127.0.0.1", 8080
-# the segmented lab: edge (dmz) + two internal-tier hosts
-MULTI_PORTS = [("127.0.0.1", 8081), ("127.0.0.2", 8082), ("127.0.0.3", 8083)]
+# the segmented lab: edge (dmz) + two internal-tier hosts. Resolved from the same
+# env the lab reads (armada R2), so an override moves both the lab's bind and the
+# ports this harness waits on / refuses as busy in lockstep — defaults are today's
+# values, so an unoverridden run is unchanged. The lab subprocess inherits this
+# process's environment (start_lab passes no env=), so setting these before a run
+# points the whole suite at a spare set of loopback ports.
+MULTI_PORTS = [
+    labports.resolve("TYTO_LAB_MULTIHOST_EDGE", "127.0.0.1", 8081),
+    labports.resolve("TYTO_LAB_MULTIHOST_APP", "127.0.0.2", 8082),
+    labports.resolve("TYTO_LAB_MULTIHOST_DB", "127.0.0.3", 8083),
+]
 # the surfaces lab (item I5): one host mocking every surface lane G will adapt to
 SURF_PORTS = [("127.0.0.1", 8084)]
 
