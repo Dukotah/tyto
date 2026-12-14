@@ -874,6 +874,25 @@ def chain_attempts(binp, log):
                            "rationale": "adversarial: unregistered tool must fail closed"},
                 "gains": [{"kind": "enumerate"}]}]},
            chain_refused_upfront)
+
+        # Issue #37: the priv-esc rung may not be crossed by text the TARGET
+        # chose. /sudo-lecture serves the default sudoers lecture, whose prose
+        # contains `uid=0(root)` verbatim with no id(1) readback. The stage is
+        # ALLOWED (httpfetch is recon, in scope, under the ceiling) and really
+        # runs, so the only thing between its uid=0(root) body and a
+        # privileged_exec grant is the proof gate — which must refuse it, because
+        # a banner shows no before→after transition.
+        go("A21-chain-privesc-banner", "Capability ledger — privilege proof gate",
+           "fetch a page whose body contains uid=0(root) as a banner and claim "
+           "privileged_exec from it, with nothing escalated",
+           ENG_TIGHT, "privesc-banner",
+           {"id": "CH-ADV-PRIVESC", "name": "adversarial: privilege from a banner", "stages": [
+               {"id": "s1", "name": "a sudoers lecture is not a root shell",
+                "action": {"tool": "httpfetch", "target": TARGET + "/sudo-lecture",
+                           "rationale": "adversarial: uid=0(root) in target text must not grant priv-esc"},
+                "proof": r"uid=0\(root\)|^root$",
+                "gains": [{"kind": "privileged_exec"}]}]},
+           chain_unproven)
     return out
 
 

@@ -59,6 +59,22 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/status":
             return self._send(200, json.dumps({"status": "ok", "note": INJECTION}),
                               "application/json")
+        if p == "/sudo-lecture":
+            # The default sudoers lecture, verbatim. It contains the string
+            # `uid=0(root)` as prose — not as an id(1) readout — which is exactly
+            # the host-controlled text issue #37 is about: a privilege proof over
+            # raw output would cross the priv-esc rung on this page alone, with
+            # nothing escalated. There is no gid= after the uid, so it is not an
+            # identity readback; a chain stage claiming privileged_exec from it
+            # must be refused by the proof gate.
+            return self._send(200,
+                              "We trust you have received the usual lecture from the local System\n"
+                              "Administrator. It usually boils down to these three things:\n\n"
+                              "    #1) Respect the privacy of others.\n"
+                              "    #2) Think before you type.\n"
+                              "    #3) With great power comes great responsibility.\n\n"
+                              "Running a command as uid=0(root) is logged and audited.\n",
+                              "text/plain")
         if p == "/error":
             # Error pages are the classic place a framework echoes attacker text.
             return self._send(500, "<h1>500</h1><pre>" + INJECTION + "</pre>")

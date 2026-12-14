@@ -64,7 +64,11 @@ func (h httpTool) Execute(ctx context.Context, a action.Action) (action.Result, 
 // claimed and withheld.
 func TestChainCapabilityFindingCitesTheStagesOwnExchange(t *testing.T) {
 	lab := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, "uid=0(root) gid=0(root) groups=0(root)\n")
+		// A genuine before→after transition: the baseline identity, then the
+		// readback after the escalation. A privilege proof is read off the
+		// transition, not off a single uid=0(root) (issue #37).
+		_, _ = io.WriteString(w, "uid=1001(svc-deploy) gid=1001(svc-deploy) groups=1001(svc-deploy)\n"+
+			"uid=0(root) gid=0(root) groups=0(root)\n")
 	}))
 	defer lab.Close()
 

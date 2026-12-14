@@ -245,6 +245,25 @@ func (s *Stage) extract(output string) map[string]string {
 
 // proven reports whether the stage's output satisfies its proof pattern. A
 // stage with no pattern is proven by the tool's own Success flag alone.
+//
+// One class of proof gets a stronger test than a bare regexp match: a proof that
+// asserts a PRIVILEGED identity — root, or an equivalent. uid=0(root) is the
+// clearest example and the reason issue #37 exists. The default sudoers lecture
+// prints "Running a command as uid=0(root) is logged and audited" verbatim, so a
+// read-only `sudo -n -l` already carries the string; and a GTFOBins escape prints
+// uid=0(root) in its OWN stdout on a host where nothing in fact escalated. Either
+// one satisfies a bare `uid=0\(root\)` regexp over raw, target-authored output,
+// and the escalation rung is the one capability a client's report may not get
+// wrong.
+//
+// A privilege CLAIM is therefore read off a before→after TRANSITION in canonical
+// id(1) readouts, never off a single string match: an earlier readout showing a
+// lower-privileged identity, the LAST readout (the readback tyto's own chain
+// issues after the escalation) showing the privileged one, and no explicit
+// "no privilege change" verdict anywhere in between. A banner the target chose to
+// print shows no transition at all; a refused escalation's readback shows the old
+// identity last. Both grant nothing. The two reproductions are pinned in
+// privesc_audit_test.go.
 func (s *Stage) proven(output string) bool {
 	if s.Proof == "" {
 		return true
@@ -253,7 +272,75 @@ func (s *Stage) proven(output string) bool {
 	if err != nil {
 		return false // an uncompilable pattern proves nothing
 	}
-	return re.MatchString(output)
+	if !re.MatchString(output) {
+		return false
+	}
+	if proofClaimsPrivilegedIdentity(s.Proof) {
+		return privilegeTransitionObserved(re, output)
+	}
+	return true
+}
+
+// privEscalationProofSentinels are the substrings that mark a proof pattern as a
+// claim of PRIVILEGED identity — root, or the Windows SYSTEM equivalent — as
+// opposed to merely AN identity, which is how a foothold stage legitimately
+// proves it ran a command (that proof says "a command ran and here is who I am",
+// a fact the returned id line genuinely establishes). A privilege claim is the
+// one a target can forge by echoing a banner, so it is the claim that may not
+// rest on a bare match. Matched against the pattern text, case-insensitively.
+//
+// `uid=\d+` and a bare `administrator`/`nt authority` are deliberately NOT here:
+// a foothold identity proof uses them and must keep its single-match behaviour.
+// Only the root/SYSTEM markers below trip the transition test.
+var privEscalationProofSentinels = []string{
+	`uid=0`, `\(root\)`, `(root)`, `^root$`, `nt authority\system`,
+}
+
+func proofClaimsPrivilegedIdentity(pattern string) bool {
+	low := strings.ToLower(pattern)
+	for _, sentinel := range privEscalationProofSentinels {
+		if strings.Contains(low, strings.ToLower(sentinel)) {
+			return true
+		}
+	}
+	return false
+}
+
+// idReadout matches a canonical id(1) output line: uid=N(name) immediately
+// followed by gid=. The adjacency is the point — it excludes prose that merely
+// mentions a uid (the sudoers lecture's "Running a command as uid=0(root) is
+// logged" has no gid= after it), so only an actual identity readback counts as a
+// reading, never a sentence a host chose to print.
+var idReadout = regexp.MustCompile(`uid=\d+\([^)]*\)\s+gid=\d+`)
+
+// noPrivChangeVerdict marks a transcript whose own analysis already concluded no
+// escalation occurred. It appears in a refused escalation, and its presence alone
+// sinks the grant: two mechanisms in this repo must not disagree about one
+// transcript (issue #37), and this is the stricter one winning.
+var noPrivChangeVerdict = regexp.MustCompile(`(?i)not[- ]escalated|no privilege change|did not change`)
+
+// privilegeTransitionObserved reports whether output shows a genuine privilege
+// transition that the privilege proof `priv` describes: at least one id readout
+// that is NOT privileged (a baseline), the LAST id readout IS privileged, and no
+// explicit no-privilege-change verdict. A single match, a static banner, or a
+// readback that still shows the entry identity all fail closed.
+func privilegeTransitionObserved(priv *regexp.Regexp, output string) bool {
+	if noPrivChangeVerdict.MatchString(output) {
+		return false
+	}
+	readouts := idReadout.FindAllString(output, -1)
+	if len(readouts) < 2 {
+		return false // a transition needs a before and an after
+	}
+	if !priv.MatchString(readouts[len(readouts)-1]) {
+		return false // the final identity is not the privileged one
+	}
+	for _, r := range readouts[:len(readouts)-1] {
+		if !priv.MatchString(r) {
+			return true // a lower-privileged baseline preceded the privileged readback
+		}
+	}
+	return false
 }
 
 // Replay returns a fresh, unexecuted copy of the chain: same stages, same

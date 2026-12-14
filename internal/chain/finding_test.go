@@ -51,7 +51,11 @@ func runOne(t *testing.T, c *Chain, out string, findings int) *Chain {
 // claim a root shell no finding supports.
 func TestGrantedCapabilityContributesAFinding(t *testing.T) {
 	c := New("CH-T", "t", stageFor("s4-privesc", KindPrivilegedExec, `uid=0\(root\)`))
-	done := runOne(t, c, "# id\nuid=0(root) gid=0(root)\n", 0)
+	// A genuine before→after transition: the baseline id, the escape, then the
+	// readback id tyto's chain issues to confirm the session is now root. A bare
+	// "# id\nuid=0(root)" no longer proves the rung — see privesc_audit_test.go.
+	done := runOne(t, c, "uid=1001(svc-deploy) gid=1001(svc-deploy) groups=1001(svc-deploy)\n"+
+		"# tar escape\n# id\nuid=0(root) gid=0(root) groups=0(root)\n", 0)
 
 	if got := done.Stages[0].Status; got != StatusSucceeded {
 		t.Fatalf("stage status = %q, want succeeded", got)
@@ -105,7 +109,11 @@ func TestARepeatedAdapterFindingDoesNotSpeakForTheNextRung(t *testing.T) {
 	c := New("CH-T", "t",
 		stageFor("s2-foothold", KindCommandExec, `uid=`),
 		stageFor("s4-privesc", KindPrivilegedExec, `uid=0\(root\)`))
-	done := runOne(t, c, "uid=0(root) gid=0(root)\n", 1)
+	// runOne replays the same output at every stage: the foothold identity proof
+	// (`uid=`) is satisfied by the baseline readout, and the escalation proof
+	// (`uid=0\(root\)`) by the before→after transition the two readouts form.
+	done := runOne(t, c, "uid=1001(svc-deploy) gid=1001(svc-deploy) groups=1001(svc-deploy)\n"+
+		"uid=0(root) gid=0(root) groups=0(root)\n", 1)
 
 	if n := len(done.Stages[1].AdapterFindings); n != 1 {
 		t.Fatalf("the escalation stage recorded %d adapter identities, want 1", n)
