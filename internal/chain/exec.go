@@ -3,6 +3,7 @@ package chain
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -326,6 +327,50 @@ func (e *Executor) Execute(ctx context.Context, c *Chain) (*Chain, error) {
 			e.record("chain_stage", c, s, nil)
 			continue
 		}
+
+		// R1 — the executor-issued readback is the AUTHORITY for a privilege grant.
+		//
+		// #37 stopped a privilege rung being crossed by a bare uid=0(root) string:
+		// Stage.proven now demands a before→after transition. But that check still
+		// reads the TRANSCRIPT THE STAGE RETURNED, which a target (or a replayed
+		// chain file) can fabricate — a two-reading "baseline … uid=0(root)" blob
+		// passes the string layer with nothing escalated.
+		//
+		// So for a stage that claims a PRIVILEGE tier on an IDENTITY channel
+		// (uid=0/root/SYSTEM — see proofClaimsPrivilegedIdentity), the grant is
+		// keyed on an identity readback TYTO ISSUES ITSELF: its own `id`, run as a
+		// SEPARATE action through the same guard → approval → audit → runner path,
+		// once BEFORE the escalation and once AFTER. The capability is granted only
+		// if the after-readback shows the privileged identity where the
+		// before-readback did not. The returned transcript's #37 transition check
+		// stays as defense in depth; THIS is the authority, on a channel the stage
+		// output did not author.
+		//
+		// A privilege claim that cannot be read back this way FAILS CLOSED: a tool
+		// tyto has no identity-readback for (readbackAction returns false), or one
+		// whose readback does not reflect a persistent change (a one-shot escape or
+		// a non-stateful session leaves the after-readback showing the entry
+		// identity — no transition, no grant). That is the point: a rung that a
+		// separate readback cannot confirm was never a persistent privilege.
+		privID := stageClaimsPrivilegeByIdentity(s)
+		var priv *regexp.Regexp
+		baselinePrivileged := false
+		if privID {
+			priv = regexp.MustCompile(s.Proof) // Validate already proved it compiles
+			out, ok := e.privilegeReadback(ctx, c, s, ra, priv, "readback-baseline")
+			if !ok {
+				s.Status, s.Reason, s.EndedAt = StatusFailed,
+					"privilege stage needs a tyto-issued identity readback as its authority, "+
+						"and none could be taken before the escalation (its action names no shell/"+
+						"session channel tyto can read an identity back through, or the readback was "+
+						"refused): no capability granted", now()
+				markFailed(s, failedStages, deadKinds)
+				e.record("chain_stage", c, s, nil)
+				continue
+			}
+			baselinePrivileged = out
+		}
+
 		res, err := e.Run(ctx, act)
 		s.EndedAt = now()
 		if err != nil {
@@ -370,6 +415,23 @@ func (e *Executor) Execute(ctx context.Context, c *Chain) (*Chain, error) {
 			markFailed(s, failedStages, deadKinds)
 			e.record("chain_stage", c, s, nil)
 			continue
+		}
+
+		// R1 — the authority. The stage's returned transcript passed its proof,
+		// but a privilege-on-identity grant does not rest on it: tyto issues its
+		// own `id` readback now and grants only on a genuine transition that its
+		// OWN probes observed — the after-readback privileged, the before-readback
+		// (taken above) not.
+		if privID {
+			confirmPrivileged, ok := e.privilegeReadback(ctx, c, s, ra, priv, "readback-confirm")
+			if !ok || baselinePrivileged || !confirmPrivileged {
+				s.Status, s.Reason, s.EndedAt = StatusFailed,
+					privilegeReadbackReason(ok, baselinePrivileged, confirmPrivileged), now()
+				markFailed(s, failedStages, deadKinds)
+				e.record("chain_stage", c, s, nil)
+				continue
+			}
+			s.EndedAt = now()
 		}
 
 		// 5. Success: carry state forward, then grant the declared capabilities.
@@ -427,6 +489,128 @@ func markFailed(s *Stage, failed map[string]bool, dead map[Kind]bool) {
 	failed[s.ID] = true
 	for _, g := range s.Gains {
 		dead[g.Kind] = true
+	}
+}
+
+// stageClaimsPrivilegeByIdentity reports whether a stage crosses the PRIVILEGE
+// tier on the forgeable IDENTITY channel — a gain at TierPrivEsc whose proof
+// asserts a privileged identity (uid=0/root/SYSTEM). That is exactly the pair R1
+// puts an executor-issued readback behind: a privilege gain proven some other
+// way (the real-shell ladder reads a root-only FILE, proven by the token's own
+// value, not by an id line) is a different discriminator and is left untouched,
+// because its authority was never a string the target could echo.
+func stageClaimsPrivilegeByIdentity(s *Stage) bool {
+	if s == nil || !proofClaimsPrivilegedIdentity(s.Proof) {
+		return false
+	}
+	for _, g := range s.Gains {
+		if t, _ := TierOf(g.Kind); t == TierPrivEsc {
+			return true
+		}
+	}
+	return false
+}
+
+// readbackAction derives tyto's OWN identity readback from the stage's resolved
+// action: the SAME command-executing adapter, against the SAME session or host,
+// carrying a tyto-chosen read-only `id`. It keys on tyto's own vocabulary — the
+// two adapters that run a shell command — rather than trusting the stage to name
+// a readback path.
+//
+// It returns false when the action names no channel tyto can read an identity
+// back through. The caller then FAILS the privilege grant CLOSED: a privilege
+// claimed over a path tyto cannot independently re-probe is not one this engine
+// will credit. A new command adapter is added here deliberately, not by default.
+func readbackAction(ra StageAction) (StageAction, bool) {
+	switch strings.TrimSpace(ra.Tool) {
+	case "shellsession":
+		// Only a RUN against an already-open session reflects persistent state; a
+		// session name is what binds the readback to the same shell the escalation
+		// used. Without one there is nothing to read back through.
+		session := strings.TrimSpace(ra.Params["session"])
+		if session == "" {
+			return StageAction{}, false
+		}
+		return StageAction{Tool: "shellsession", Target: ra.Target,
+			Params: map[string]string{"op": "run", "session": session, "command": "id"}}, true
+	case "cmdexec":
+		// A one-shot command channel on the same host. A readback issued this way
+		// only reads back a privilege that actually PERSISTS on the far side: if
+		// the escalation was a one-shot escape that did not, the separate `id`
+		// reads the entry identity and the grant fails closed, which is correct.
+		return StageAction{Tool: "cmdexec", Target: ra.Target,
+			Params: map[string]string{"command": "id"}}, true
+	default:
+		return StageAction{}, false
+	}
+}
+
+// privilegeReadback issues tyto's own `id` as a SEPARATE action — guarded,
+// audited, dispatched down the same runner — and reports whether its isolated
+// output shows the privileged identity priv. ok is false when no readback could
+// be built, the guard denied it, or it did not run cleanly (a denied or held
+// readback fails the grant closed). The guard is asked here, on this action,
+// exactly as it is for a stage: the readback adds a refusal path, never a bypass.
+func (e *Executor) privilegeReadback(ctx context.Context, c *Chain, s *Stage, ra StageAction,
+	priv *regexp.Regexp, suffix string) (privileged, ok bool) {
+	rb, canRead := readbackAction(ra)
+	if !canRead || e.Run == nil {
+		return false, false
+	}
+	act := action.Action{
+		ID:     c.ID + "/" + s.ID + "/" + suffix,
+		Tool:   rb.Tool,
+		Target: rb.Target,
+		Params: rb.Params,
+		Rationale: "R1 executor-issued identity readback: tyto's own guarded `id`, the authority " +
+			"for a privilege grant on a channel the stage's returned output did not author",
+	}
+	dec := e.Guard.Evaluate(act)
+	e.record("chain_stage_readback", c, s, map[string]any{
+		"readback_action": act.ID, "readback_tool": act.Tool, "readback_target": act.Target,
+		"readback_command": "id", "verdict": dec.Verdict.String(), "guard_reason": dec.Reason})
+	if dec.Verdict == guard.VerdictDeny {
+		return false, false
+	}
+	res, err := e.Run(ctx, act)
+	if err != nil || res == nil || !res.Success {
+		return false, false
+	}
+	return readbackShowsPrivilege(priv, res.Output), true
+}
+
+// readbackShowsPrivilege reports whether a readback's isolated output carries a
+// canonical id(1) readout matching the privilege pattern. It reuses idReadout so
+// a banner a host chose to print ("…uid=0(root) is logged…", no gid= after it)
+// is not mistaken for an identity reading on the readback channel either.
+func readbackShowsPrivilege(priv *regexp.Regexp, output string) bool {
+	if priv == nil {
+		return false
+	}
+	for _, r := range idReadout.FindAllString(output, -1) {
+		if priv.MatchString(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// privilegeReadbackReason spells out why an executor readback refused a grant,
+// so the chain record and the report say which half of the authority failed.
+func privilegeReadbackReason(ok, baselinePrivileged, confirmPrivileged bool) string {
+	switch {
+	case !ok:
+		return "the executor's own identity readback after the escalation could not be " +
+			"taken (no readback channel, or the guard/approval refused it): no capability granted"
+	case baselinePrivileged:
+		return "the baseline identity readback tyto issued BEFORE the escalation already showed " +
+			"the privileged identity, so no transition was crossed by this stage: no capability granted"
+	case !confirmPrivileged:
+		return "the identity readback tyto issued AFTER the escalation did not show the " +
+			"privileged identity — the stage's returned transcript claimed a privilege its own " +
+			"session does not hold: no capability granted"
+	default:
+		return "privilege readback authority not satisfied: no capability granted"
 	}
 }
 

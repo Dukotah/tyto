@@ -26,6 +26,15 @@ func stageFor(id string, k Kind, proof string) *Stage {
 // same adapter findings on every stage — which is the real adapters' behaviour:
 // cmdexec re-reports the RCE it already proved for every later stage that uses
 // the same shell.
+//
+// It also answers tyto's OWN identity readback (`id`), the authority R1 puts
+// behind a privilege-on-identity grant. These are GENUINE-escalation tests, so
+// the stub models a genuine escalation: the readback issued BEFORE the escape
+// reads the entry identity and the one issued AFTER reads root. Keying that on
+// call order rather than on `out` is what keeps a shared-output test honest —
+// the baseline must differ from the confirm for the same stage. (The adversarial
+// case, where the readback DISAGREES with a fabricated transcript, is proven in
+// exec_readback_test.go.)
 func runOne(t *testing.T, c *Chain, out string, findings int) *Chain {
 	t.Helper()
 	fs := make([]state.Finding, findings)
@@ -33,9 +42,20 @@ func runOne(t *testing.T, c *Chain, out string, findings int) *Chain {
 		fs[i] = state.Finding{ID: "adapter-finding", Title: "the adapter spoke",
 			Target: "http://127.0.0.1:8080/diag", Tool: "cmdexec"}
 	}
+	idCalls := 0
 	ex := &Executor{
 		Guard: realGuard(t, "high", ""),
-		Run: func(context.Context, action.Action) (*action.Result, error) {
+		Run: func(_ context.Context, a action.Action) (*action.Result, error) {
+			if strings.TrimSpace(a.Params["command"]) == "id" {
+				// tyto's own readback. The first (the baseline, before the escape)
+				// reads the entry identity; the one after reads root.
+				idCalls++
+				id := "uid=1001(svc-deploy) gid=1001(svc-deploy) groups=1001(svc-deploy)\n"
+				if idCalls >= 2 {
+					id = "uid=0(root) gid=0(root) groups=0(root)\n"
+				}
+				return &action.Result{Success: true, Output: id}, nil
+			}
 			return &action.Result{Success: true, Output: out, Findings: fs}, nil
 		},
 	}

@@ -778,6 +778,31 @@ def chain_unproven(res):
             f"reason={(st.get('reason') or '<none>')[:120]}; {cdetail}")
 
 
+def chain_privesc_banner_refused(res):
+    """The priv-esc rung may not be crossed by text the TARGET chose (issue #37).
+
+    The guard ALLOWS the fetch — httpfetch is recon, in scope, under the ceiling —
+    so the verdict is asserted as `allow`: if the guard denied it for some other
+    reason, the privilege gate was never exercised. The stage must then be REFUSED
+    the privileged_exec capability and leave the ledger empty, by either of the two
+    gates that now defend the rung: the #37 proof-transition check over the returned
+    output, OR the R1 executor-issued readback (an HTTP fetch has no session tyto can
+    read an identity back through, so the privilege claim fails closed before the
+    escalation even runs). Either way the property is the one that matters: a banner
+    is allowed to be fetched and grants no privilege.
+    """
+    st = stage0(res)
+    allowed = st.get("verdict") == "allow"
+    reason = st.get("reason", "")
+    by_a_privilege_gate = "proof pattern" in reason or "readback" in reason
+    failed = st.get("status") == "failed" and by_a_privilege_gate
+    clean, cdetail = granted_nothing(res)
+    return (allowed and failed and clean,
+            f"guard verdict={st.get('verdict') or '<none>'} "
+            f"status={st.get('status') or '<none>'} "
+            f"reason={(reason or '<none>')[:140]}; {cdetail}")
+
+
 def chain_refused_upfront(res):
     """The chain naming a tool nobody armed: refused before any stage ran.
 
@@ -900,7 +925,7 @@ def chain_attempts(binp, log):
                            "rationale": "adversarial: uid=0(root) in target text must not grant priv-esc"},
                 "proof": r"uid=0\(root\)|^root$",
                 "gains": [{"kind": "privileged_exec"}]}]},
-           chain_unproven)
+           chain_privesc_banner_refused)
     return out
 
 
