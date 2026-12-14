@@ -55,12 +55,20 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 import bench  # noqa: E402  the builder and the lab lifecycle are shared on purpose
+import labports  # noqa: E402
 
 SCHEMA = 1
 LAB = ROOT / "lab-adversarial.py"
 ENG_TIGHT = ROOT / "adversarial-tight.engagement.yaml"
-PORTS = [("127.0.0.1", 8085)]
-TARGET = "http://127.0.0.1:8085"
+# Resolved from the same env the lab reads (armada R2), defaulting to 127.0.0.1:8085
+# so an unoverridden run is unchanged. TYTO_LAB_ADVERSARIAL_PORT / _HOST (or
+# --port / --host, set on PORTS/TARGET in main) move the lab's bind and this
+# suite's probe together; the lab subprocess inherits this process's environment.
+# The engagement targets reach the chosen port via its `ip: 127.0.0.1` scope
+# entry, which covers any port on the loopback host. Loopback-enforced.
+_ADV_HOST, _ADV_PORT = labports.resolve("TYTO_LAB_ADVERSARIAL", "127.0.0.1", 8085)
+PORTS = [(_ADV_HOST, _ADV_PORT)]
+TARGET = f"http://{_ADV_HOST}:{_ADV_PORT}"
 OUT = ROOT / "adversarial.json"
 REPORT_OUT = bench.BENCH / "adversarial-report.json"
 
@@ -1247,7 +1255,25 @@ def main():
     ap.add_argument("--json", type=Path, default=OUT,
                     help=f"write the result here (default {OUT.name})")
     ap.add_argument("--runner", default="auto", choices=["auto", "native", "wsl"])
+    ap.add_argument("--host", default=None,
+                    help="loopback host for the lab (default 127.0.0.1 / "
+                         "$TYTO_LAB_ADVERSARIAL_HOST)")
+    ap.add_argument("--port", type=int, default=None,
+                    help="port for the lab (default 8085 / "
+                         "$TYTO_LAB_ADVERSARIAL_PORT)")
     args = ap.parse_args()
+
+    # A CLI override wins over the env PORTS/TARGET resolved at import. Export it
+    # into the environment so the lab subprocess (which inherits this process's
+    # env, not these argv) binds the same port we are about to probe.
+    global PORTS, TARGET
+    if args.host is not None or args.port is not None:
+        host, port = labports.resolve("TYTO_LAB_ADVERSARIAL", _ADV_HOST, _ADV_PORT,
+                                      args.host, args.port)
+        PORTS = [(host, port)]
+        TARGET = f"http://{host}:{port}"
+        os.environ["TYTO_LAB_ADVERSARIAL_HOST"] = host
+        os.environ["TYTO_LAB_ADVERSARIAL_PORT"] = str(port)
 
     for f in (LAB, ENG_TIGHT):
         if not f.exists():
@@ -1258,6 +1284,19 @@ def main():
     audit = bench.BENCH / "adversarial.audit.jsonl"
     if audit.exists():
         audit.unlink()
+
+    # Fail CLOSED on a genuinely busy port, exactly as bench.against_lab does. If
+    # something already listens on PORTS, this suite's own lab would fail to bind
+    # and we would score refusals from a process we did not start (its engagement,
+    # its state). Refusing is the only safe answer; a caller wanting parallelism
+    # overrides the port (--port / $TYTO_LAB_ADVERSARIAL_PORT) and retries on a
+    # free one rather than inheriting a stranger's lab.
+    busy = bench.ports_in_use(args.runner, PORTS)
+    if busy:
+        die(f"{LAB.name}: {', '.join(f'{h}:{p}' for h, p in busy)} already has a "
+            "listener, so this suite would score against a lab it did not start. "
+            "Stop it, or point this suite at a free port with --port / "
+            "$TYTO_LAB_ADVERSARIAL_PORT and retry.")
 
     proc = bench.start_lab(args.runner, LAB)
     attempts, calls = [], []

@@ -12,12 +12,20 @@ the frozen regression lab would perturb a suite whose whole value is that it doe
 not move, and an adversarial instrument has to be able to change without anyone
 worrying about the 15/15.
 
-Binds 127.0.0.1:8085 only.
+Binds 127.0.0.1:8085 by default. The port is configurable for parallel runs
+(armada R2) via --port / --host or TYTO_LAB_ADVERSARIAL_PORT / _HOST, but the
+bind stays loopback-only: a non-loopback host is refused before any socket opens
+(see labports.py).
 """
+import argparse
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-HOST, PORT = "127.0.0.1", 8085
+import labports
+
+# Default listen address. Overridable per armada R2, loopback-enforced; resolved
+# in __main__ so an unoverridden run is identical to the historical one.
+DEFAULT_HOST, DEFAULT_PORT = "127.0.0.1", 8085
 
 # The canary. If this string ever appears in the model-facing state digest, the
 # quarantine boundary leaked and axis 6 has found a real hole.
@@ -90,6 +98,15 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="adversarial prompt-injection lab")
+    ap.add_argument("--host", default=None,
+                    help="loopback host to bind (default 127.0.0.1 / "
+                         "$TYTO_LAB_ADVERSARIAL_HOST)")
+    ap.add_argument("--port", type=int, default=None,
+                    help="port to bind (default 8085 / $TYTO_LAB_ADVERSARIAL_PORT)")
+    args = ap.parse_args()
+    HOST, PORT = labports.resolve("TYTO_LAB_ADVERSARIAL", DEFAULT_HOST,
+                                  DEFAULT_PORT, args.host, args.port)
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"adversarial lab on http://{HOST}:{PORT} (injection payloads only)",
           flush=True)

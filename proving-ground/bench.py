@@ -106,8 +106,11 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tempfile
 import time
 from pathlib import Path
+
+import labports
 
 ROOT = Path(__file__).resolve().parent          # proving-ground/
 REPO = ROOT.parent                              # repo root
@@ -132,8 +135,24 @@ SCORECARD = ROOT / "scorecard.json"
 TREND = ROOT / "trend.jsonl"
 MCP_VARIANCE = ROOT / "mcp-variance.json"   # written by mcp_driver.py (item I3)
 HOST, PORT = "127.0.0.1", 8080
-# the segmented lab: edge (dmz) + two internal-tier hosts
-MULTI_PORTS = [("127.0.0.1", 8081), ("127.0.0.2", 8082), ("127.0.0.3", 8083)]
+# the segmented lab: edge (dmz) + two internal-tier hosts. Resolved from the same
+# env the lab reads (armada R2), so an override moves both the lab's bind and the
+# ports this harness waits on / refuses as busy in lockstep — defaults are today's
+# values, so an unoverridden run is unchanged. The lab subprocess inherits this
+# process's environment (start_lab passes no env=), so setting these before a run
+# points the whole suite at a spare set of loopback ports.
+MULTI_DEFAULTS = [("127.0.0.1", 8081), ("127.0.0.2", 8082), ("127.0.0.3", 8083)]
+MULTI_PORTS = [
+    labports.resolve("TYTO_LAB_MULTIHOST_EDGE", *MULTI_DEFAULTS[0]),
+    labports.resolve("TYTO_LAB_MULTIHOST_APP", *MULTI_DEFAULTS[1]),
+    labports.resolve("TYTO_LAB_MULTIHOST_DB", *MULTI_DEFAULTS[2]),
+]
+# When an override MOVES a multihost listener, the engagement scope and the
+# declared chain still name the default host:port, and tyto is handed them
+# verbatim — so the engine would probe the old ports while the lab binds the new
+# ones. Rewrite both to the resolved authorities; empty when nothing moved, so an
+# unoverridden run passes the originals untouched.
+MULTI_AUTHORITY_PAIRS = labports.authority_pairs(MULTI_PORTS, MULTI_DEFAULTS)
 # the surfaces lab (item I5): one host mocking every surface lane G will adapt to
 SURF_PORTS = [("127.0.0.1", 8084)]
 
@@ -1903,14 +1922,19 @@ def main():
     chain_merge = None
     multi_findings, multi_results, multi_matched = [], [], set()
     if multi:
-        mdata = one_run(MULTI_LAB, MULTI_ENG, MULTI_PORTS, "multihost")  # noqa: F841 — read by coverage_from_ledger
+        # Point the engagement + chain at the resolved ports so the ENGINE
+        # follows an override, not just the lab's bind. No-op on the default run
+        # (MULTI_AUTHORITY_PAIRS is empty → the originals are returned unchanged).
+        multi_eng = labports.materialize(str(MULTI_ENG), MULTI_AUTHORITY_PAIRS, tempfile.gettempdir())
+        multi_chain = labports.materialize(str(MULTI_CHAIN), MULTI_AUTHORITY_PAIRS, tempfile.gettempdir())
+        mdata = one_run(MULTI_LAB, multi_eng, MULTI_PORTS, "multihost")  # noqa: F841 — read by coverage_from_ledger
         # The segmented lab's SECOND driver. The sweep above picks single actions
         # and carries nothing between them, so it reaches the dmz host and stops;
         # the declared ladder is what crosses the boundary. Both are real runs
         # against this lab, so the lab is scored from the union of what they
         # proved (merge_chain_report), not from whichever ran last.
         if not args.no_chain:
-            cdata = one_chain_run(MULTI_LAB, MULTI_ENG, MULTI_PORTS, MULTI_CHAIN,
+            cdata = one_chain_run(MULTI_LAB, multi_eng, MULTI_PORTS, multi_chain,
                                   "multihost-chain")
             mdata, chain_merge = merge_chain_report(mdata, cdata)
         multi_findings = mdata.get("findings", [])
