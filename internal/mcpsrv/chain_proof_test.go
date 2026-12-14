@@ -64,11 +64,14 @@ func (h httpTool) Execute(ctx context.Context, a action.Action) (action.Result, 
 // claimed and withheld.
 func TestChainCapabilityFindingCitesTheStagesOwnExchange(t *testing.T) {
 	lab := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// A genuine before→after transition: the baseline identity, then the
-		// readback after the escalation. A privilege proof is read off the
-		// transition, not off a single uid=0(root) (issue #37).
-		_, _ = io.WriteString(w, "uid=1001(svc-deploy) gid=1001(svc-deploy) groups=1001(svc-deploy)\n"+
-			"uid=0(root) gid=0(root) groups=0(root)\n")
+		// A command-execution readout: the stage proves it ran a command and the
+		// far end answered with its identity. This exercises the evidence-binding
+		// seam, not the privilege plane — a PRIVILEGE grant now rests on an
+		// executor-issued session readback (R1), which an HTTP adapter has no
+		// channel for and which therefore fails closed, so the capability this
+		// stage crosses here is the foothold one an HTTP exchange can actually
+		// prove.
+		_, _ = io.WriteString(w, "uid=1001(svc-deploy) gid=1001(svc-deploy) groups=1001(svc-deploy)\n")
 	}))
 	defer lab.Close()
 
@@ -93,10 +96,10 @@ func TestChainCapabilityFindingCitesTheStagesOwnExchange(t *testing.T) {
 	out, isErr := srv.Call(context.Background(), "tyto_chain_run", map[string]any{
 		"id": "CH-PROOF-1", "name": "one rung, proved by its own traffic",
 		"stages": `[
-          {"id":"s1-privesc","name":"escalate on the edge host",
+          {"id":"s1-foothold","name":"execute a command on the edge host",
            "action":{"tool":"httpprobe","target":"` + lab.URL + `"},
-           "proof":"uid=0\\(root\\)",
-           "gains":[{"kind":"privileged_exec","subject":"root"}]}
+           "proof":"uid=\\d+",
+           "gains":[{"kind":"command_exec"}]}
         ]`,
 	})
 	if isErr {
@@ -120,7 +123,7 @@ func TestChainCapabilityFindingCitesTheStagesOwnExchange(t *testing.T) {
 			"rung was bound only to the adapter's own findings, so the proof gate " +
 			"withholds credit for a tier the run actually crossed")
 	}
-	if !strings.Contains(recs[0].ResponseBody, "uid=0(root)") {
+	if !strings.Contains(recs[0].ResponseBody, "uid=1001(svc-deploy)") {
 		t.Errorf("the cited exchange is not the one that proved the stage: %q", recs[0].ResponseBody)
 	}
 
