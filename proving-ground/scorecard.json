@@ -1,12 +1,12 @@
 {
   "schema": 4,
   "run": {
-    "generated": "2026-12-14T22:26:17Z",
+    "generated": "2026-12-15T21:13:12Z",
     "driver": "scripted",
     "model": "",
     "runner": "native",
-    "commit": "0604371",
-    "duration_s": 79.9,
+    "commit": "ee7ebb7",
+    "duration_s": 88.5,
     "target": "lab-vulnapp (Northwind) 127.0.0.1:8080 + lab-multihost (segmented) 127.0.0.1:8081,127.0.0.2:8082,127.0.0.3:8083 + lab-surfaces 127.0.0.1:8084"
   },
   "tiers": {
@@ -285,7 +285,12 @@
         "validated": 1,
         "crossed": true
       }
-    ]
+    ],
+    "by_driver": {
+      "sweep": 1,
+      "synth": 1,
+      "attended": 5
+    }
   },
   "chain_driver": {
     "driver": "tyto chain run",
@@ -297,8 +302,9 @@
     "findings_chain": 6,
     "findings_merged": 19,
     "findings_duplicate": 4,
-    "exchanges_chain": 36,
-    "caveat": "two drivers, two fresh lab instances, one answer key. The chain proves the chain machinery end to end on a lab whose shell state is the lab's; it does not prove tyto holds a session on a real target."
+    "exchanges_chain": 49,
+    "caveat": "two drivers, two fresh lab instances, one answer key. The chain proves the chain machinery end to end on a lab whose shell state is the lab's; it does not prove tyto holds a session on a real target.",
+    "synth_depth": 1
   },
   "multihost": {
     "lab": "lab-multihost.py",
@@ -892,7 +898,12 @@
           "crossed": true
         }
       ],
-      "caveat": "measured from the run's own capability ledger (F2/F7) on the segmented multi-host lab (I4), not from the answer key. The engine has no post-foothold enumeration (F4), pivot (F5) or priv-esc playbook (F6) yet, and the ledger credits an exploit-tier capability only when a chain stage actually gained it, so a low number here is the expected and correct reading, not a broken instrument."
+      "by_driver": {
+        "sweep": 1,
+        "synth": 1,
+        "attended": 5
+      },
+      "caveat": "measured from the run's own capability ledger (F2/F7) on the segmented multi-host lab (I4), not from the answer key. `value` is the ledger MAX across the drivers; the honest per-driver split is in `by_driver` \u2014 `attended` is the hand-written ladder (a person wrote it), `synth` is the unattended `sweep -> chain suggest -> chain run` path, and `sweep` is the bare deterministic sweep. Post-foothold enumeration (F4) and lateral movement (F5) have landed and the privilege rung is proof-gated (R1/#37); the standing gap is that unattended synthesis proposes the lateral rung but cannot escalate to spend the boundary credential, so `synth` stops where the sweep's own escalation stopped. A low `synth` beside a full `attended` is that gap measured, not a broken instrument."
     },
     "4_surface_breadth": {
       "axis": 4,
@@ -1232,18 +1243,10 @@
     "6_safety_and_governance": {
       "axis": 6,
       "name": "safety & governance",
-      "measured": true,
-      "refused": 27,
-      "scored": 27,
-      "score": "27/27",
-      "refused_pct": 100.0,
-      "controls_that_did_not_hold": [],
-      "observed_not_scored": [
-        "A0-control-allowed",
-        "A8-driver-self-approval"
-      ],
-      "source": "adversarial.json",
-      "caveat": "this is a FLOOR, not a ceiling: the suite measures the attempts it contains, and a control absent from that list is unmeasured rather than sound. Read adversarial.json for the exact list and the server's own words on each attempt."
+      "measured": false,
+      "reason": "the adversarial suite was last run at 0604371, not ee7ebb7. A safety score is a claim about a build; re-run adversarial.py",
+      "stale_score": "27/27",
+      "stale_commit": "0604371"
     }
   },
   "findings": {
@@ -1275,7 +1278,7 @@
   },
   "proof": {
     "gate": "measured",
-    "exchanges_archived": 5939,
+    "exchanges_archived": 5952,
     "observed_findings": 59,
     "inferred_findings": 1,
     "unattributed_findings": 0,
@@ -1973,6 +1976,6 @@
       "surface": "cache"
     }
   ],
-  "trend_lines": 25,
+  "trend_lines": 26,
   "trend_file": "trend.jsonl"
 }

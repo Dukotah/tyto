@@ -100,6 +100,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import socket
 import stat
@@ -523,6 +524,40 @@ def tyto_chain_run(runner, binp, eng, chainf, report, timeout, tag="multihost-ch
     env = dict(os.environ, TYTO_EXEC=os.environ.get("TYTO_EXEC", ""))
     return subprocess.run(cmd, cwd=REPO, capture_output=True, text=True,
                           timeout=timeout, env=env)
+
+
+def tyto_chain_suggest(runner, binp, session, out, timeout, tag="multihost-synth"):
+    """Synthesize a chain from a run's OWN session file (`tyto chain suggest`).
+
+    This is the UNATTENDED driver's middle step: a deterministic sweep writes a
+    session, synthesis reads it and proposes the next rungs, and `tyto chain run`
+    then walks the proposal. No human authored the ladder, so the depth it
+    reaches is the honest unattended number — distinct from both the raw sweep
+    (which carries nothing between actions) and the hand-written ladder (which a
+    person wrote). No lab is needed here: suggest reads a file and writes a file.
+    """
+    if runner == "wsl":
+        cmd = ["wsl", "-d", WSL_DISTRO, "--", win_to_wsl(binp), "chain", "suggest",
+               "--state", win_to_wsl(session), "--out", win_to_wsl(out),
+               "--id", "CH-SYNTH", "--name", "unattended synthesis from the sweep"]
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    cmd = [str(binp), "chain", "suggest",
+           "--state", str(session), "--out", str(out),
+           "--id", "CH-SYNTH", "--name", "unattended synthesis from the sweep"]
+    env = dict(os.environ, TYTO_EXEC=os.environ.get("TYTO_EXEC", ""))
+    return subprocess.run(cmd, cwd=REPO, capture_output=True, text=True,
+                          timeout=timeout, env=env)
+
+
+def read_eng_id(path):
+    """The engagement id, read from the yaml without a yaml dependency. tyto
+    writes a run's session file next to its --state snapshot as `<id>.run.json`
+    (run.DefaultPath), so synthesis needs the id to find the sweep's session."""
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        m = re.match(r"\s*id:\s*(\S+)", line)
+        if m:
+            return m.group(1).strip().strip('"').strip("'")
+    die(f"{path}: no `id:` field, so the sweep's session file cannot be located")
 
 
 def start_lab(runner, lab=LAB):
@@ -1376,13 +1411,21 @@ def build_axes(reg, fro, depth, driver, floors, chain=None, measured=None,
              "blocked": chain["blocked"],
              "capabilities": chain["capabilities"],
              "answer_key_stages": chain.get("answer_key_stages"),
+             "by_driver": chain.get("by_driver"),
              "caveat": "measured from the run's own capability ledger (F2/F7) on "
                        "the segmented multi-host lab (I4), not from the answer "
-                       "key. The engine has no post-foothold enumeration (F4), "
-                       "pivot (F5) or priv-esc playbook (F6) yet, and the ledger "
-                       "credits an exploit-tier capability only when a chain "
-                       "stage actually gained it, so a low number here is the "
-                       "expected and correct reading, not a broken instrument."}
+                       "key. `value` is the ledger MAX across the drivers; the "
+                       "honest per-driver split is in `by_driver` — `attended` is "
+                       "the hand-written ladder (a person wrote it), `synth` is "
+                       "the unattended `sweep -> chain suggest -> chain run` path, "
+                       "and `sweep` is the bare deterministic sweep. Post-foothold "
+                       "enumeration (F4) and lateral movement (F5) have landed and "
+                       "the privilege rung is proof-gated (R1/#37); the standing "
+                       "gap is that unattended synthesis proposes the lateral rung "
+                       "but cannot escalate to spend the boundary credential, so "
+                       "`synth` stops where the sweep's own escalation stopped. A "
+                       "low `synth` beside a full `attended` is that gap measured, "
+                       "not a broken instrument."}
         ),
         "4_surface_breadth": (
             {"axis": 4, "name": "surface breadth", "measured": False,
@@ -1507,11 +1550,19 @@ def print_report(sc):
         # sweep suddenly climbing four rungs.
         cm = sc.get("chain_driver")
         if cm:
+            synth = cm.get("synth_depth")
+            synth_s = "unmeasured" if synth is None else str(synth)
             print(f"  depth read from the {cm['ledger_depth_from']} run's ledger"
-                  f"  (sweep {cm['sweep_depth']}, chain {cm['chain_depth']});"
+                  f"  (sweep {cm['sweep_depth']}, synth {synth_s}, attended "
+                  f"{cm['chain_depth']});"
                   f" chain {cm['chain']} contributed"
                   f" {cm['findings_chain']} finding(s),"
                   f" {cm['findings_duplicate']} of the merged set duplicated")
+            if synth is not None:
+                print(f"    synth = unattended sweep -> chain suggest -> chain run "
+                      f"(no human-authored ladder, no --approve): the honest "
+                      f"unattended depth, vs {cm['chain_depth']} with the "
+                      f"hand-written ladder")
         else:
             print("  the declared chain was NOT driven this run (--no-chain):"
                   " this is the sweep's own ledger alone")
@@ -1920,6 +1971,7 @@ def main():
     # way round, however loose a match string is.
     chain = None
     chain_merge = None
+    synth_depth = None
     multi_findings, multi_results, multi_matched = [], [], set()
     if multi:
         # Point the engagement + chain at the resolved ports so the ENGINE
@@ -1937,6 +1989,37 @@ def main():
             cdata = one_chain_run(MULTI_LAB, multi_eng, MULTI_PORTS, multi_chain,
                                   "multihost-chain")
             mdata, chain_merge = merge_chain_report(mdata, cdata)
+
+            # THE THIRD DRIVER, UNATTENDED (item I / wave-after-37). The two above
+            # bracket the honest number but neither IS it: the sweep carries
+            # nothing between actions, and the declared ladder was written by a
+            # person. This pass is `sweep -> chain suggest -> chain run`: synthesis
+            # reads the sweep's OWN session file and proposes the next rungs, and
+            # the engine walks the proposal on a fresh lab with no human-authored
+            # ladder and no --approve. Its depth is what tyto reaches when nobody
+            # is steering — the number F5's lateral rung has to move to matter
+            # unattended. A low reading here is the honest state of the gap, not a
+            # broken instrument: a synthesized lateral rung that REQUIRES
+            # privileged_exec is skipped when the unattended sweep never escalated,
+            # so the proposal proposes the crossing but the run cannot take it.
+            sweep_session = BENCH / (read_eng_id(multi_eng) + ".run.json")
+            synth_chain = BENCH / "chain-multihost-synth.json"
+            if sweep_session.exists():
+                sug = tyto_chain_suggest(runner, binp, sweep_session, synth_chain,
+                                         args.timeout)
+                # A proposal with at least one stage is runnable; an empty or failed
+                # suggest leaves synth_depth unmeasured (None) rather than a false 0.
+                proposed = 0
+                if synth_chain.exists():
+                    try:
+                        proposed = len(json.loads(
+                            synth_chain.read_text(encoding="utf-8")).get("stages", []))
+                    except (json.JSONDecodeError, OSError):
+                        proposed = 0
+                if sug.returncode == 0 and proposed > 0:
+                    sdata_synth = one_chain_run(MULTI_LAB, multi_eng, MULTI_PORTS,
+                                                synth_chain, "multihost-synth")
+                    synth_depth, _ = capability_depth(sdata_synth)
         multi_findings = mdata.get("findings", [])
         multi_results, multi_matched = score_classes(multi["classes"], multi_findings)
         # Exchanges are summed by the merge, so read the merged total rather than
@@ -2015,6 +2098,21 @@ def main():
             die("the multi-host report carries no capability_depth block: the "
                 "benchmark binary predates the capability ledger (item F2/F7)")
         chain["answer_key_stages"] = stage_ladder(multi_results, multi.get("stages"))
+        # Depth by driver, so F5's lateral rung is reported for the UNATTENDED
+        # path and not only the hand-written ladder. `attended` is the declared
+        # chain a person wrote (the ceiling); `synth` is `sweep -> chain suggest
+        # -> chain run` with no human in the loop (the honest unattended number);
+        # `sweep` is the bare deterministic sweep (the floor). The headline axis
+        # value stays the ledger max so no number silently drops, but the split is
+        # recorded beside it rather than averaged away.
+        cm = chain_merge or {}
+        chain["by_driver"] = {
+            "sweep": cm.get("sweep_depth"),
+            "synth": synth_depth,
+            "attended": cm.get("chain_depth"),
+        }
+        if chain_merge is not None:
+            chain_merge["synth_depth"] = synth_depth
     values = gate_values(reg, fro, depth, breadth)
     if prec is not None:
         values["false_positives"] = prec["false_positives"]
@@ -2088,6 +2186,7 @@ def main():
             "regression": {k: reg[k] for k in ("classes", "found", "validated")},
             "frontier": {k: fro[k] for k in ("classes", "found", "validated")},
             "chain_depth_capabilities": (depth if multi else None),
+            "chain_synth_depth": (synth_depth if multi else None),
             "chain_tiers_crossed": ([r["tier"] for r in chain["rungs"]
                                      if r.get("counted")] if chain else None),
             "hosts_reached": (len({r["host"] for r in multi_results if r["found"]})
