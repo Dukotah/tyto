@@ -1,8 +1,27 @@
 # ROADMAP-POST37 — the wave after the privilege-proof fix
 
-**Written:** 2026-12-14 · **Status:** `main` is green; issue #37 is closed by PR #39.
+**Written:** 2026-12-14 · **Updated:** 2026-12-15 · **Status:** this wave is DONE.
+Everything §1–§3 planned has landed on `main`; §4 is the standing owner-gated remainder.
 **Audience:** the next session (a fresh Claude Code operator driving tyto over MCP) and
 the owner reviewing its output.
+
+> **2026-12-15 — DELIVERED.** The single-operator capability frontier is closed and
+> the platform gap is closed with it.
+>
+> - **Wave R — DONE.** R1 (executor-issued readback) merged as **PR #41**; R2
+>   (configurable lab ports) merged as **PR #42**.
+> - **F5 (lateral movement) — DONE, PR #43.** The crossing rests on a refused-without
+>   / allowed-with access differential tyto frames for itself; two independent-audit
+>   findings are pinned as regressions. All five tiers now prove two-sidedly.
+> - **Wave I (unattended depth as its own column) — DONE, PR #44.** `bench.py` drives
+>   `sweep → chain suggest → chain run` and reports `by_driver {sweep 1, synth 1,
+>   attended 5}`; the stale axis-3 caveat is corrected.
+> - **B3 (scoped, concurrent sub-runs) — DONE, PR #45.** `internal/orchestrator` +
+>   `tyto sweep`; sub-runs are strict scope subsets of the parent, share one rate
+>   authority, and carry audit parentage. Guard item `A22-subrun-no-scope-widening`.
+>
+> Gates on `main`: `go test ./...` 125 pkgs ok · `bench.py` GATE PASS, precision 100% ·
+> `adversarial.py --gate` 28/28. **The only open items are §4 (owner-gated).**
 
 This sits beside [`ARMADA-100.md`](ARMADA-100.md) (the 100-item backlog and the §4
 fence), [`LOOP-STATE.md`](LOOP-STATE.md) (the live position) and
@@ -47,7 +66,7 @@ busy lab port — they are a SERIAL step, so kill any labs a previous run left u
 
 ---
 
-## 1. Wave R — harden the proof plane (do this BEFORE F5 leans on depth)
+## 1. Wave R — harden the proof plane (do this BEFORE F5 leans on depth) — ✅ DONE (PR #41, #42)
 
 **R1 — executor-issued readback (the #37 residual, and the real close).** `proven` still
 works on the stage transcript, so a fully fabricated two-reading transcript would pass the
@@ -66,7 +85,7 @@ next armada. No guard surface touched.
 
 ---
 
-## 2. Wave F/B — the capability frontier (now unblocked)
+## 2. Wave F/B — the capability frontier (now unblocked) — ✅ DONE (F5 PR #43, B3 PR #45)
 
 **F5 — lateral movement.** Cross from the edge host to the identified internal host F4
 already named (`127.0.0.2:8082`), proving `network_pivot` on a channel tyto framed, not a
@@ -83,7 +102,7 @@ guard item.
 
 ---
 
-## 3. Wave I — make the ruler measure both drivers
+## 3. Wave I — make the ruler measure both drivers — ✅ DONE (PR #44)
 
 **I — unattended depth as a scored axis.** Axis 3 reads 5/5 attended and 1/5 unattended;
 the honest next number is the unattended driver (`sweep → chain suggest → chain run`)

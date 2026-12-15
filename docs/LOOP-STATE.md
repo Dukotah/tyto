@@ -6,6 +6,63 @@ iterations compound instead of re-deriving. The ranked backlog lives in
 
 ---
 
+> **2026-12-15 — LIVE POSITION. Read this block first; everything below it is
+> history, including the 2026-12-12 block that used to be the live one.** The
+> single-operator capability frontier is CLOSED and the platform gap B3 named is
+> closed with it. Four PRs merged to `main` since #37 was fixed:
+>
+> - **#43 F5 — lateral movement.** A synthesized lateral stage crosses a
+>   segmentation boundary only on a REFUSED-without / ALLOWED-with access
+>   differential tyto frames for itself (its own credential-less baseline, a
+>   guarded + audited action), never on a status line the far side authored —
+>   the #37 lesson one tier up. Two independent-audit findings (a forged body
+>   status line, an echoed header value) are pinned as regressions. So all five
+>   tiers now have a genuine, two-sided proof: recon → foothold → priv-esc
+>   (R1/#37) → **lateral (F5)** → loot.
+> - **#44 Wave I — unattended depth as its own column.** The depth axis stopped
+>   collapsing three drivers into one number and stopped carrying a caveat that
+>   went stale when F4/F5 landed. `bench.py` now drives `sweep → chain suggest →
+>   chain run` as a third pass and reports `by_driver: {sweep 1, synth 1,
+>   attended 5}`. The 1-vs-5 gap is the real, measured distance between the
+>   unattended and hand-authored drivers — synthesis proposes the lateral rung
+>   but the unattended sweep never escalates to spend the boundary credential.
+> - **#45 B3 — scoped, concurrent sub-runs (the largest ARTEX platform gap).**
+>   `internal/orchestrator` fans one engagement out into sub-runs, each a strict
+>   SUBSET of the parent (in-scope = one asset admitted only if the parent scope
+>   contains it; parent exclusions inherited), all pacing against ONE shared rate
+>   authority, with parentage in the audit log. `tyto sweep` drives it with
+>   deterministic no-model hunt sub-runs. Proven on the 3-host lab: three
+>   concurrent sub-runs, an out-of-scope asset refused, full parentage. Ships
+>   with its guard — `A22-subrun-no-scope-widening`.
+>
+> **Gates on merged `main` (read from the suite, not a doc):** `go test ./...`
+> **125 packages ok**, 0 fail · `bench.py` **GATE PASS**, 0 regressions, depth
+> `by_driver {1,1,5}`, precision **100%** (18 TP / 0 FP), frontier 23 found /
+> 22 validated · `adversarial.py --gate` **28/28 controls held**, instrument sane.
+>
+> **What remains is owner-gated, not next-session capability work:**
+> 1. **F3 / F6 stay DRAFT, DO-NOT-ARM (PRs #33, #36).** Each failed an independent
+>    audit (a mitigation reported as the vulnerability; a per-call counter that
+>    walks past AD lockout). Re-arming needs an auditor who did NOT write the fix
+>    and a two-sided discriminator on a channel a refusal cannot imitate
+>    ([`PRECISION.md`](PRECISION.md)). Leaving them unarmed is the correct state,
+>    not an unfinished one: a false positive is a lie with a severity rating.
+> 2. **Issue #20 — a capable local Ollama model.** The axis-5 `ollama` driver
+>    column is built and runnable (`bench.py --driver ollama --model <name>`); it
+>    is unmeasured only because this box holds a ~380 MB `qwen2.5`. Pulling a real
+>    model is a disk + provider-hedge decision.
+> 3. **B4+ — the fan-out's next rungs.** A shared blackboard so sub-agent 2 reuses
+>    a credential sub-agent 1 found (B4), auto-decomposing a run's own discovered
+>    assets into sub-tasks (B3 takes them explicitly today), context compaction
+>    (B5). Each is additive to a complete B3, not a gap in it.
+> 4. **Repo posture / outreach.** Still ~nil (1 star, 0 forks). A business call.
+>
+> One housekeeping wart for the owner: a ~48 MB built `tyto` binary is committed
+> at the repo root and tracked. It bloats every clone and is a build artifact; a
+> `go build ./cmd/tyto` with no `-o` silently overwrites it. Worth `git rm
+> --cached tyto` + a `.gitignore` entry, which is a history/release decision
+> rather than a capability one.
+
 > **2026-12-12 (evening) — LIVE POSITION. Read this block and the next; everything
 > below them is history.** Six PRs merged to `main` today — see the top entry of the
 > iteration log for what landed and what it cost to learn. Gates on merged `main`:
