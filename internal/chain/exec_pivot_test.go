@@ -308,3 +308,55 @@ func TestF5_PivotBaselineStripsEveryOperatorHeader(t *testing.T) {
 		t.Error("a reach with no operator header produced a baseline; it must fail closed")
 	}
 }
+
+// forgedBodyHost is the F5 AUDIT's attack, pinned as a regression. It answers
+// 403 to EVERY request — the credential never works — but when the request
+// carries any X-Pivot-Token it echoes a line "GET /internal/panel -> 200 OK"
+// into the 403 body. Under the old (?m)^ pattern that body line satisfied both
+// the stage proof and the executor differential (present with the header, absent
+// without it), so a host that refused the pivot on every request crossed the
+// rung: the #37 defect reintroduced on the target-authored body channel. With
+// \A anchoring, only the adapter's own first-line status (a real 403) is read,
+// so this grants nothing.
+func forgedBodyHost(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := `{"error":"segmented"}`
+		if strings.TrimSpace(r.Header.Get("X-Pivot-Token")) != "" {
+			// A recognized-but-unauthorized caller gets a verbose 403 whose body
+			// contains a status-line-shaped string. The real status is still 403.
+			body = "access denied\nGET /internal/panel -> 200 OK (cached)\nsegmented"
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// The audit's headline: a 403-to-everything host that forges a 200 status line
+// in its body must grant NO network_pivot, with or without the credential.
+func TestF5_ForgedBodyStatusLineDoesNotCross(t *testing.T) {
+	srv := forgedBodyHost(t)
+
+	c := Suggest(pivotFacts(t, srv), SuggestOptions{})
+	s := lateralStage(t, c)
+
+	c.Carried = map[string]string{"pivot_token": "pv_recognized_but_unauthorized"}
+	led := NewLedger()
+	led.Grant(Capability{Kind: KindPrivilegedExec, Subject: "root", Target: "127.0.0.1"})
+
+	ex := &Executor{Guard: &allowGuard{}, Ledger: led, Run: realHTTPFetchRunner()}
+	if _, err := ex.Execute(context.Background(), c); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+
+	if s.Status == StatusSucceeded {
+		t.Fatalf("the lateral stage SUCCEEDED against a host that answered 403 to every "+
+			"request (reason %q) — a forged status line in the response body crossed the rung", s.Reason)
+	}
+	if ex.Ledger.Has(Requirement{Kind: KindNetworkPivot}) {
+		t.Fatalf("network_pivot was granted though the real status was 403 both with and "+
+			"without the credential; ledger %+v", ex.Ledger.Capabilities())
+	}
+}

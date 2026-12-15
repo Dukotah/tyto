@@ -652,13 +652,18 @@ func privilegeReadbackReason(ok, baselinePrivileged, confirmPrivileged bool) str
 const headerParamPrefix = "header."
 
 // httpReachStatus matches the SUCCESS status line an http-reach adapter authors
-// for its OWN request — "GET <url> -> 2xx …". It is anchored to the start of a
-// line so a 2xx that appears inside a response BODY (which the target authors)
-// is never read as the status of the request. This is the half of an access
-// differential a target's 403 "segmented" body cannot imitate: net/http parses
-// the status line, so a host cannot make the adapter print "-> 200" while
-// sending a 403.
-var httpReachStatus = regexp.MustCompile(`(?m)^GET\b.*->\s+2\d\d\b`)
+// for its OWN request — "GET <url> -> 2xx …". It is anchored to the start of the
+// WHOLE output (\A, not (?m)^), because that first line is the only one the
+// adapter writes from net/http's PARSED status (httpfetch.renderOutput prints
+// "GET <url> -> <resp.Status> …\n" and then the body). A \b-bounded `.` cannot
+// cross the newline, so the match is confined to that first line and a `GET … ->
+// 200` line a target echoes into its 403 response BODY (any later line) can never
+// be read as the status of the request. The earlier pattern used (?m)^, whose ^
+// matches the start of EVERY line including the body — so a forged body line
+// crossed the rung on a host that answered 403 to every request. That was the
+// #37 defect reintroduced on the body channel; \A is the fix (issue found by the
+// F5 audit, pinned by TestF5_ForgedBodyStatusLineDoesNotCross).
+var httpReachStatus = regexp.MustCompile(`\AGET\b.*->\s+2\d\d\b`)
 
 // httpStatusReached reports whether an http-reach output carries a 2xx success
 // status line.
