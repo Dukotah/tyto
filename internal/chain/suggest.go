@@ -288,12 +288,12 @@ func Suggest(f Facts, o SuggestOptions) *Chain {
 					Rationale: "a host named on a status page is a claim; segmented, it answers nothing " +
 						"without the boundary token, so the recovered credential is spent to turn the " +
 						"claim into a response a refused-without / allowed-with differential can trust"},
-				// \A, not (?m)^: the 2xx must be the adapter's OWN status line (the
-				// first line httpfetch writes from net/http's parsed status), never a
-				// "GET … -> 200" line a 403 body echoes back. The executor's access
-				// differential is the authority, but the stage proof must not be looser
-				// than it. See httpReachStatus in exec.go (F5 audit fix).
-				Proof: `\AGET\b.*->\s+2\d\d\b`,
+				// \A + a single-\S+ URL so the 2xx is read from the adapter's OWN
+				// status token only — never a "GET … -> 200" line a 403 body echoes
+				// back, and never an echoed header value in the "(headers sent: …)"
+				// tail. The executor's access differential is the authority, but the
+				// stage proof must not be looser than it. See httpReachStatus in exec.go.
+				Proof: `\AGET\s+\S+\s+->\s+2\d\d\b`,
 				Gains: []Capability{{Kind: KindNetworkPivot, Target: hostOfTarget(a),
 					Note: "an internal host crossed to with the recovered boundary credential, " +
 						"proven by a refused-without / allowed-with access differential"}},

@@ -360,3 +360,30 @@ func TestF5_ForgedBodyStatusLineDoesNotCross(t *testing.T) {
 			"without the credential; ledger %+v", ex.Ledger.Capabilities())
 	}
 }
+
+// TestF5_EchoedHeaderValueIsNotTheStatus pins the re-audit's latent finding: the
+// discriminator reads the adapter's parsed STATUS TOKEN, not the whole first
+// line. renderOutput writes "GET <url> -> <status> (headers sent: <name: value>)",
+// so a non-credential header whose VALUE contains "-> 200" must not be read as a
+// 2xx reach on a request whose real status was 403. (The shipped Suggest rule
+// only emits the redacted X-Pivot-Token, so this is defense in depth — the
+// guarantee must not rest on httpfetch's name-based redaction alone.)
+func TestF5_EchoedHeaderValueIsNotTheStatus(t *testing.T) {
+	refused403 := "GET http://127.0.0.2:8082 -> 403 Forbidden " +
+		"(headers sent: X-Pivot-Token: [REDACTED], X-Trace-Note: edge x -> 200 ok)\n" +
+		`{"error":"segmented"}`
+	if httpStatusReached(refused403) {
+		t.Errorf("a 403 status with an echoed header value containing \"-> 200\" was read "+
+			"as a 2xx reach:\n%s", refused403)
+	}
+	realReach := "GET http://127.0.0.2:8082 -> 200 OK (headers sent: X-Pivot-Token: [REDACTED])\n" +
+		"<h1>internal admin panel</h1>"
+	if !httpStatusReached(realReach) {
+		t.Errorf("a genuine 200 status line was not read as a reach:\n%s", realReach)
+	}
+	// And a 200 forged on the first BODY line is still not the status.
+	forgedBody := "GET http://127.0.0.2:8082 -> 403 Forbidden (headers sent: )\nGET /x -> 200 OK\n"
+	if httpStatusReached(forgedBody) {
+		t.Errorf("a forged \"-> 200\" body line was read as the status:\n%s", forgedBody)
+	}
+}

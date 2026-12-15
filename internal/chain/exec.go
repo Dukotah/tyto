@@ -663,7 +663,15 @@ const headerParamPrefix = "header."
 // crossed the rung on a host that answered 403 to every request. That was the
 // #37 defect reintroduced on the body channel; \A is the fix (issue found by the
 // F5 audit, pinned by TestF5_ForgedBodyStatusLineDoesNotCross).
-var httpReachStatus = regexp.MustCompile(`\AGET\b.*->\s+2\d\d\b`)
+//
+// The URL is matched as a single \S+ run and the 2xx must sit immediately after
+// the " -> " that follows it, so the match reads ONLY the parsed status token and
+// stops before renderOutput's "(headers sent: …)" tail. Without that bound, `.*`
+// would span the whole first line and an echoed request-header VALUE containing
+// "-> 200" would satisfy it — reachable the moment any rule attaches a
+// non-credential header whose value a target can influence (a re-audit
+// finding; pinned by TestF5_EchoedHeaderValueIsNotTheStatus).
+var httpReachStatus = regexp.MustCompile(`\AGET\s+\S+\s+->\s+2\d\d\b`)
 
 // httpStatusReached reports whether an http-reach output carries a 2xx success
 // status line.
