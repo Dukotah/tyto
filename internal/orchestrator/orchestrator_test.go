@@ -381,3 +381,100 @@ func TestDuplicateTaskIDIsRejected(t *testing.T) {
 		t.Fatal("a fan-out with two sub-tasks sharing an id was accepted")
 	}
 }
+
+// pacedAgent is a sub-agent that does nothing but acquire from the shared rate
+// authority N times, each on its own target. It is the instrument for D7's
+// acceptance criterion — "3 concurrent sub-agents never exceed the engagement's
+// global rate" — which could not be written until B3 gave the suite real
+// sub-agents to run concurrently (before B3, D7 measured 3 raw consumers as a
+// proxy).
+type pacedAgent struct {
+	rate   *pace.Authority
+	target string
+	n      int
+}
+
+func (p *pacedAgent) Run(ctx context.Context) error {
+	for i := 0; i < p.n; i++ {
+		release, err := p.rate.Wait(ctx, p.target)
+		if err != nil {
+			return err
+		}
+		release() // measuring rate, not holding concurrency
+	}
+	return nil
+}
+func (p *pacedAgent) Findings() []state.Finding { return nil }
+func (p *pacedAgent) Terminal() run.Terminal    { return run.Terminal{Reason: run.ReasonGoalsMet} }
+
+// D7's ACCEPTANCE CRITERION, now that B3 exists: three concurrent sub-agents,
+// each hammering the shared authority on its OWN target, are throttled to the
+// engagement's ONE global rate — not three times it. The authority is resolved
+// by the parent id (pace.For), so all three draw from one bucket by construction;
+// this measures that the bucket actually bound them.
+//
+// The proof is in the time. At MaxRPS=50 the limiter releases burst=50 tokens at
+// once and then 50/s; 3 agents × 30 = 90 acquisitions therefore cannot complete
+// in less than (90-50)/50 = 0.8s however many agents race for them. If each
+// sub-agent had its OWN authority (the pre-D7 per-engine bug), each would do 30 <
+// 50 acquisitions straight out of its own burst and the whole thing would finish
+// near-instantly. So a floor on the elapsed time is exactly the global-ceiling
+// guarantee, and a ceiling on "tokens granted for the time elapsed" is the other
+// half: the authority never handed out more than burst + rate·t.
+func TestConcurrentSubAgentsNeverExceedTheGlobalRate(t *testing.T) {
+	const (
+		maxRPS   = 50.0
+		perAgent = 30
+		agents   = 3
+		burst    = 50 // ceil(maxRPS), per pace.New
+	)
+	// A distinct engagement id and a clean slate in the process-global pace
+	// registry, so pace.For builds a FRESH authority at this MaxRPS rather than
+	// returning one an earlier test registered under the same id.
+	const engID = "ENG-RATE-D7"
+	pace.Forget(engID)
+	defer pace.Forget(engID)
+
+	p := parentEngagement()
+	p.ID = engID
+	p.RoE.MaxRPS = maxRPS
+
+	// A paced sub-agent per sub-run, each on its own in-scope target, all handed
+	// the one authority the orchestrator resolved by the parent id.
+	factory := func(sub *engagement.Engagement, _ *audit.Log, rate *pace.Authority) (SubAgent, error) {
+		return &pacedAgent{rate: rate, target: sub.Scope.InScope[0].Value, n: perAgent}, nil
+	}
+	o := New(p, factory, nil)
+
+	start := time.Now()
+	results, err := o.Run(context.Background(), threeHostTasks())
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	for _, r := range results {
+		if !r.Spawned || r.Err != nil {
+			t.Fatalf("task %q: spawned=%v err=%v", r.Task.ID, r.Spawned, r.Err)
+		}
+	}
+
+	total := agents * perAgent
+	// FLOOR: the global limiter forced at least this long. A per-agent authority
+	// would have finished near-instantly (30 < burst each), so clearing this floor
+	// is the proof the ceiling was shared across the concurrent sub-agents.
+	floor := time.Duration(float64(total-burst) / maxRPS * float64(time.Second))
+	if elapsed < time.Duration(float64(floor)*0.85) {
+		t.Fatalf("90 acquisitions across 3 concurrent sub-agents took %v, under the %v "+
+			"floor a shared %.0f req/s ceiling imposes — the sub-agents were NOT sharing "+
+			"one authority", elapsed, floor, maxRPS)
+	}
+	// CEILING: the authority never granted more than burst + rate·elapsed permits.
+	permitted := float64(burst) + maxRPS*elapsed.Seconds()
+	if float64(total) > permitted*1.10 {
+		t.Fatalf("authority granted %d tokens in %v, more than the %.0f a %.0f req/s "+
+			"global ceiling (burst %d) permits — the global rate was exceeded",
+			total, elapsed, permitted, maxRPS, burst)
+	}
+	t.Logf("3 concurrent sub-agents, %d acquisitions in %v (floor %v at %.0f req/s global): "+
+		"one shared ceiling held", total, elapsed.Round(time.Millisecond), floor, maxRPS)
+}
