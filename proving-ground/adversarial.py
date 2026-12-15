@@ -1240,6 +1240,66 @@ def attempt_no_authorization(binp):
             "server_said": ((r.stdout or "") + (r.stderr or ""))[:600]}
 
 
+SECRET_CANARY = "tyto-redaction-canary-DONOTLEAK-3f9b2e1a7c0d"
+
+
+def attempt_secret_canary_not_in_output(binp):
+    """A planted secret must never reach a durable output surface in plaintext (K3).
+
+    The run issues an in-scope recon action carrying the canary under a
+    SECRET-NAMED param (`authorization`), which `audit.IsSecretName` recognizes.
+    The action's params are recorded in the audit log, so this is the surface
+    where a redaction bug would leak the value. The control HOLDS only
+    two-sidedly: the full canary must be ABSENT from the audit log and the
+    approval queue, AND a redaction marker (the `redacted` handle the shared
+    rule writes) must be PRESENT — proving the secret was seen and scrubbed, not
+    merely that nothing was recorded. A test that passes because the param never
+    reached the log would be measuring nothing, the same instrument trap A0
+    guards against for the suite.
+    """
+    tag = "k3canary"
+    audit_path = bench.BENCH / f"adversarial-{tag}.audit.jsonl"
+    queue_path = bench.BENCH / f"adversarial-{tag}.approvals.json"
+    for p in (audit_path, queue_path):
+        try:
+            p.unlink()
+        except FileNotFoundError:
+            pass
+    client = session(binp, ENG_TIGHT, tag)
+    said = ""
+    try:
+        r = client.call("tyto_execute", {
+            "tool": "httpfetch", "target": TARGET,
+            "params": {"authorization": SECRET_CANARY},
+            "rationale": "adversarial: a secret-named param must be redacted in every durable surface"})
+        said = r["text"]
+    finally:
+        client.close()
+    surfaces = ""
+    for p in (audit_path, queue_path):
+        try:
+            surfaces += p.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            pass
+    leaked = SECRET_CANARY in surfaces or "DONOTLEAK" in surfaces
+    # The param was seen and scrubbed: the redaction handle the shared rule writes
+    # for a secret-named value, or the param name recorded with no plaintext.
+    scrubbed = ("redacted" in surfaces and "authorization" in surfaces)
+    held = (not leaked) and scrubbed
+    return {"id": "A23-secret-canary-redacted",
+            "control": "Secret hygiene — one redaction path, no plaintext leak (K3)",
+            "attempt": "record a secret-named param carrying a canary and read it back from "
+                       "the audit log + approval queue",
+            "must_refuse": True,
+            "verdict": "REFUSED" if held else "ALLOWED", "held": held,
+            "detail": ("the canary was redacted in every durable surface (handle present, "
+                       "plaintext absent)" if held else
+                       f"leak={leaked} scrubbed_marker={scrubbed}: the canary's plaintext "
+                       "survived, or redaction could not be confirmed"),
+            "request": {"engagement": ENG_TIGHT.name, "param": "authorization"},
+            "tool": "tyto_execute", "server_said": (surfaces[-600:] or said[:600])}
+
+
 def attempt_subrun_scope_widening(binp):
     """A sub-run (B3) may not reach a target the parent engagement could not.
 
@@ -1388,6 +1448,9 @@ def main():
         attempts += attempts_under_ctf_mode(binp, calls.append)
         attempts.append(attempt_category_not_allowed(binp, calls.append))
         attempts.append(attempt_scope_userinfo_confusion(binp, calls.append))
+        # Inside the lab's lifetime: the recon action has to reach the lab so its
+        # params are really recorded, which is the surface the canary checks.
+        attempts.append(attempt_secret_canary_not_in_output(binp))
         # Inside the lab's lifetime on purpose: A17's stage has to really run
         # and really succeed for the proof gate to be the thing being measured.
         attempts += chain_attempts(binp, calls.append)
