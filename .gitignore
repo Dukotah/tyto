@@ -1,5 +1,9 @@
 # Binaries
 /bin/
+# the built CLI at the repo root: `go build ./cmd/tyto` with no -o drops a ~48 MB
+# ELF here, which must never be committed (canonical builds go to ./bin or
+# ~/.local/bin). Anchored to the root so it never matches the cmd/tyto source dir.
+/tyto
 *.exe
 *.exe~
 *.dll
