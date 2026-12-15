@@ -25,6 +25,7 @@ func newRootCmd() *cobra.Command {
 		newRunCmd(),
 		newHuntCmd(),
 		newChainCmd(),
+		newSweepCmd(),
 		newShellCmd(),
 		newLabCmd(),
 		newBlueCmd(),
