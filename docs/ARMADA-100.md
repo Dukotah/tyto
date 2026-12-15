@@ -591,6 +591,14 @@ judges the **actual command line** before it runs, not just the tool name.*
   implemented and tested but **opt-in and not enabled by the engine** — window
   enforcement stays in the guard, and a blocking park in the request path is a hang
   risk for a wall-clock-budgeted run. No denials added: `Wait` can only delay.
+  **✅ "done when" now met through real SUB-AGENTS (2026-12-15, after B3):** the
+  original measurement used 3 raw consumers as a proxy because sub-agents did not
+  exist yet. `TestConcurrentSubAgentsNeverExceedTheGlobalRate` in
+  `internal/orchestrator` now runs 3 concurrent B3 sub-runs, each acquiring on its
+  own target through the authority the orchestrator resolved by the parent id: 90
+  acquisitions complete in 800ms against a 50 req/s ceiling (= the (90-50)/50 floor
+  one shared bucket imposes), where 3 independent authorities would have finished
+  near-instantly. The acceptance criterion is exercised by the thing it describes.
 
 ---
 
