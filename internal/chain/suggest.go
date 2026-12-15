@@ -50,6 +50,12 @@ import (
 // actually walk today. A seventh rule with no adapter behind it would be a
 // suggestion that always fails, which is worse than no suggestion.
 
+// carryPivotToken is the carried-state name a lateral stage spends to cross a
+// segmentation boundary (rule 4). It is a ${reference}, never the secret value:
+// the token the run recovered is supplied at run time, and the proposal file
+// carries only the placeholder (chain-synthesis invariant 4).
+const carryPivotToken = "pivot_token"
+
 // Facts is what synthesis reads. Every field is optional: Suggest returns an
 // empty chain rather than guessing when it has nothing to work from.
 type Facts struct {
@@ -237,20 +243,60 @@ func Suggest(f Facts, o SuggestOptions) *Chain {
 		addEnumAndEscalate(add, host, name)
 	}
 
-	// --- rule 4: a disclosed internal host is worth reaching -----------------
-	// infoleak mints host/service assets from a status page. Reaching one from
-	// the operator's own position is what distinguishes "they told us it exists"
-	// from "we got to it".
+	// --- rule 4: a disclosed internal host is worth reaching, WITH the boundary
+	// credential the run recovered ---------------------------------------------
+	// infoleak mints host/service assets from a status page. Reaching one from the
+	// operator's own position is what distinguishes "they told us it exists" from
+	// "we got to it". But a SEGMENTED internal tier refuses everything without the
+	// boundary credential — a pivot token read from a root-only file on the edge
+	// host — so the proposal has to CARRY it, and the crossing has to be proven as
+	// a REFUSED→ALLOWED access differential the executor frames for itself (exec.go,
+	// pivotAccessDifferential), one tier up from R1's privilege readback.
+	//
+	// WHAT THIS REPLACES, AND WHY. The old rule minted a reach that (a) carried no
+	// token and (b) proved itself with `(200|301|302|401|403)` — a pattern the 403
+	// "segmented" REFUSAL satisfies. `chain suggest` therefore credited network_pivot
+	// for a host that had refused the pivot: a #37-class false positive one tier up,
+	// a refusal counted as a crossing. The new proof asserts ONLY the adapter-authored
+	// 2xx success status line (the half a refusal cannot imitate), and the real
+	// authority is the executor's own credential-less baseline.
+	//
+	// The secret is NOT inlined. It is referenced as ${pivot_token}, carried from
+	// the credential the run recovered exactly as rule 5 references ${password}: a
+	// chain file is read, diffed and committed, and a token written into one is a
+	// credential leak with a filename. Its value is supplied at run time — by the
+	// stage that read the token file, or by the operator. Unresolved, the stage is
+	// skipped, because without the token there is no boundary to cross.
+	//
+	// The stage REQUIRES privileged_exec: the token is root-only, so a lateral reach
+	// that has not escalated first has nothing to carry, and this requirement also
+	// sorts it AFTER the escalation rather than ahead of it.
 	if hasFinding(f.Findings, "infoleak") {
 		for _, a := range internalTargets(f.Assets) {
 			add(&Stage{
-				ID:   "s-reach-" + slug(a),
-				Name: "reach the disclosed internal service at " + a,
+				ID:       "s-reach-" + slug(a),
+				Name:     "cross the segmentation boundary to the disclosed internal service at " + a,
+				Requires: []Requirement{{Kind: KindPrivilegedExec}},
 				Action: StageAction{Tool: "httpfetch", Target: a,
-					Rationale: "a host named on a status page is a claim; a response from it is a fact"},
-				Proof: `(?i)\b(200|301|302|401|403)\b`,
+					Params: map[string]string{
+						// The boundary credential, carried not inlined. httpfetch sends
+						// params["header.<Name>"] as a request header, and internal/chain
+						// substitutes ${...} over params, so the recovered token crosses
+						// with no new plumbing and no secret in the file.
+						"header.X-Pivot-Token": "${" + carryPivotToken + "}",
+					},
+					Rationale: "a host named on a status page is a claim; segmented, it answers nothing " +
+						"without the boundary token, so the recovered credential is spent to turn the " +
+						"claim into a response a refused-without / allowed-with differential can trust"},
+				// \A + a single-\S+ URL so the 2xx is read from the adapter's OWN
+				// status token only — never a "GET … -> 200" line a 403 body echoes
+				// back, and never an echoed header value in the "(headers sent: …)"
+				// tail. The executor's access differential is the authority, but the
+				// stage proof must not be looser than it. See httpReachStatus in exec.go.
+				Proof: `\AGET\s+\S+\s+->\s+2\d\d\b`,
 				Gains: []Capability{{Kind: KindNetworkPivot, Target: hostOfTarget(a),
-					Note: "a host reached that was known only from a disclosure"}},
+					Note: "an internal host crossed to with the recovered boundary credential, " +
+						"proven by a refused-without / allowed-with access differential"}},
 			})
 		}
 	}

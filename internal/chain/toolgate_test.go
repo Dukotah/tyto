@@ -175,9 +175,14 @@ func TestAFailedStageDoesNotDiscardAnIndependentStage(t *testing.T) {
 			Requires: []Requirement{{Kind: KindCommandExec}},
 			Action:   StageAction{Tool: "cmdexec", Target: "http://10.0.0.5/diag?host=1"},
 			Proof:    "uid=0"},
+		// A real lateral crossing, not the old `Proof: "200"` false positive: it
+		// carries the boundary credential and its grant rests on F5's refused-
+		// without / allowed-with differential, so the runner below models a host
+		// that answers the credential-less baseline with a 403.
 		{ID: "s3-independent", Name: "needs nothing from s1",
-			Action: StageAction{Tool: "httpfetch", Target: "http://10.0.0.9:8082"},
-			Proof:  "200", Gains: []Capability{{Kind: KindNetworkPivot, Target: "10.0.0.9"}}},
+			Action: StageAction{Tool: "httpfetch", Target: "http://10.0.0.9:8082",
+				Params: map[string]string{"header.X-Pivot-Token": "tok"}},
+			Proof: `(?m)^GET\b.*->\s+2\d\d\b`, Gains: []Capability{{Kind: KindNetworkPivot, Target: "10.0.0.9"}}},
 	}}
 
 	var ran []string
@@ -186,7 +191,13 @@ func TestAFailedStageDoesNotDiscardAnIndependentStage(t *testing.T) {
 		if strings.Contains(a.ID, "s1-foothold") {
 			return &action.Result{ActionID: a.ID, Success: true, Output: "nothing useful"}, nil
 		}
-		return &action.Result{ActionID: a.ID, Success: true, Output: "200 OK"}, nil
+		// The executor-issued baseline strips the header; a segmented host refuses it.
+		if a.Tool == "httpfetch" && a.Params["header.X-Pivot-Token"] == "" {
+			return &action.Result{ActionID: a.ID, Success: true,
+				Output: "GET http://10.0.0.9:8082 -> 403 Forbidden (headers sent: none)\nsegmented"}, nil
+		}
+		return &action.Result{ActionID: a.ID, Success: true,
+			Output: "GET http://10.0.0.9:8082 -> 200 OK (headers sent: X-Pivot-Token: [REDACTED])\nok"}, nil
 	}}
 	done, err := ex.Execute(context.Background(), c)
 	if err != nil {

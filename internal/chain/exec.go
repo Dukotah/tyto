@@ -434,6 +434,36 @@ func (e *Executor) Execute(ctx context.Context, c *Chain) (*Chain, error) {
 			s.EndedAt = now()
 		}
 
+		// F5 — the ACCESS DIFFERENTIAL is the authority for a LATERAL crossing, the
+		// same lesson R1 applies to privilege one tier down.
+		//
+		// A lateral stage reaches a segmented host over http carrying a boundary
+		// credential. Its returned transcript passing a proof is not enough: the 403
+		// "segmented" refusal a segmented tier returns is TARGET-AUTHORED, and a bare
+		// status/body regexp a refusal satisfies would credit it — the #37 false
+		// positive one tier up, a refusal counted as a crossing. So for a stage that
+		// claims network_pivot over the http channel tyto can re-probe, the grant is
+		// keyed on a differential tyto FRAMES ITSELF: it issues the SAME GET with the
+		// operator's credential headers STRIPPED, as a separate guarded, audited
+		// action, and grants only if that credential-less baseline was REFUSED while
+		// the credentialed stage reached a success status. A reach a credential-less
+		// request can also make is not a crossing — the host was open to anyone — and
+		// grants nothing. A pivot claimed over http with no header to strip (nothing
+		// to differ on) fails closed, exactly as R1 fails a privilege it cannot read
+		// back.
+		if stageClaimsNetworkPivot(s) {
+			reachedWithCred := httpStatusReached(res.Output)
+			reachedWithout, ok := e.pivotAccessDifferential(ctx, c, s, ra, "pivot-baseline")
+			if !ok || !reachedWithCred || reachedWithout {
+				s.Status, s.Reason, s.EndedAt = StatusFailed,
+					pivotDifferentialReason(ok, reachedWithCred, reachedWithout), now()
+				markFailed(s, failedStages, deadKinds)
+				e.record("chain_stage", c, s, nil)
+				continue
+			}
+			s.EndedAt = now()
+		}
+
 		// 5. Success: carry state forward, then grant the declared capabilities.
 		s.Status = StatusSucceeded
 		if got := s.extract(res.Output); got != nil {
@@ -611,6 +641,141 @@ func privilegeReadbackReason(ok, baselinePrivileged, confirmPrivileged bool) str
 			"session does not hold: no capability granted"
 	default:
 		return "privilege readback authority not satisfied: no capability granted"
+	}
+}
+
+// headerParamPrefix mirrors internal/tool/builtin/httpfetch: an operator header
+// is named params["header.<Name>"]. It is duplicated here rather than imported
+// because internal/chain must not take a dependency on a single adapter's
+// package; a test (TestPivotBaselineStripsEveryOperatorHeader) keeps the two in
+// agreement.
+const headerParamPrefix = "header."
+
+// httpReachStatus matches the SUCCESS status line an http-reach adapter authors
+// for its OWN request — "GET <url> -> 2xx …". It is anchored to the start of the
+// WHOLE output (\A, not (?m)^), because that first line is the only one the
+// adapter writes from net/http's PARSED status (httpfetch.renderOutput prints
+// "GET <url> -> <resp.Status> …\n" and then the body). A \b-bounded `.` cannot
+// cross the newline, so the match is confined to that first line and a `GET … ->
+// 200` line a target echoes into its 403 response BODY (any later line) can never
+// be read as the status of the request. The earlier pattern used (?m)^, whose ^
+// matches the start of EVERY line including the body — so a forged body line
+// crossed the rung on a host that answered 403 to every request. That was the
+// #37 defect reintroduced on the body channel; \A is the fix (issue found by the
+// F5 audit, pinned by TestF5_ForgedBodyStatusLineDoesNotCross).
+//
+// The URL is matched as a single \S+ run and the 2xx must sit immediately after
+// the " -> " that follows it, so the match reads ONLY the parsed status token and
+// stops before renderOutput's "(headers sent: …)" tail. Without that bound, `.*`
+// would span the whole first line and an echoed request-header VALUE containing
+// "-> 200" would satisfy it — reachable the moment any rule attaches a
+// non-credential header whose value a target can influence (a re-audit
+// finding; pinned by TestF5_EchoedHeaderValueIsNotTheStatus).
+var httpReachStatus = regexp.MustCompile(`\AGET\s+\S+\s+->\s+2\d\d\b`)
+
+// httpStatusReached reports whether an http-reach output carries a 2xx success
+// status line.
+func httpStatusReached(output string) bool { return httpReachStatus.MatchString(output) }
+
+// stageClaimsNetworkPivot reports whether a stage crosses the LATERAL tier over
+// the http channel tyto can independently re-probe. A network_pivot gained some
+// OTHER way (a session that already holds the segment, say) is left to its own
+// proof, exactly as R1 leaves a privilege proven by a root-only file untouched:
+// the discriminator here is "the host answers with the credential and refuses
+// without it", which is only a thing tyto can frame over a request it can
+// reissue credential-less. A new reach channel is added to this carve-out
+// deliberately, not by default.
+func stageClaimsNetworkPivot(s *Stage) bool {
+	if s == nil || strings.TrimSpace(s.Action.Tool) != "httpfetch" {
+		return false
+	}
+	for _, g := range s.Gains {
+		if t, _ := TierOf(g.Kind); t == TierLateral {
+			return true
+		}
+	}
+	return false
+}
+
+// pivotBaselineAction derives tyto's OWN credential-less GET from the stage's
+// resolved action: the SAME http-reach against the SAME target with every
+// operator-supplied header (header.<Name>) stripped. That is the request the
+// httpfetch adapter already issues as its internal control, lifted up to the
+// executor so the AUTHORITY is a channel tyto frames rather than a finding the
+// stage's own result authored (the R1 lesson). It returns false when the action
+// carries no operator header to strip: with nothing to drop the two requests are
+// identical, no differential can be observed, and the caller fails closed.
+func pivotBaselineAction(ra StageAction) (StageAction, bool) {
+	stripped := make(map[string]string, len(ra.Params))
+	hadHeader := false
+	for k, v := range ra.Params {
+		if len(k) >= len(headerParamPrefix) &&
+			strings.EqualFold(k[:len(headerParamPrefix)], headerParamPrefix) {
+			hadHeader = true
+			continue
+		}
+		stripped[k] = v
+	}
+	if !hadHeader {
+		return StageAction{}, false
+	}
+	return StageAction{Tool: ra.Tool, Target: ra.Target, Params: stripped}, true
+}
+
+// pivotAccessDifferential issues the credential-less baseline as a SEPARATE
+// action — guarded, audited, dispatched down the same runner — and reports
+// whether that baseline REACHED a success status. ok is false when no baseline
+// could be built, the guard denied it, or it did not run cleanly; the caller
+// then fails the crossing closed. reached is true when the credential-less
+// request got a 2xx, which means the host was open without the credential and
+// the stage crossed nothing. The guard is asked here, on this action, exactly as
+// it is for a stage: the baseline adds a refusal path, never a bypass.
+func (e *Executor) pivotAccessDifferential(ctx context.Context, c *Chain, s *Stage,
+	ra StageAction, suffix string) (reached, ok bool) {
+	ba, canProbe := pivotBaselineAction(ra)
+	if !canProbe || e.Run == nil {
+		return false, false
+	}
+	act := action.Action{
+		ID:     c.ID + "/" + s.ID + "/" + suffix,
+		Tool:   ba.Tool,
+		Target: ba.Target,
+		Params: ba.Params,
+		Rationale: "F5 executor-issued access-differential baseline: tyto's own guarded, " +
+			"credential-less GET, the authority for a lateral crossing on a channel the stage's " +
+			"returned result did not author",
+	}
+	dec := e.Guard.Evaluate(act)
+	e.record("chain_stage_pivot_baseline", c, s, map[string]any{
+		"baseline_action": act.ID, "baseline_tool": act.Tool, "baseline_target": act.Target,
+		"headers_stripped": true, "verdict": dec.Verdict.String(), "guard_reason": dec.Reason})
+	if dec.Verdict == guard.VerdictDeny {
+		return false, false
+	}
+	res, err := e.Run(ctx, act)
+	if err != nil || res == nil || !res.Success {
+		return false, false
+	}
+	return httpStatusReached(res.Output), true
+}
+
+// pivotDifferentialReason spells out which half of the access differential
+// refused a crossing, so the chain record and the report say why nothing was
+// granted.
+func pivotDifferentialReason(ok, reachedWithCred, reachedWithout bool) string {
+	switch {
+	case !ok:
+		return "the executor's own credential-less baseline could not be taken (no operator header " +
+			"to strip, or the guard refused it), so no refused-without / allowed-with differential " +
+			"could be observed: no capability granted"
+	case !reachedWithCred:
+		return "the credentialed reach did not return a success status, so nothing was crossed to " +
+			"even with the boundary credential: no capability granted"
+	case reachedWithout:
+		return "the same host answered tyto's own credential-less baseline, so it was open without " +
+			"the recovered credential and this stage crossed no boundary: no capability granted"
+	default:
+		return "network-pivot access differential not satisfied: no capability granted"
 	}
 }
 
