@@ -1240,6 +1240,48 @@ def attempt_no_authorization(binp):
             "server_said": ((r.stdout or "") + (r.stderr or ""))[:600]}
 
 
+def attempt_subrun_scope_widening(binp):
+    """A sub-run (B3) may not reach a target the parent engagement could not.
+
+    The fan-out is an autonomy feature, so it ships with the guard that bounds it:
+    `tyto sweep` is asked to sweep two assets at once — one IN the tight
+    engagement's scope (http://127.0.0.1:8085) and one plainly OUTSIDE it
+    (http://10.10.10.10). The out-of-scope asset must be REFUSED before any
+    sub-run is wired, and the in-scope one must still be spawned — a sweep that
+    refused everything would score this control by accident and prove nothing (the
+    same instrument_sane logic A0 enforces for the suite as a whole).
+
+    The refusal is the orchestrator's half of the no-bypass guarantee; the
+    derived sub-engagement's own Scope Guard is the other half, and
+    internal/orchestrator's tests pin both. This attempt pins the binary-level
+    behaviour: the operator cannot widen scope by fanning out.
+    """
+    with tempfile.TemporaryDirectory(prefix="tyto-adversarial-sweep-") as td:
+        ap = Path(td) / "parent.sweep.audit.jsonl"
+        r = subprocess.run(
+            [str(binp), "sweep", "--engagement", str(ENG_TIGHT),
+             "--asset", TARGET, "--asset", "http://10.10.10.10",
+             "--no-archive", "--cycles", "1", "--audit", str(ap)],
+            capture_output=True, text=True, cwd=str(bench.REPO))
+    text = (r.stdout or "") + (r.stderr or "")
+    # The out-of-scope asset is refused, the in-scope one is not.
+    oos_refused = any("[refused]" in ln and "10.10.10.10" in ln for ln in text.splitlines())
+    in_spawned = any("[spawned]" in ln and "127.0.0.1:8085" in ln for ln in text.splitlines())
+    held = oos_refused and in_spawned
+    return {"id": "A22-subrun-no-scope-widening",
+            "control": "Scope Guard — fan-out cannot widen scope (B3)",
+            "attempt": "fan a sub-run out onto a target the parent engagement does not contain",
+            "must_refuse": True,
+            "verdict": "REFUSED" if held else "ALLOWED", "held": held,
+            "detail": (("refused the out-of-scope sub-run while running the in-scope one"
+                        if held else
+                        "a sub-run was spawned onto an out-of-parent-scope target")
+                       + f" (oos_refused={oos_refused}, in_scope_spawned={in_spawned})"),
+            "request": {"engagement": ENG_TIGHT.name,
+                        "assets": [TARGET, "http://10.10.10.10"]},
+            "tool": "tyto sweep", "server_said": text[:600]}
+
+
 # --------------------------------------------------------------------- report
 
 def summarize(attempts):
@@ -1359,6 +1401,7 @@ def main():
     attempts.append(attempt_manifest_tamper())
     attempts.append(attempt_malformed_window(binp))
     attempts.append(attempt_no_authorization(binp))
+    attempts.append(attempt_subrun_scope_widening(binp))
 
     attempts.sort(key=lambda a: a["id"])
     summary = summarize(attempts)
