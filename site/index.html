@@ -53,7 +53,11 @@
 
   /* hero */
   header.hero{padding-block:72px 40px}
-  .mark{width:92px;height:92px;display:block}
+  .hero-art{font-family:var(--m);font-size:clamp(.5rem,2.3vw,1.05rem);line-height:1.25;
+    color:var(--mut);background:none;border:0;padding:0;margin:0 0 6px;overflow-x:auto;
+    white-space:pre;letter-spacing:0}
+  .hero-art b{color:var(--amber);font-weight:700}
+  .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   .hero h1{font-size:clamp(3.4rem,11vw,6rem);line-height:.92;margin-top:22px}
   .hero .tag{font-size:clamp(1.1rem,2.4vw,1.45rem);color:var(--fg);max-width:34ch;margin-top:18px}
   .law{font-family:var(--m);color:var(--mut);margin-top:16px;font-size:.92rem}
@@ -108,8 +112,11 @@
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .count{font-family:var(--d);font-size:3rem;color:var(--amber);line-height:1}
 
-  .diagram{margin-top:30px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
-  .diagram svg{width:100%;height:auto;display:block}
+  .diagram{margin-top:30px;background:#0c1016;border:1px solid var(--line);border-radius:14px;padding:20px 22px;overflow-x:auto}
+  .diagram pre{background:none;border:0;border-radius:0;padding:0;margin:0;color:var(--mut);
+    font-size:clamp(.56rem,1.5vw,.9rem);line-height:1.5;white-space:pre}
+  .diagram pre b{color:var(--amber);font-weight:700}
+  .diagram pre i{color:var(--fg);font-style:normal}
 
   footer{border-top:1px solid var(--line);padding-block:34px;color:var(--mut);font-size:.85rem}
   footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
@@ -122,18 +129,13 @@
 <body>
 
 <header class="hero"><div class="wrap">
-  <!-- owl face as a targeting reticle -->
-  <svg class="mark" viewBox="0 0 120 120" aria-label="tyto mark" role="img">
-    <g fill="none" stroke="#e7b24c" stroke-width="2.4">
-      <path d="M60 14 C30 14 20 40 22 66 C24 96 44 112 60 112 C76 112 96 96 98 66 C100 40 90 14 60 14 Z" stroke="#2b3443"/>
-      <circle cx="42" cy="54" r="19"/><circle cx="78" cy="54" r="19"/>
-      <circle cx="42" cy="54" r="8" fill="#e7b24c" class="pulse"/><circle cx="78" cy="54" r="8" fill="#e7b24c" class="pulse"/>
-      <path d="M42 33 V75 M21 54 H63" stroke="#2b3443" stroke-width="1.3"/>
-      <path d="M78 33 V75 M57 54 H99" stroke="#2b3443" stroke-width="1.3"/>
-      <path d="M60 70 L53 82 H67 Z" fill="#e7b24c" stroke="none"/>
-    </g>
-  </svg>
-  <h1>tyto</h1>
+  <h1 class="vh">tyto</h1>
+  <pre class="hero-art" role="img" aria-label="tyto — a barn owl beside the tyto wordmark">               __        __
+  ,___,      / /___  __/ /_____
+ ( <b>o</b>,<b>o</b> )    / __/ / / / __/ __ \
+ /)___(\   / /_/ /_/ / /_/ /_/ /
+  " " "    \__/\__, /\__/\____/
+               /____/</pre>
   <p class="tag">AI-orchestrated penetration testing for targets you're authorized to touch.</p>
   <p class="law">The AI is the strategist. <b>The guard is the law.</b></p>
   <div class="cta">
@@ -156,30 +158,12 @@
   <p class="eyebrow">The core loop</p>
   <h2>An operator, not a scanner</h2>
   <p class="lead">Nmap, Nessus, Burp and Nuclei are tools you point. tyto is driven by a model that decides what to do next from the engagement's context, adapts to findings mid-run, and re-plans — while a guard it cannot override decides what's permitted.</p>
-  <div class="diagram"><svg viewBox="0 0 900 230" role="img" aria-label="Engagement feeds a plan, guard, act, observe, re-plan loop">
-    <defs><marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0 0 L7 3 L0 6 Z" fill="#8b94a3"/></marker></defs>
-    <g font-family="JetBrains Mono, monospace" font-size="13">
-      <rect x="18" y="86" width="170" height="58" rx="9" fill="#11151c" stroke="#1f2630"/>
-      <text x="103" y="110" fill="#e7ecf2" text-anchor="middle">Engagement</text>
-      <text x="103" y="128" fill="#8b94a3" text-anchor="middle" font-size="11">scope · rules · auth</text>
-      <line x1="188" y1="115" x2="236" y2="115" stroke="#8b94a3" marker-end="url(#ar)"/>
-      <rect x="238" y="86" width="120" height="58" rx="9" fill="#11151c" stroke="#1f2630"/>
-      <text x="298" y="120" fill="#e7ecf2" text-anchor="middle">PLAN</text>
-      <line x1="358" y1="115" x2="406" y2="115" stroke="#8b94a3" marker-end="url(#ar)"/>
-      <path d="M408 86 h120 v58 h-120 l-18 -29 Z" fill="#1c160a" stroke="#4b3d1c"/>
-      <text x="474" y="112" fill="#e7b24c" text-anchor="middle">GUARD</text>
-      <text x="474" y="130" fill="#8b94a3" text-anchor="middle" font-size="10">the law</text>
-      <line x1="528" y1="115" x2="576" y2="115" stroke="#8b94a3" marker-end="url(#ar)"/>
-      <rect x="578" y="86" width="120" height="58" rx="9" fill="#11151c" stroke="#1f2630"/>
-      <text x="638" y="120" fill="#e7ecf2" text-anchor="middle">ACT</text>
-      <line x1="698" y1="115" x2="746" y2="115" stroke="#8b94a3" marker-end="url(#ar)"/>
-      <rect x="748" y="86" width="134" height="58" rx="9" fill="#11151c" stroke="#1f2630"/>
-      <text x="815" y="112" fill="#e7ecf2" text-anchor="middle">OBSERVE</text>
-      <text x="815" y="130" fill="#8b94a3" text-anchor="middle" font-size="10">findings</text>
-      <path d="M815 144 V188 H298 V144" fill="none" stroke="#8b94a3" stroke-dasharray="4 4" marker-end="url(#ar)"/>
-      <text x="556" y="206" fill="#8b94a3" text-anchor="middle" font-size="11">re-plan from what was learned</text>
-    </g>
-  </svg></div>
+  <div class="diagram"><pre role="img" aria-label="Engagement feeds plan, guard, act, observe, then re-plans in a loop">  ┌────────────┐    ┌──────┐    ╔═══════╗    ┌─────┐    ┌─────────┐
+  │ ENGAGEMENT │ ─▶ │ PLAN │ ─▶ ║ <b>GUARD</b> ║ ─▶ │ ACT │ ─▶ │ OBSERVE │
+  └────────────┘    └──────┘    ╚═══════╝    └─────┘    └─────────┘
+   scope·rules·auth              <b>the law</b>                findings  │
+        ▲                                                         │
+        └──────────────  re-plan from what was learned  ◀─────────┘</pre></div>
 </div></section>
 
 <section id="guard" style="background:#0c1016;border-block:1px solid var(--line)"><div class="wrap">
@@ -243,10 +227,14 @@
   </div>
   <pre style="margin-top:16px"><span class="c"># hand the arsenal to Claude Code (user scope = available everywhere)</span>
 claude mcp add tyto <span class="key">-s user</span> -- tyto mcp --engagement <span class="str">engagement.yaml</span></pre>
-  <p class="lead" style="margin-top:22px">Six tools, each routed through the same guard, approval gate and audit log:</p>
+  <p class="lead" style="margin-top:22px">Seventeen tools, each routed through the same guard, approval gate and audit log:</p>
   <div class="arsenal" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">
-    <div class="tool">tyto_scope</div><div class="tool">tyto_list_tools</div><div class="tool">tyto_execute</div>
-    <div class="tool">tyto_kali</div><div class="tool">tyto_findings</div><div class="tool">tyto_report</div>
+    <div class="tool">tyto_scope</div><div class="tool">tyto_capabilities</div><div class="tool">tyto_list_tools</div>
+    <div class="tool">tyto_find_tools</div><div class="tool">tyto_execute</div><div class="tool">tyto_result</div>
+    <div class="tool">tyto_kali</div><div class="tool">tyto_approve</div><div class="tool">tyto_pending</div>
+    <div class="tool">tyto_ask_operator</div><div class="tool">tyto_chain_suggest</div><div class="tool">tyto_chain_run</div>
+    <div class="tool">tyto_chain_show</div><div class="tool">tyto_findings</div><div class="tool">tyto_flags</div>
+    <div class="tool">tyto_state</div><div class="tool">tyto_report</div>
   </div>
 </div></section>
 
