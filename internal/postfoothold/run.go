@@ -60,9 +60,29 @@ type Options struct {
 	Now func() time.Time
 }
 
+// ProbeKind says what a recorded command WAS, which matters only for the
+// priv-esc playbook (privesc.go): F4's probes are all read-only, F6's are not,
+// and a transcript that did not distinguish them would make "detect, do not
+// escalate" unauditable. An empty kind means read-only enumeration.
+type ProbeKind string
+
+const (
+	// KindReadOnly is an enumeration probe: it passes isReadOnlyProbe.
+	KindReadOnly ProbeKind = "read-only"
+	// KindControl is the negative control — an attempt that SHOULD fail.
+	KindControl ProbeKind = "control"
+	// KindEscalate is an attempt to USE a candidate priv-esc path.
+	KindEscalate ProbeKind = "escalate"
+	// KindReadback is the identity re-read that decides whether privilege
+	// actually changed. Read-only, but recorded separately because it is the
+	// discriminator and an operator has to be able to find it.
+	KindReadback ProbeKind = "readback"
+)
+
 // ProbeRun is what happened for one probe.
 type ProbeRun struct {
 	ID       string        `json:"id"`
+	Kind     ProbeKind     `json:"kind,omitempty"`
 	Phase    Phase         `json:"phase"`
 	Command  string        `json:"command"`
 	Output   string        `json:"output,omitempty"`
@@ -590,5 +610,12 @@ func (p ProbeRun) Why() string {
 			return pb.Why
 		}
 	}
-	return ""
+	// The priv-esc playbook (privesc.go) shares this transcript type, so its
+	// reasons are looked up here too rather than in a second renderer.
+	for _, pb := range privescPlaybook {
+		if pb.ID == base {
+			return pb.Why
+		}
+	}
+	return privEscStepWhy(base)
 }
