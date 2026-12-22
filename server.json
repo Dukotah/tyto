@@ -18,13 +18,24 @@
     }
   ],
   "_meta": {
-    "note": "DRAFT manifest for the MCP registry / awesome-mcp submission. Submission requires the repository to be public. tyto is distributed as a source build, not a published package.",
+    "note": "Manifest for the MCP registry / awesome-mcp submission. The repository is public. tyto is distributed as a source build, not a published package; publishing to registry.modelcontextprotocol.io requires the mcp-publisher CLI authenticated as the io.github.dukotah namespace owner.",
     "tools": [
       "tyto_scope",
+      "tyto_capabilities",
       "tyto_list_tools",
+      "tyto_find_tools",
       "tyto_execute",
+      "tyto_result",
       "tyto_kali",
+      "tyto_approve",
+      "tyto_pending",
+      "tyto_ask_operator",
+      "tyto_chain_suggest",
+      "tyto_chain_run",
+      "tyto_chain_show",
       "tyto_findings",
+      "tyto_flags",
+      "tyto_state",
       "tyto_report"
     ],
     "categories": ["security", "penetration-testing", "offensive-security"]
