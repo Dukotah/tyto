@@ -1,43 +1,11 @@
 {
-  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-07-09/server.schema.json",
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.dukotah/tyto",
-  "description": "AI-orchestrated penetration testing over MCP: a frontier model drives a 68-tool arsenal while a deterministic Scope Guard gates every action and a tamper-evident audit log records it. Authorized testing only.",
+  "description": "AI-orchestrated authorized penetration testing over MCP, gated by a deterministic scope guard.",
   "version": "0.2.0",
   "repository": {
     "url": "https://github.com/Dukotah/tyto",
     "source": "github"
   },
-  "websiteUrl": "https://github.com/Dukotah/tyto",
-  "packages": [
-    {
-      "registryType": "source",
-      "identifier": "github.com/Dukotah/tyto",
-      "transport": { "type": "stdio" },
-      "runtimeHint": "Build the Go binary (go build ./cmd/tyto), then run: tyto mcp --engagement <file>. Requires a loaded engagement; the guard denies out-of-scope and over-ceiling actions.",
-      "environmentVariables": []
-    }
-  ],
-  "_meta": {
-    "note": "Manifest for the MCP registry / awesome-mcp submission. The repository is public. tyto is distributed as a source build, not a published package; publishing to registry.modelcontextprotocol.io requires the mcp-publisher CLI authenticated as the io.github.dukotah namespace owner.",
-    "tools": [
-      "tyto_scope",
-      "tyto_capabilities",
-      "tyto_list_tools",
-      "tyto_find_tools",
-      "tyto_execute",
-      "tyto_result",
-      "tyto_kali",
-      "tyto_approve",
-      "tyto_pending",
-      "tyto_ask_operator",
-      "tyto_chain_suggest",
-      "tyto_chain_run",
-      "tyto_chain_show",
-      "tyto_findings",
-      "tyto_flags",
-      "tyto_state",
-      "tyto_report"
-    ],
-    "categories": ["security", "penetration-testing", "offensive-security"]
-  }
+  "websiteUrl": "https://labs.copperbaytech.com/tyto/"
 }
